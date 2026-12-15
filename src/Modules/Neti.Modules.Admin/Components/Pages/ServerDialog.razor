@@ -1,0 +1,47 @@
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudTextField @bind-Value="_model.Name" Label="Name" Required="true" Disabled="Server is not null"
+                          HelperText="Lowercase letters, digits and dashes. Prefixes the server's tool names."
+                          Validation="new Func<string, string?>(ValidateName)" MaxLength="McpServerNames.MaxLength" />
+            <MudTextField @bind-Value="_model.DisplayName" Label="Display name" MaxLength="100" />
+            <MudTextField @bind-Value="_model.Address" Label="URL" Required="true"
+                          HelperText="The server's Streamable HTTP endpoint, e.g. http://tools.internal:3001/mcp"
+                          Validation="new Func<string, string?>(ValidateUrl)" />
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public McpServerInfo? Server { get; set; }
+
+    private MudForm? _form;
+    private ServerForm _model = new();
+
+    protected override void OnParametersSet() {
+        if (Server is not null) {
+            _model = new ServerForm { Name = Server.Name, DisplayName = Server.DisplayName, Address = Server.Url.ToString() };
+        }
+    }
+
+    private async Task SubmitAsync() {
+        await _form!.ValidateAsync();
+        if (_form.IsValid) {
+            MudDialog.Close(DialogResult.Ok(_model));
+        }
+    }
+
+    private static string? ValidateName(string name) =>
+        McpServerNames.IsValid(name) ? null : "1-32 lowercase letters, digits or dashes; no leading or trailing dash, no '__'.";
+
+    private static string? ValidateUrl(string address) =>
+        McpServerNames.TryParseUrl(address, out _) ? null : "An absolute http or https URL.";
+}

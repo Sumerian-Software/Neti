@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../../Neti.Persistence/Neti.Persistence.csproj" />
+    <ProjectReference Include="../Neti.Modules.Audit.Contracts/Neti.Modules.Audit.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,54 @@
+@inject IAuditExportStatus ExportStatus
+
+@if (_exports is { Count: > 0 }) {
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.h6">Export</MudText>
+            <MudSpacer />
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh export status" OnClick="LoadAsync" />
+        </MudStack>
+        <MudTable Items="_exports" Dense="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>Exporter</MudTh>
+                <MudTh>Destination</MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh>Waiting</MudTh>
+                <MudTh>Shipped</MudTh>
+                <MudTh>Last success</MudTh>
+                <MudTh>Exporting node</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Exporter"><code>@context.Name</code> <MudText Typo="Typo.caption">@context.Type</MudText></MudTd>
+                <MudTd DataLabel="Destination">@context.Destination</MudTd>
+                <MudTd DataLabel="Status">
+                    @if (!context.Enabled) {
+                        <MudChip T="string" Size="Size.Small">Disabled</MudChip>
+                    } else if (context.ConsecutiveFailures > 0) {
+                        <MudTooltip Text="@context.LastError">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">Failing (@context.ConsecutiveFailures)</MudChip>
+                        </MudTooltip>
+                    } else if (context.LastSuccessAt is null) {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">Starting</MudChip>
+                    } else {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success">Healthy</MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Waiting">@context.Pending</MudTd>
+                <MudTd DataLabel="Shipped">@context.Exported</MudTd>
+                <MudTd DataLabel="Last success">@Format(context.LastSuccessAt)</MudTd>
+                <MudTd DataLabel="Exporting node">@context.Node</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+}
+
+@code {
+    private IReadOnlyList<AuditExportState>? _exports;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _exports = await ExportStatus.ListAsync(CancellationToken.None);
+
+    private static string Format(DateTimeOffset? value) =>
+        value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) ?? "never";
+}

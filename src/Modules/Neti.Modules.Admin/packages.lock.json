@@ -1,0 +1,121 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "MudBlazor": {
+        "type": "Direct",
+        "requested": "[9.16.0, )",
+        "resolved": "9.16.0",
+        "contentHash": "nFXZLEAaVGGhnDqjHP86Z8kiuEzpkGvUD4FPaDxrrsWPGGoctI6KhTQjjdhy4pwcxiv4uXd1BHXzWm2piDDefw=="
+      },
+      "WolverineFx": {
+        "type": "Direct",
+        "requested": "[7.0.2, )",
+        "resolved": "7.0.2",
+        "contentHash": "2jN8ztRJLkoLjO+Er3//Hav8050bHkatT3fp+08ZiC1eLIWrcXEHfU9K+Sqi5zIzkL4fLzHpYFgddmuBtFTxWg==",
+        "dependencies": {
+          "Cronos": "0.11.0",
+          "JasperFx": "3.24.1",
+          "JasperFx.Events": "3.24.1",
+          "JasperFx.SourceGenerator": "3.24.1",
+          "NewId": "4.0.1",
+          "WolverineFx.Analyzers": "7.0.2"
+        }
+      },
+      "Cronos": {
+        "type": "Transitive",
+        "resolved": "0.11.0",
+        "contentHash": "ovNrFIuKTbeNYx+1Tne8DkY/nJ+bRoS0/bTrCBzeAuMvLbX2nJprwcdRqZIwwLRsaghqBU932QvJ6mryTycc/A=="
+      },
+      "FastExpressionCompiler": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "EvY3eiWFnSYAUd4F4zvt3VTe8z75XxfqEUW3Fp2SsM1El4rfSNzah49/DLk6VlkL5yOLHZXf6XL19HQrcgTDxg=="
+      },
+      "ImTools": {
+        "type": "Transitive",
+        "resolved": "4.0.0",
+        "contentHash": "dms0JfLKC9AQbQX/EdpRjn59EjEvaCxIgv1z9YxbEQb5SiOVoo7vlIKdEySeEwUkWhN05rZnNpUpG+aw5VqPVQ=="
+      },
+      "JasperFx": {
+        "type": "Transitive",
+        "resolved": "3.24.1",
+        "contentHash": "unLcnqfoYTZfQvAsriZxLIZnvbX8X0huNNWDK8vUJwDAB3OdEtxVqaPeL4QxdOtwH/WSNNjzPRUrseayVz0YjQ==",
+        "dependencies": {
+          "FastExpressionCompiler": "6.0.0",
+          "ImTools": "4.0.0",
+          "Microsoft.Bcl.TimeProvider": "11.0.0",
+          "Polly.Core": "8.6.5",
+          "Spectre.Console": "0.55.0",
+          "System.Linq.Dynamic.Core": "1.7.4"
+        }
+      },
+      "JasperFx.Events": {
+        "type": "Transitive",
+        "resolved": "3.24.1",
+        "contentHash": "RkWHOpqk0BSF1qgxqRtp4qPyJFabLKOBNKcJGvUZZY583fw01HCkRYQlUZ+MLcxjilWC9+iT3L6gvEV6aGc0Iw==",
+        "dependencies": {
+          "JasperFx": "3.24.1"
+        }
+      },
+      "JasperFx.SourceGenerator": {
+        "type": "Transitive",
+        "resolved": "3.24.1",
+        "contentHash": "7SQHRtvxrXK/AKU4qfbR7wJmaq2jiGsRvG2r/IXg8/Zan3Sxmkxx6MAsBR1UufhtBR2iJsJnSZExQB8NWdWd3g=="
+      },
+      "Microsoft.Bcl.TimeProvider": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "DEP/Dr6xiUv+hlFIdrbwYWdwVJ25D8IRZ7P7pLd+LgziWvfzLbPHvQn4UvB3CmaEVxpJuP/bNu4gLe5s9T4RXg=="
+      },
+      "NewId": {
+        "type": "Transitive",
+        "resolved": "4.0.1",
+        "contentHash": "jegBasNndmG21G3BmT51suFDCIz/sLN81j+IxmkZ4iWoaDi8LygeHiyNnYbXz5OQh9nCRJFIx1+PJrlYi1Gc9Q=="
+      },
+      "Polly.Core": {
+        "type": "Transitive",
+        "resolved": "8.6.5",
+        "contentHash": "t+sUVrIwvo7UmsgHGgOG9F0GDZSRIm47u2ylH17Gvcv1q5hNEwgD5GoBlFyc0kh/pebmPyrAgvGsR/65ZBaXlg=="
+      },
+      "Spectre.Console": {
+        "type": "Transitive",
+        "resolved": "0.55.0",
+        "contentHash": "2TVhUHFsDux0Z+y2Hv4bFsOMuON4SuotEEKkMparFkp5Rm259naaaEQrN4Sv6C1cbsiGKPjfkJDGgUp+hZPjTw==",
+        "dependencies": {
+          "Spectre.Console.Ansi": "0.55.0"
+        }
+      },
+      "Spectre.Console.Ansi": {
+        "type": "Transitive",
+        "resolved": "0.55.0",
+        "contentHash": "GIfgOvuF8MpU52bprhwtDEtx0gmVIGOepM8bw0lH/TSMD0rg1Xp+5Y53kPG8rFVdcpbNANlhDQ5mEVVPO3/2Tg=="
+      },
+      "System.Linq.Dynamic.Core": {
+        "type": "Transitive",
+        "resolved": "1.7.4",
+        "contentHash": "2VJGKUdPjA59aqv/ehvBS+oVoFQqqsiVZlbcyDmuwypgy96Ss1/b8U13Yufk0TXtzveMWAPQAfnZzH+bs1r7Vw=="
+      },
+      "WolverineFx.Analyzers": {
+        "type": "Transitive",
+        "resolved": "7.0.2",
+        "contentHash": "oTvK1Q2uLwRkl094mJmm/TNq/k6HBnBfCbJZ9B49lJb/T2qvP2U+5PTBCugDDvQlsIHXGUk0lgFdh2i1Xs7BSg=="
+      },
+      "neti.abstractions": {
+        "type": "Project"
+      },
+      "neti.modules.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
+      "neti.modules.registry.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      }
+    }
+  }
+}

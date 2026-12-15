@@ -1,0 +1,160 @@
+namespace Neti.Modules.Auth;
+
+/// <summary>Single-node store. Configure Redis for anything beyond one instance.</summary>
+internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, AccessTokenGrant> _access = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RefreshGrant> _refresh = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RefreshGrant> _spent = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _families = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AuthorizationCodeGrant> _codes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _consents = new(StringComparer.Ordinal);
+    private int _writesSincePrune;
+
+    private DateTimeOffset Now => time.GetUtcNow();
+
+    public ValueTask<AccessTokenGrant?> FindAccessAsync(string tokenHash, CancellationToken cancellationToken) {
+        lock (_gate) {
+            return ValueTask.FromResult(Live(_access, tokenHash, g => g.ExpiresAt));
+        }
+    }
+
+    public ValueTask StoreAccessAsync(string tokenHash, AccessTokenGrant grant, RefreshGrant? family, CancellationToken cancellationToken) {
+        lock (_gate) {
+            _access[tokenHash] = grant;
+            if (family is not null) {
+                Family(family.FamilyId).Add(AccessMember(tokenHash));
+            }
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask RemoveAccessAsync(string tokenHash, CancellationToken cancellationToken) {
+        lock (_gate) {
+            _access.Remove(tokenHash);
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<RefreshGrant?> FindRefreshAsync(string tokenHash, CancellationToken cancellationToken) {
+        lock (_gate) {
+            return ValueTask.FromResult(Live(_refresh, tokenHash, g => g.ExpiresAt));
+        }
+    }
+
+    public ValueTask StoreRefreshAsync(string tokenHash, RefreshGrant grant, CancellationToken cancellationToken) {
+        lock (_gate) {
+            PruneOccasionally();
+            _refresh[tokenHash] = grant;
+            Family(grant.FamilyId).Add(RefreshMember(tokenHash));
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<RefreshRedemption> RedeemRefreshAsync(string tokenHash, CancellationToken cancellationToken) {
+        lock (_gate) {
+            if (Live(_refresh, tokenHash, g => g.ExpiresAt) is { } grant) {
+                _refresh.Remove(tokenHash);
+                _spent[tokenHash] = grant;
+                return ValueTask.FromResult(new RefreshRedemption(RefreshRedemptionStatus.Redeemed, grant));
+            }
+            if (Live(_spent, tokenHash, g => g.FamilyExpiresAt) is { } spent) {
+                return ValueTask.FromResult(new RefreshRedemption(RefreshRedemptionStatus.Reused, spent));
+            }
+            return ValueTask.FromResult(new RefreshRedemption(RefreshRedemptionStatus.Unknown, null));
+        }
+    }
+
+    public ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken) {
+        lock (_gate) {
+            if (!_families.Remove(familyId, out var members)) {
+                return ValueTask.FromResult<IReadOnlyList<string>>([]);
+            }
+            var removed = new List<string>();
+            foreach (var member in members) {
+                var hash = member[2..];
+                if (member.StartsWith("a:", StringComparison.Ordinal)) {
+                    if (_access.Remove(hash)) {
+                        removed.Add(hash);
+                    }
+                } else {
+                    _refresh.Remove(hash);
+                }
+            }
+            return ValueTask.FromResult<IReadOnlyList<string>>(removed);
+        }
+    }
+
+    public ValueTask StoreCodeAsync(string codeHash, AuthorizationCodeGrant grant, CancellationToken cancellationToken) {
+        lock (_gate) {
+            _codes[codeHash] = grant;
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<AuthorizationCodeGrant?> TakeCodeAsync(string codeHash, CancellationToken cancellationToken) {
+        lock (_gate) {
+            var grant = Live(_codes, codeHash, g => g.ExpiresAt);
+            _codes.Remove(codeHash);
+            return ValueTask.FromResult(grant);
+        }
+    }
+
+    public ValueTask<bool> HasConsentAsync(string subject, string clientId, CancellationToken cancellationToken) {
+        lock (_gate) {
+            return ValueTask.FromResult(_consents.TryGetValue(ConsentKey(subject, clientId), out var until) && until > Now);
+        }
+    }
+
+    public ValueTask StoreConsentAsync(string subject, string clientId, TimeSpan lifetime, CancellationToken cancellationToken) {
+        lock (_gate) {
+            _consents[ConsentKey(subject, clientId)] = Now + lifetime;
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    internal static string ConsentKey(string subject, string clientId) => TokenHash.Compute(subject + "\n" + clientId);
+
+    internal static string AccessMember(string hash) => "a:" + hash;
+
+    internal static string RefreshMember(string hash) => "r:" + hash;
+
+    private void PruneOccasionally() {
+        if (++_writesSincePrune < 1024) {
+            return;
+        }
+        _writesSincePrune = 0;
+        var now = Now;
+        Prune(_access, g => g.ExpiresAt, now);
+        Prune(_refresh, g => g.ExpiresAt, now);
+        Prune(_spent, g => g.FamilyExpiresAt, now);
+        Prune(_codes, g => g.ExpiresAt, now);
+    }
+
+    private static void Prune<T>(Dictionary<string, T> map, Func<T, DateTimeOffset> expiresAt, DateTimeOffset now) {
+        foreach (var (key, value) in map) {
+            if (expiresAt(value) <= now) {
+                map.Remove(key);
+            }
+        }
+    }
+
+    private HashSet<string> Family(string familyId) {
+        if (!_families.TryGetValue(familyId, out var members)) {
+            members = new HashSet<string>(StringComparer.Ordinal);
+            _families[familyId] = members;
+        }
+        return members;
+    }
+
+    private T? Live<T>(Dictionary<string, T> map, string key, Func<T, DateTimeOffset> expiresAt) where T : class {
+        if (!map.TryGetValue(key, out var value)) {
+            return null;
+        }
+        if (expiresAt(value) > Now) {
+            return value;
+        }
+        map.Remove(key);
+        return null;
+    }
+}

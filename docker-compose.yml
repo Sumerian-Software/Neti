@@ -1,0 +1,57 @@
+services:
+  neti:
+    build: .
+    image: neti:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      Neti__Auth__Issuer: ${NETI_ISSUER:-http://localhost:8080}
+      ConnectionStrings__Redis: redis:6379
+      ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  migrate:
+    image: neti:local
+    command: ["migrate"]
+    environment:
+      Neti__Auth__Issuer: ${NETI_ISSUER:-http://localhost:8080}
+      ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: neti
+      POSTGRES_USER: neti
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-neti-dev}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U neti -d neti"]
+      interval: 2s
+      retries: 30
+    volumes:
+      - neti-postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    read_only: true
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+volumes:
+  neti-postgres:

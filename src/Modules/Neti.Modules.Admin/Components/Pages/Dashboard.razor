@@ -1,0 +1,47 @@
+@page "/admin"
+@inject IMcpServerDirectory Directory
+@inject IAuditLog AuditLog
+
+<PageTitle>Neti admin</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Dashboard</MudText>
+
+<MudGrid Class="mb-6">
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">MCP servers</MudText>
+            <MudText Typo="Typo.h4">@_servers?.Count</MudText>
+            <MudText Typo="Typo.caption">@_servers?.Count(s => s.Enabled) enabled</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">Tool calls, last 24 hours</MudText>
+            <MudText Typo="Typo.h4">@_toolCalls</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4" Elevation="1">
+            <MudText Typo="Typo.subtitle2">Denied, last 24 hours</MudText>
+            <MudText Typo="Typo.h4" Color="@(_denied > 0 ? Color.Warning : Color.Default)">@_denied</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudText Typo="Typo.h6" GutterBottom="true">Recent activity</MudText>
+<AuditTable Entries="_recent" />
+
+@code {
+    private IReadOnlyList<McpServerInfo>? _servers;
+    private IReadOnlyList<AuditEntry> _recent = [];
+    private int _toolCalls;
+    private int _denied;
+
+    protected override async Task OnInitializedAsync() {
+        var since = DateTimeOffset.UtcNow.AddDays(-1);
+        _servers = await Directory.ListAsync(CancellationToken.None);
+        _toolCalls = (await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", From: since, Take: 1), CancellationToken.None)).Total;
+        _denied = (await AuditLog.QueryAsync(new AuditQuery(Outcome: AuditOutcome.Denied, From: since, Take: 1), CancellationToken.None)).Total;
+        _recent = (await AuditLog.QueryAsync(new AuditQuery(Take: 15), CancellationToken.None)).Entries;
+    }
+}

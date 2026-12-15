@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore
+        run: dotnet restore Neti.slnx --locked-mode
+
+      - name: Build
+        run: dotnet build Neti.slnx --no-restore --configuration Release
+
+      - name: Wolverine generated code is current
+        run: |
+          scripts/wolverine-codegen.sh
+          if [[ -n "$(git status --porcelain -- src/Neti.Host/Internal)" ]]; then
+            git status --short -- src/Neti.Host/Internal
+            echo "::error::Generated handler code is stale: run scripts/wolverine-codegen.sh and commit the result"
+            exit 1
+          fi
+
+      - name: Vulnerable package scan
+        run: |
+          set -euo pipefail
+          OUT=$(dotnet list src/Neti.Host/Neti.Host.csproj package --vulnerable --include-transitive 2>&1 || true)
+          echo "$OUT"
+          if echo "$OUT" | grep -E "^\s*>\s" >/dev/null; then
+            echo "::error::Vulnerable NuGet packages detected"
+            exit 1
+          fi
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t neti:ci .

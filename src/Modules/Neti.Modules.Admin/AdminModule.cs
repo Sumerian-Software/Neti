@@ -1,0 +1,42 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Services;
+using Neti.Abstractions.Modules;
+using Neti.Abstractions.Security;
+using Neti.Modules.Admin.Components;
+
+namespace Neti.Modules.Admin;
+
+/// <summary>
+/// The admin interface: Blazor Interactive Server with MudBlazor at /admin. Every page and the circuit itself
+/// require an administrator. Set Neti:Admin:Enabled=false to leave it out of a deployment (e.g. public gateway nodes).
+/// </summary>
+public sealed class AdminModule : INetiModule {
+    private bool _enabled = true;
+
+    /// <inheritdoc />
+    public string Name => "admin";
+
+    /// <inheritdoc />
+    public void AddServices(IServiceCollection services, IConfiguration configuration) {
+        _enabled = configuration.GetValue("Neti:Admin:Enabled", true);
+        if (!_enabled) {
+            return;
+        }
+        services.AddRazorComponents().AddInteractiveServerComponents();
+        services.AddCascadingAuthenticationState();
+        services.AddMudServices();
+    }
+
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) {
+        if (!_enabled) {
+            return;
+        }
+        endpoints.MapRazorComponents<App>()
+            .AddInteractiveServerRenderMode()
+            .RequireAuthorization(NetiAuthorization.AdminPolicy);
+    }
+}

@@ -1,0 +1,141 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using StackExchange.Redis;
+
+namespace Neti.Modules.Auth;
+
+internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider time, AuthOptions options) : ITokenStore {
+    private const string AccessPrefix = "neti:auth:grant:";
+    private const string RefreshPrefix = "neti:auth:refresh:";
+    private const string SpentPrefix = "neti:auth:spent:";
+    private const string FamilyPrefix = "neti:auth:family:";
+    private const string CodePrefix = "neti:auth:code:";
+    private const string ConsentPrefix = "neti:auth:consent:";
+
+    // Spending and replay detection must be one step, or two concurrent redemptions could both
+    // miss the spent marker. Returns {1, grant} when redeemed, {2, grant} when already spent, {} when unknown.
+    private static readonly LuaScript RedeemScript = LuaScript.Prepare("""
+        local grant = redis.call('GETDEL', @refreshKey)
+        if grant then
+          redis.call('SET', @spentKey, grant, 'PXAT', @spentUntil)
+          return {1, grant}
+        end
+        local spent = redis.call('GET', @spentKey)
+        if spent then
+          return {2, spent}
+        end
+        return {}
+        """);
+
+    private IDatabase Db => redis.GetDatabase();
+
+    public ValueTask<AccessTokenGrant?> FindAccessAsync(string tokenHash, CancellationToken cancellationToken) =>
+        GetAsync(AccessPrefix + tokenHash, AuthJsonContext.Default.AccessTokenGrant, cancellationToken);
+
+    public async ValueTask StoreAccessAsync(string tokenHash, AccessTokenGrant grant, RefreshGrant? family, CancellationToken cancellationToken) {
+        if (TimeToLive(grant.ExpiresAt) is not { } ttl) {
+            return;
+        }
+        var json = JsonSerializer.SerializeToUtf8Bytes(grant, AuthJsonContext.Default.AccessTokenGrant);
+        var batch = Db.CreateBatch();
+        var writes = new List<Task> { batch.StringSetAsync(AccessPrefix + tokenHash, json, ttl) };
+        if (family is not null) {
+            AddToFamily(batch, writes, family, InMemoryTokenStore.AccessMember(tokenHash));
+        }
+        batch.Execute();
+        await Task.WhenAll(writes).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask RemoveAccessAsync(string tokenHash, CancellationToken cancellationToken) =>
+        await Db.KeyDeleteAsync(AccessPrefix + tokenHash).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+    public ValueTask<RefreshGrant?> FindRefreshAsync(string tokenHash, CancellationToken cancellationToken) =>
+        GetAsync(RefreshPrefix + tokenHash, AuthJsonContext.Default.RefreshGrant, cancellationToken);
+
+    public async ValueTask StoreRefreshAsync(string tokenHash, RefreshGrant grant, CancellationToken cancellationToken) {
+        if (TimeToLive(grant.ExpiresAt) is not { } ttl) {
+            return;
+        }
+        var json = JsonSerializer.SerializeToUtf8Bytes(grant, AuthJsonContext.Default.RefreshGrant);
+        var batch = Db.CreateBatch();
+        var writes = new List<Task> { batch.StringSetAsync(RefreshPrefix + tokenHash, json, ttl) };
+        AddToFamily(batch, writes, grant, InMemoryTokenStore.RefreshMember(tokenHash));
+        batch.Execute();
+        await Task.WhenAll(writes).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<RefreshRedemption> RedeemRefreshAsync(string tokenHash, CancellationToken cancellationToken) {
+        var result = await Db.ScriptEvaluateAsync(RedeemScript, new {
+            refreshKey = (RedisKey)(RefreshPrefix + tokenHash),
+            spentKey = (RedisKey)(SpentPrefix + tokenHash),
+            spentUntil = time.GetUtcNow().Add(options.SessionMaxLifetime).ToUnixTimeMilliseconds(),
+        }).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        var parts = (RedisResult[])result!;
+        if (parts.Length != 2) {
+            return new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
+        }
+        var grant = JsonSerializer.Deserialize((byte[])parts[1]!, AuthJsonContext.Default.RefreshGrant);
+        var status = (int)parts[0] == 1 ? RefreshRedemptionStatus.Redeemed : RefreshRedemptionStatus.Reused;
+        if (status == RefreshRedemptionStatus.Redeemed && grant is not null && grant.ExpiresAt <= time.GetUtcNow()) {
+            return new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
+        }
+        return new RefreshRedemption(status, grant);
+    }
+
+    public async ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken) {
+        var familyKey = (RedisKey)(FamilyPrefix + familyId);
+        var members = await Db.SetMembersAsync(familyKey).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var keys = new List<RedisKey>(members.Length + 1) { familyKey };
+        var accessHashes = new List<string>();
+        foreach (var member in members) {
+            var value = member.ToString();
+            var hash = value[2..];
+            if (value.StartsWith("a:", StringComparison.Ordinal)) {
+                keys.Add(AccessPrefix + hash);
+                accessHashes.Add(hash);
+            } else {
+                keys.Add(RefreshPrefix + hash);
+            }
+        }
+        await Db.KeyDeleteAsync([.. keys]).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return accessHashes;
+    }
+
+    public async ValueTask StoreCodeAsync(string codeHash, AuthorizationCodeGrant grant, CancellationToken cancellationToken) {
+        if (TimeToLive(grant.ExpiresAt) is not { } ttl) {
+            return;
+        }
+        var json = JsonSerializer.SerializeToUtf8Bytes(grant, AuthJsonContext.Default.AuthorizationCodeGrant);
+        await Db.StringSetAsync(CodePrefix + codeHash, json, ttl).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<AuthorizationCodeGrant?> TakeCodeAsync(string codeHash, CancellationToken cancellationToken) {
+        var value = await Db.StringGetDeleteAsync(CodePrefix + codeHash).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return value.IsNull ? null : JsonSerializer.Deserialize((byte[])value!, AuthJsonContext.Default.AuthorizationCodeGrant);
+    }
+
+    public async ValueTask<bool> HasConsentAsync(string subject, string clientId, CancellationToken cancellationToken) =>
+        await Db.KeyExistsAsync(ConsentPrefix + InMemoryTokenStore.ConsentKey(subject, clientId))
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask StoreConsentAsync(string subject, string clientId, TimeSpan lifetime, CancellationToken cancellationToken) =>
+        await Db.StringSetAsync(ConsentPrefix + InMemoryTokenStore.ConsentKey(subject, clientId), "1", lifetime)
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+    private static void AddToFamily(IBatch batch, List<Task> writes, RefreshGrant family, string member) {
+        var key = (RedisKey)(FamilyPrefix + family.FamilyId);
+        writes.Add(batch.SetAddAsync(key, member));
+        writes.Add(batch.KeyExpireAsync(key, family.FamilyExpiresAt.UtcDateTime));
+    }
+
+    private TimeSpan? TimeToLive(DateTimeOffset expiresAt) {
+        var ttl = expiresAt - time.GetUtcNow();
+        return ttl > TimeSpan.Zero ? ttl : null;
+    }
+
+    private async ValueTask<T?> GetAsync<T>(string key, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken) where T : class {
+        using var lease = await Db.StringGetLeaseAsync(key).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return lease is null ? null : JsonSerializer.Deserialize(lease.Span, typeInfo);
+    }
+}

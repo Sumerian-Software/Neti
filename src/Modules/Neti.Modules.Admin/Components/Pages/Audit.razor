@@ -1,0 +1,80 @@
+@page "/admin/audit"
+@inject IAuditLog AuditLog
+
+<PageTitle>Audit log · Neti admin</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Audit log</MudText>
+
+<AuditExportPanel />
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="3">
+            <MudTextField @bind-Value="_action" Label="Action" Placeholder="e.g. mcp.tool.call" Immediate="false" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField @bind-Value="_actor" Label="Who" Placeholder="subject or name" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField @bind-Value="_target" Label="Target or client" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudSelect T="AuditOutcome?" Value="_outcome" ValueChanged="OutcomeChangedAsync" Label="Outcome" Clearable="true">
+                <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Success">Success</MudSelectItem>
+                <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Failure">Failure</MudSelectItem>
+                <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Denied">Denied</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+<MudTable @ref="_table" T="AuditEntry" ServerData="LoadAsync" Dense="true" Hover="true" Elevation="1" RowsPerPage="50">
+    <HeaderContent>
+        <MudTh>When</MudTh>
+        <MudTh>Action</MudTh>
+        <MudTh>Outcome</MudTh>
+        <MudTh>Who</MudTh>
+        <MudTh>Client</MudTh>
+        <MudTh>Target</MudTh>
+        <MudTh>Reason</MudTh>
+        <MudTh>ms</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="When" Style="white-space: nowrap">@context.OccurredAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+        <MudTd DataLabel="Action"><code>@context.Action</code></MudTd>
+        <MudTd DataLabel="Outcome"><MudChip T="string" Size="Size.Small" Color="@AuditTable.OutcomeColor(context.Outcome)">@context.Outcome</MudChip></MudTd>
+        <MudTd DataLabel="Who">
+            @(context.ActorName ?? context.Actor)
+            @if (context.ActorName is not null && context.Actor is not null) {
+                <MudText Typo="Typo.caption">@context.Actor</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Client">@context.ClientId</MudTd>
+        <MudTd DataLabel="Target">@context.Target</MudTd>
+        <MudTd DataLabel="Reason">@context.Reason</MudTd>
+        <MudTd DataLabel="ms">@context.DurationMs?.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText>No matching events.</MudText></NoRecordsContent>
+    <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100, 200 }" /></PagerContent>
+</MudTable>
+
+@code {
+    private MudTable<AuditEntry>? _table;
+    private string? _action;
+    private string? _actor;
+    private string? _target;
+    private AuditOutcome? _outcome;
+
+    private async Task<TableData<AuditEntry>> LoadAsync(TableState state, CancellationToken cancellationToken) {
+        var page = await AuditLog.QueryAsync(new AuditQuery(
+            _action, _actor, _target, _outcome, Skip: state.Page * state.PageSize, Take: state.PageSize), cancellationToken);
+        return new TableData<AuditEntry> { Items = page.Entries, TotalItems = page.Total };
+    }
+
+    private Task ReloadAsync() => _table?.ReloadServerData() ?? Task.CompletedTask;
+
+    private Task OutcomeChangedAsync(AuditOutcome? outcome) {
+        _outcome = outcome;
+        return ReloadAsync();
+    }
+}
