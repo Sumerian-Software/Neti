@@ -22,7 +22,7 @@ internal static class Disconnect {
 
     public static async Task<IResult> HandleAsync(
         string server, HttpContext http, IMcpServerDirectory directory, ConnectionsStore store, UpstreamClients clients,
-        UpstreamTokens tokens, ISecretProtector protector, IAntiforgery antiforgery, IMessageBus bus, IAuditWriter audit) {
+        UpstreamTokens tokens, ISecretProtector protector, IAntiforgery antiforgery, UserTokenCache cache, IMessageBus bus, IAuditWriter audit) {
         var ct = http.RequestAborted;
         if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
             return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
@@ -42,6 +42,7 @@ internal static class Disconnect {
             db.UserTokens.Remove(grant);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
+        cache.Forget(subject, info.Id);
         await bus.PublishAsync(new UserConnectionChanged(subject, info.Id)).ConfigureAwait(false);
 
         var revoked = "not supported";

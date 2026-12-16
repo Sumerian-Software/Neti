@@ -23,7 +23,7 @@ internal static class CompleteConnect {
     public static async Task<IResult> HandleAsync(
         string server, HttpContext http, IMcpServerDirectory directory, UpstreamDiscovery discovery, UpstreamClients clients, UpstreamTokens tokens,
         UserConnections connections, ConnectionsStore store, IDataProtectionProvider dataProtection, ConnectionUrls urls,
-        IMessageBus bus, IAuditWriter audit, TimeProvider time) {
+        UserTokenCache cache, IMessageBus bus, IAuditWriter audit, TimeProvider time) {
         var ct = http.RequestAborted;
         var query = http.Request.Query;
         string? state = query["state"];
@@ -81,6 +81,7 @@ internal static class CompleteConnect {
                 .ConfigureAwait(false);
         }
 
+        cache.Forget(subject, info.Id);
         await bus.PublishAsync(new UserConnectionChanged(subject, info.Id)).ConfigureAwait(false);
         await audit.WriteAsync(new AuditEvent {
             Action = "connections.connected",
