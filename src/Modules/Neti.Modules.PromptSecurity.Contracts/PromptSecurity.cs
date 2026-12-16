@@ -116,28 +116,36 @@ public sealed record PromptSecuritySettings(
     ScanMode Mode, ScanFailMode FailMode, DateTimeOffset? ModeChangedAt, string? ModeChangedBy, string? ModeReason,
     IReadOnlyList<ScanRuleInfo> Rules, IReadOnlyList<ScanAllowanceInfo> Allowances, IReadOnlyList<ServerScanModeInfo> Servers);
 
-/// <summary>A recorded detection. Secret matches are masked before they are stored.</summary>
+/// <summary>
+/// A recorded detection. Secret matches are masked before they are stored. Each History entry is
+/// <c>&lt;ISO 8601 time&gt;\t&lt;text&gt;</c>, oldest first.
+/// </summary>
 public sealed record DetectionInfo(
     Guid Id, DateTimeOffset At, string? Subject, string? UserName, string? ClientId, string? ClientName, Guid ServerId, string Server, string Tool,
     ScanPoint Point, string RuleId, string Rule, Risk Severity, ScanAction RuleAction, ScanMode Mode, ScanAction Outcome,
     string Excerpt, string Match, bool Secret, DetectionStatus Status, IReadOnlyList<string> History);
 
-/// <summary>Filters for listing detections; null means any. Search also matches rule names.</summary>
+/// <summary>
+/// Filters for listing detections; null means any. Search also matches rule names. WouldOutcome selects detections
+/// recorded outside Enforce whose rule would have taken that action; RuleAction selects by the rule's own action.
+/// </summary>
 public sealed record DetectionQuery(
     DateTimeOffset Since, DetectionStatus? Status = null, ScanAction? Outcome = null, IReadOnlyList<Risk>? Severities = null,
-    string? RuleId = null, Guid? ServerId = null, string? Search = null, int Skip = 0, int Take = 100);
+    string? RuleId = null, Guid? ServerId = null, string? Search = null, int Skip = 0, int Take = 100, ScanAction? WouldOutcome = null,
+    ScanAction? RuleAction = null);
 
 /// <summary>One page of detections and how many match in total.</summary>
 public sealed record DetectionPage(IReadOnlyList<DetectionInfo> Items, int Total);
 
 /// <summary>
-/// Totals over a time range. Scanned counts whole days. WouldBlock and WouldRedact count detections recorded outside
-/// Enforce whose rule would have blocked or redacted them.
+/// Totals over a time range, every status included except where the name says otherwise. Scanned counts whole days.
+/// WouldBlock and WouldRedact count detections recorded outside Enforce whose rule would have blocked or redacted them.
 /// </summary>
-public sealed record DetectionSummary(long Scanned, int Open, int Blocked, int Redacted, int FalsePositives, int WouldBlock, int WouldRedact);
+public sealed record DetectionSummary(
+    long Scanned, int Detections, int Open, int Blocked, int Redacted, int FalsePositives, int WouldBlock, int WouldRedact);
 
-/// <summary>This node's scanner health.</summary>
-public sealed record ScannerHealth(bool Healthy, int FailuresLastHour, double P95Milliseconds);
+/// <summary>This node's scanner health; timings cover scans since this node started.</summary>
+public sealed record ScannerHealth(bool Healthy, int FailuresLastHour, double P95Milliseconds, DateTimeOffset NodeStartedAt);
 
 /// <summary>Reads prompt security settings and detections for the admin UI.</summary>
 public interface IPromptSecurityQueries {

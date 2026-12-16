@@ -44,6 +44,12 @@ internal sealed class PromptSecurityQueries(
             if (query.Outcome is { } outcome) {
                 detections = detections.Where(d => d.Outcome == outcome);
             }
+            if (query.RuleAction is { } ruleAction) {
+                detections = detections.Where(d => d.RuleAction == ruleAction);
+            }
+            if (query.WouldOutcome is { } would) {
+                detections = detections.Where(d => d.Mode != ScanMode.Enforce && d.RuleAction == would);
+            }
             if (query.Severities is { } severities) {
                 detections = detections.Where(d => severities.Contains(d.Severity));
             }
@@ -85,6 +91,7 @@ internal sealed class PromptSecurityQueries(
             var counts = await db.Detections.AsNoTracking().Where(d => d.At >= since)
                 .GroupBy(_ => 1)
                 .Select(g => new {
+                    Detections = g.Count(),
                     Open = g.Count(d => d.Status == DetectionStatus.Open),
                     Blocked = g.Count(d => d.Outcome == ScanAction.Block),
                     Redacted = g.Count(d => d.Outcome == ScanAction.Redact),
@@ -94,7 +101,7 @@ internal sealed class PromptSecurityQueries(
                 }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var day = DateOnly.FromDateTime(since.UtcDateTime);
             var scanned = await db.ScanCounts.AsNoTracking().Where(c => c.Day >= day).SumAsync(c => c.Scanned, cancellationToken).ConfigureAwait(false);
-            return new DetectionSummary(scanned, counts?.Open ?? 0, counts?.Blocked ?? 0, counts?.Redacted ?? 0, counts?.FalsePositives ?? 0,
+            return new DetectionSummary(scanned, counts?.Detections ?? 0, counts?.Open ?? 0, counts?.Blocked ?? 0, counts?.Redacted ?? 0, counts?.FalsePositives ?? 0,
                 counts?.WouldBlock ?? 0, counts?.WouldRedact ?? 0);
         }
     }

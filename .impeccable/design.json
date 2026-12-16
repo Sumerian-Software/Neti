@@ -597,6 +597,7 @@
       "**Do** outline panels and tables with a 1px Rule Line instead of a shadow.",
       "**Do** keep corners at 2px, including chips and toggles.",
       "**Do** use state colours only for their state: Moss for success, Burnt Ochre for warning or redact, Brick for failure or block.",
+      "**Do** show severity with icon and weight; only Critical is filled.",
       "**Do** render identifiers (tool names, actions, server names, client IDs) as `code` in the primary colour.",
       "**Do** give every new screen both light and dark mode from the start.",
       "**Do** serve every asset from Neti itself."

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
 using Neti.Modules.PromptSecurity.Contracts;
@@ -45,7 +44,7 @@ public static class CreateScanAllowanceHandler {
                 CreatedBy = who,
                 CreatedAt = now,
             });
-            var line = $"Exception by {who} at {now.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)}: {reason}";
+            var line = SettingsChanges.History(now, $"Exception by {who}: {reason}");
             var covered = await db.Detections.Where(d => d.RuleId == detection.RuleId && d.ServerId == detection.ServerId
                     && d.Match == detection.Match && d.Status == DetectionStatus.Open)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);

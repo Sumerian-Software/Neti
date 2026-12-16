@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
 using Neti.Modules.PromptSecurity.Contracts;
@@ -18,8 +17,7 @@ public static class SetDetectionStatusHandler {
         if (command.Ids.Count is 0 or > MaxIds) {
             return PromptSecurityResult.Fail($"Select between 1 and {MaxIds} detections.");
         }
-        var line = $"{SettingsChanges.Label(command.Status)} by {SettingsChanges.Who(command.Actor)} at "
-            + time.GetUtcNow().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+        var line = SettingsChanges.History(time.GetUtcNow(), $"{SettingsChanges.Label(command.Status)} by {SettingsChanges.Who(command.Actor)}");
         var ids = command.Ids.Distinct().ToList();
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {

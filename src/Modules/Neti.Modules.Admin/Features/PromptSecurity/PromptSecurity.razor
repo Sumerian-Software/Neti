@@ -33,11 +33,14 @@
     <div class="@($"neti-banner neti-banner-{settings.Mode.ToString().ToLowerInvariant()}")" role="status">
         <MudIcon Icon="@(settings.Mode == ScanMode.Off ? Icons.Material.Filled.GppBad : Icons.Material.Filled.GppMaybe)" Size="Size.Small" />
         <div>
-            <b>@(settings.Mode == ScanMode.Off ? "Scanning is off." : "Monitor only: nothing is redacted or blocked.")</b>
+            <b>@(settings.Mode == ScanMode.Off ? "Scanning is off" : "Monitor only: nothing is redacted or blocked")@(EnforcingServers > 0 ? $", except on {EnforcingServers} {(EnforcingServers == 1 ? "server" : "servers")} set to Enforce." : ".")</b>
             @if (settings.ModeChangedAt is { } at) {
                 <span> Since @at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) (@PromptSecurityView.Ago(at)), set by @settings.ModeChangedBy@(settings.ModeReason is null ? "." : $": “{settings.ModeReason}”")</span>
             }
         </div>
+        @if (EnforcingServers > 0) {
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="() => _tab = 2">Server overrides</MudButton>
+        }
         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" OnClick="() => RequestModeAsync(ScanMode.Enforce)">Turn on enforcement</MudButton>
     </div>
 }
@@ -66,7 +69,7 @@
             Scanner healthy ·
             @(_health.P95Milliseconds > 0
                 ? $"p95 adds {_health.P95Milliseconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} ms on this node"
-                : "no scans on this node since it started")
+                : $"no scans on this node since it started at {_health.NodeStartedAt.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}")
         </span>
     } else {
         <MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" Color="Color.Error" />
@@ -79,20 +82,27 @@
 </div>
 
 <div class="neti-summary" role="group" aria-label="Detection totals">
-    <span class="neti-summary-scanned">@_summary.Scanned.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) calls scanned</span>
+    <span class="neti-summary-scanned">
+        <b class="neti-summary-count">@_summary.Detections</b>
+        <span>detections</span>
+        <MudSelect T="int" Value="_rangeDays" ValueChanged="RangeChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-range-select" aria-label="Time range">
+            <MudSelectItem Value="1">in the last 24 hours</MudSelectItem>
+            <MudSelectItem Value="7">in the last 7 days</MudSelectItem>
+            <MudSelectItem Value="30">in the last 30 days</MudSelectItem>
+        </MudSelect>
+        <span class="neti-summary-of">@_summary.Scanned.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) calls scanned</span>
+    </span>
     @foreach (var (label, count, filter, color) in Totals) {
+        var under = filter is QuickFilter.Blocked or QuickFilter.Redacted && _settings?.Mode != ScanMode.Enforce;
         <button type="button" class="@($"neti-summary-item{(_quick == filter ? " active" : "")}")" aria-pressed="@(_quick == filter ? "true" : "false")"
                 @onclick="() => QuickAsync(filter)">
-            <span class="@($"neti-summary-count mud-{color}-text")">@count</span> @label
+            <span class="@($"neti-summary-count mud-{color}-text")">@count</span>
+            <span>@label</span>
+            @if (under) {
+                <span class="neti-summary-of">under Enforce</span>
+            }
         </button>
     }
-    <span class="neti-summary-range">
-        <MudSelect T="int" Value="_rangeDays" ValueChanged="RangeChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Time range">
-            <MudSelectItem Value="1">Last 24 hours</MudSelectItem>
-            <MudSelectItem Value="7">Last 7 days</MudSelectItem>
-            <MudSelectItem Value="30">Last 30 days</MudSelectItem>
-        </MudSelect>
-    </span>
 </div>
 
 <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs">
@@ -104,6 +114,14 @@
                 @foreach (var status in Enum.GetValues<DetectionStatus>()) {
                     <MudSelectItem T="DetectionStatus?" Value="status">@PromptSecurityView.Label(status)</MudSelectItem>
                 }
+            </MudSelect>
+            <MudSelect T="OutcomeFilter" Value="Outcome" ValueChanged="OutcomeChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Outcome">
+                <MudSelectItem Value="OutcomeFilter.Any">Any outcome</MudSelectItem>
+                <MudSelectItem Value="OutcomeFilter.Blocked">Blocked</MudSelectItem>
+                <MudSelectItem Value="OutcomeFilter.WouldBlock">Would block</MudSelectItem>
+                <MudSelectItem Value="OutcomeFilter.Redacted">Redacted</MudSelectItem>
+                <MudSelectItem Value="OutcomeFilter.WouldRedact">Would redact</MudSelectItem>
+                <MudSelectItem Value="OutcomeFilter.Logged">Logged only</MudSelectItem>
             </MudSelect>
             <div class="neti-filter-chips" role="group" aria-label="Severity">
                 @foreach (var severity in Enum.GetValues<Risk>().Reverse()) {
@@ -152,9 +170,6 @@
                     <MudTh>Tool</MudTh>
                     <MudTh>User</MudTh>
                     <MudTh>Outcome</MudTh>
-                    @if (_status is null) {
-                        <MudTh Style="width: 8rem" Class="neti-wide">Status</MudTh>
-                    }
                 </HeaderContent>
                 <RowTemplate>
                     @{ var d = context.First; }
@@ -164,14 +179,17 @@
                     </MudTd>
                     <MudTd DataLabel="When" Style="white-space: nowrap"><span title="@PromptSecurityView.Exact(d.At)">@PromptSecurityView.Ago(d.At)</span></MudTd>
                     <MudTd DataLabel="Severity"><SeverityChip Severity="d.Severity" /></MudTd>
-                    <MudTd DataLabel="Rule">
-                        <button type="button" class="neti-row-open" data-id="@context.Key" @onfocus="() => _focused = context"
-                                @onclick:stopPropagation="true" @onclick="() => OpenAtAsync(_groups.IndexOf(context))">@d.Rule</button>
-                        @if (context.Count > 1) {
-                            <span class="neti-count" title="@($"{context.Count} identical detections")">×@context.Count</span>
-                        }
+                    <MudTd DataLabel="Rule" Class="neti-rule-cell">
+                        <span class="neti-rule-line">
+                            <button type="button" class="neti-row-open" data-id="@context.Key" @onfocus="() => _focused = context"
+                                    @onclick:stopPropagation="true" @onclick="() => OpenAtAsync(_groups.IndexOf(context))">@d.Rule</button>
+                            @if (context.Count > 1) {
+                                <span class="neti-count" title="@($"{context.Count} identical detections")">×@context.Count</span>
+                            }
+                        </span>
+                        <span class="neti-preview" title="@d.Match">@PromptSecurityView.Preview(d.Match)</span>
                         @if (_status is null) {
-                            <MudText Typo="Typo.caption" Class="d-block neti-narrow">@PromptSecurityView.Label(d.Status)</MudText>
+                            <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.Label(d.Status)</MudText>
                         }
                     </MudTd>
                     <MudTd DataLabel="Tool">
@@ -179,12 +197,15 @@
                         <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.Label(d.Point)</MudText>
                     </MudTd>
                     <MudTd DataLabel="User">
-                        @if ((d.UserName ?? d.Subject) is { } who) {
-                            @who
+                        @if (d.Point == ScanPoint.ToolDescription) {
+                            <span>Server tool list</span>
+                            @if ((d.UserName ?? d.Subject) is { } listedFor) {
+                                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis">listed for @listedFor</MudText>
+                            }
                         } else {
-                            <span class="mud-text-secondary">Server tool list</span>
+                            @(d.UserName ?? d.Subject)
+                            <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@d.ClientId">@PromptSecurityView.Client(d)</MudText>
                         }
-                        <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@d.ClientId">@PromptSecurityView.Client(d)</MudText>
                     </MudTd>
                     <MudTd DataLabel="Outcome">
                         <MudTooltip Text="@PromptSecurityView.OutcomeHint(d)" Disabled="!PromptSecurityView.Would(d)">
@@ -192,9 +213,6 @@
                                      Class="@(PromptSecurityView.Would(d) ? "neti-would" : null)">@PromptSecurityView.OutcomeLabel(d)</MudChip>
                         </MudTooltip>
                     </MudTd>
-                    @if (_status is null) {
-                        <MudTd DataLabel="Status" Class="neti-wide">@PromptSecurityView.Label(d.Status)</MudTd>
-                    }
                 </RowTemplate>
                 <NoRecordsContent>
                     <div class="neti-empty">
@@ -214,7 +232,7 @@
             </MudText>
             <MudSpacer />
             @if (_total > 0) {
-                <MudText Typo="Typo.caption">Showing @(_skip + 1)–@(_skip + _loaded) of @_total@(_total > PageSize ? ": narrow the range or filters to see fewer" : "")</MudText>
+                <MudText Typo="Typo.caption">@PageCaption</MudText>
                 @if (_total > PageSize) {
                     <MudButton Size="Size.Small" Disabled="_skip == 0" OnClick="() => PageAsync(-1)">Newer</MudButton>
                     <MudButton Size="Size.Small" Disabled="_skip + PageSize >= _total" OnClick="() => PageAsync(1)">Older</MudButton>
@@ -239,11 +257,11 @@
                 <MudTh>Checks</MudTh>
                 <MudTh>
                     Severity
-                    <MudTooltip Text="How serious a match is, for triage. The action decides what happens."><MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint" aria-label="About severity" /></MudTooltip>
+                    <MudTooltip Text="@SeverityHelp" ShowOnFocus="true"><MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint-btn" aria-label="@($"About severity: {SeverityHelp}")" /></MudTooltip>
                 </MudTh>
                 <MudTh>
                     Action
-                    <MudTooltip Text="What Enforce does: Log records, Redact replaces the match before the model sees it, Block refuses the call."><MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint" aria-label="About actions" /></MudTooltip>
+                    <MudTooltip Text="@ActionHelp" ShowOnFocus="true"><MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint-btn" aria-label="@($"About actions: {ActionHelp}")" /></MudTooltip>
                 </MudTh>
                 <MudTh Style="white-space: nowrap">Hits (@PromptSecurityView.Range(_rangeDays))</MudTh>
             </HeaderContent>
@@ -356,8 +374,37 @@
 
 @code {
     private const int PageSize = 100;
+    private const string SeverityHelp = "How serious a match is, for triage. The action decides what happens.";
+    private const string ActionHelp = "What Enforce does: Log records, Redact replaces the match before the model sees it, Block refuses the call.";
 
-    private enum QuickFilter { None, Open, Blocked, Redacted, FalsePositive }
+    private enum QuickFilter { None, Open, Blocked, Redacted, WouldBlock, WouldRedact, FalsePositive }
+
+    private enum OutcomeFilter { Any, Blocked, WouldBlock, Redacted, WouldRedact, Logged }
+
+    private OutcomeFilter _logged = OutcomeFilter.Any;
+
+    private OutcomeFilter Outcome => _quick switch {
+        QuickFilter.Blocked => OutcomeFilter.Blocked,
+        QuickFilter.Redacted => OutcomeFilter.Redacted,
+        QuickFilter.WouldBlock => OutcomeFilter.WouldBlock,
+        QuickFilter.WouldRedact => OutcomeFilter.WouldRedact,
+        _ => _logged,
+    };
+
+    private async Task OutcomeChangedAsync(OutcomeFilter outcome) {
+        _logged = outcome == OutcomeFilter.Logged ? OutcomeFilter.Logged : OutcomeFilter.Any;
+        _quick = outcome switch {
+            OutcomeFilter.Blocked => QuickFilter.Blocked,
+            OutcomeFilter.Redacted => QuickFilter.Redacted,
+            OutcomeFilter.WouldBlock => QuickFilter.WouldBlock,
+            OutcomeFilter.WouldRedact => QuickFilter.WouldRedact,
+            _ => _status == DetectionStatus.Open ? QuickFilter.Open : _status == DetectionStatus.FalsePositive ? QuickFilter.FalsePositive : QuickFilter.None,
+        };
+        if (outcome is not (OutcomeFilter.Any or OutcomeFilter.Logged)) {
+            _status = null;
+        }
+        await ReloadFromStartAsync();
+    }
 
     private sealed class RuleEdit(ScanRuleInfo info) {
         public ScanRuleInfo Info { get; } = info;
@@ -382,10 +429,10 @@
     private int _total;
     private int _loaded;
     private int _skip;
-    private DetectionSummary _summary = new(0, 0, 0, 0, 0, 0, 0);
+    private DetectionSummary _summary = new(0, 0, 0, 0, 0, 0, 0, 0);
     private IReadOnlyDictionary<Guid, int> _serverCounts = new Dictionary<Guid, int>();
     private IReadOnlyDictionary<string, int> _ruleCounts = new Dictionary<string, int>();
-    private ScannerHealth _health = new(true, 0, 0);
+    private ScannerHealth _health = new(true, 0, 0, DateTimeOffset.Now);
     private bool _loading = true;
     private bool _help;
     private int _rangeDays = 7;
@@ -404,7 +451,7 @@
 
     protected override async Task OnInitializedAsync() {
         await LoadSettingsAsync();
-        await LoadDetectionsAsync();
+        await LoadDetectionsAsync(Refresh.All);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
@@ -426,20 +473,34 @@
         _health = Queries.Health;
     }
 
-    private async Task LoadDetectionsAsync() {
+    /// <summary>What a reload needs: filters change only the list, triage also changes the totals, the range changes everything.</summary>
+    private enum Refresh { List, Totals, All }
+
+    private async Task LoadDetectionsAsync(Refresh refresh = Refresh.List) {
         _loading = true;
         var outcome = _quick switch { QuickFilter.Blocked => ScanAction.Block, QuickFilter.Redacted => (ScanAction?)ScanAction.Redact, _ => null };
+        var would = _quick switch { QuickFilter.WouldBlock => ScanAction.Block, QuickFilter.WouldRedact => (ScanAction?)ScanAction.Redact, _ => null };
         var since = Since;
-        var page = await Queries.ListDetectionsAsync(
-            new DetectionQuery(since, _status, outcome, [.. _severities], _ruleId, _server?.Id, _search, _skip, PageSize), CancellationToken.None);
+        var pageTask = Queries.ListDetectionsAsync(
+            new DetectionQuery(since, _status, outcome, [.. _severities], _ruleId, _server?.Id, _search, _skip, PageSize, would,
+                Outcome == OutcomeFilter.Logged ? ScanAction.Log : null), CancellationToken.None).AsTask();
+        var summaryTask = refresh >= Refresh.Totals ? Queries.GetSummaryAsync(since, CancellationToken.None).AsTask() : null;
+        var serverTask = refresh == Refresh.All ? Queries.CountByServerAsync(since, CancellationToken.None).AsTask() : null;
+        var ruleTask = refresh == Refresh.All ? Queries.CountByRuleAsync(since, CancellationToken.None).AsTask() : null;
+        await Task.WhenAll(new Task?[] { pageTask, summaryTask, serverTask, ruleTask }.OfType<Task>());
+        var page = await pageTask;
         _total = page.Total;
         _loaded = page.Items.Count;
         _groups = [.. page.Items
             .GroupBy(d => $"{d.RuleId}|{d.ServerId:N}|{d.Tool}|{d.Point}|{d.Match}|{d.Status}|{d.Outcome}|{d.Mode}")
             .Select(g => new DetectionGroup(g.Key, [.. g]))];
-        _summary = await Queries.GetSummaryAsync(since, CancellationToken.None);
-        _serverCounts = await Queries.CountByServerAsync(since, CancellationToken.None);
-        _ruleCounts = await Queries.CountByRuleAsync(since, CancellationToken.None);
+        if (summaryTask is not null) {
+            _summary = await summaryTask;
+        }
+        if (serverTask is not null && ruleTask is not null) {
+            _serverCounts = await serverTask;
+            _ruleCounts = await ruleTask;
+        }
         _health = Queries.Health;
         _selected.IntersectWith(_groups.Select(g => g.Key));
         if (_focused is not null && !_groups.Any(g => g.Key == _focused.Key)) {
@@ -448,16 +509,45 @@
         _loading = false;
     }
 
-    private IEnumerable<(string Label, int Count, QuickFilter Filter, string Color)> Totals => [
-        ("open", _summary.Open, QuickFilter.Open, "secondary"),
-        ("blocked", _summary.Blocked, QuickFilter.Blocked, "error"),
-        ("redacted", _summary.Redacted, QuickFilter.Redacted, "warning"),
-        ("false positives", _summary.FalsePositives, QuickFilter.FalsePositive, "default"),
-    ];
+    /// <summary>
+    /// Outside Enforce the strip leads with what Enforce would do; real blocks and redactions only show when some
+    /// happened in the range. Under Enforce it is the other way round.
+    /// </summary>
+    private IEnumerable<(string Label, int Count, QuickFilter Filter, string Color)> Totals {
+        get {
+            var enforcing = _settings?.Mode == ScanMode.Enforce;
+            var acted = new[] {
+                ("blocked", _summary.Blocked, QuickFilter.Blocked, "error"),
+                ("redacted", _summary.Redacted, QuickFilter.Redacted, "warning"),
+            }.Where(t => enforcing || t.Item2 > 0);
+            var would = new[] {
+                ("would block", _summary.WouldBlock, QuickFilter.WouldBlock, "error"),
+                ("would redact", _summary.WouldRedact, QuickFilter.WouldRedact, "warning"),
+            }.Where(t => !enforcing || t.Item2 > 0);
+            return [
+                ("open", _summary.Open, QuickFilter.Open, "secondary"),
+                .. (enforcing ? acted.Concat(would) : would.Concat(acted)),
+                ("false positives", _summary.FalsePositives, QuickFilter.FalsePositive, "default"),
+            ];
+        }
+    }
+
+    private string PageCaption {
+        get {
+            var rows = $"{_groups.Count} {(_groups.Count == 1 ? "row" : "rows")}";
+            return _total <= PageSize
+                ? $"{rows} · {_total} {(_total == 1 ? "detection" : "detections")}"
+                : $"{rows} · detections {_skip + 1}–{_skip + _loaded} of {_total}; narrow the range or filters to see fewer";
+        }
+    }
+
+    private int EnforcingServers => _settings is { Mode: not ScanMode.Enforce } settings
+        ? settings.Servers.Count(s => s.Mode == ScanMode.Enforce) : 0;
 
     private int Hits(string ruleId) => _ruleCounts.GetValueOrDefault(ruleId);
 
-    private bool Filtered => _status != DetectionStatus.Open || _quick is not (QuickFilter.Open or QuickFilter.None) || _severities.Count < 4
+    private bool Filtered => _status != DetectionStatus.Open || _quick is not (QuickFilter.Open or QuickFilter.None) || _logged != OutcomeFilter.Any
+        || _severities.Count < 4
         || _ruleId is not null || _server is not null || !string.IsNullOrWhiteSpace(_search);
 
     private string RuleName(string id) => _settings?.Rules.FirstOrDefault(r => r.Id == id)?.Name ?? id;
@@ -467,6 +557,12 @@
             var parts = new List<string> { _status is { } status ? PromptSecurityView.Label(status).ToLowerInvariant() : "any status" };
             if (_quick is QuickFilter.Blocked or QuickFilter.Redacted) {
                 parts.Add(_quick.ToString().ToLowerInvariant());
+            }
+            if (_quick is QuickFilter.WouldBlock or QuickFilter.WouldRedact) {
+                parts.Add(_quick == QuickFilter.WouldBlock ? "would block" : "would redact");
+            }
+            if (_logged == OutcomeFilter.Logged) {
+                parts.Add("logged only");
             }
             if (_severities.Count < 4) {
                 parts.Add(string.Join("/", _severities.OrderDescending()));
@@ -497,7 +593,8 @@
 
     private async Task RangeChangedAsync(int days) {
         _rangeDays = days;
-        await ReloadFromStartAsync();
+        _skip = 0;
+        await LoadDetectionsAsync(Refresh.All);
     }
 
     private async Task StatusChangedAsync(DetectionStatus? status) {
@@ -517,6 +614,7 @@
             return;
         }
         _quick = filter;
+        _logged = OutcomeFilter.Any;
         _status = filter switch {
             QuickFilter.Open => DetectionStatus.Open,
             QuickFilter.FalsePositive => DetectionStatus.FalsePositive,
@@ -550,6 +648,7 @@
     }
 
     private async Task ResetFiltersAsync() {
+        _logged = OutcomeFilter.Any;
         _quick = QuickFilter.Open;
         _status = DetectionStatus.Open;
         _severities = [.. Enum.GetValues<Risk>()];
@@ -677,7 +776,7 @@
             var group = _groups[index];
             var dialog = await Dialogs.ShowAsync<DetectionDialog>(group.First.Rule, new DialogParameters<DetectionDialog> {
                 { d => d.Detection, group.First }, { d => d.Count, group.Count }, { d => d.Position, index + 1 }, { d => d.Total, _groups.Count },
-            }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true, DefaultFocus = DefaultFocus.LastChild });
+            }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true, DefaultFocus = DefaultFocus.None });
             var result = await dialog.Result;
             switch (result?.Data) {
                 case Navigate move:
@@ -724,7 +823,7 @@
             && await RunAsync(new CreateScanAllowance(detection.Id, request.Days, request.Reason, await ActorAsync()),
                 $"Exception created for {detection.Rule} on {detection.Server}.")) {
             await LoadSettingsAsync();
-            await LoadDetectionsAsync();
+            await LoadDetectionsAsync(Refresh.Totals);
         }
     }
 
@@ -748,7 +847,7 @@
                 config.OnClick = _ => InvokeAsync(() => UndoAsync(before, actor));
             });
         _selected.Clear();
-        await LoadDetectionsAsync();
+        await LoadDetectionsAsync(Refresh.Totals);
     }
 
     private async Task UndoAsync(Dictionary<DetectionStatus, List<Guid>> before, ScanActor actor) {
@@ -756,7 +855,7 @@
             await Bus.InvokeAsync<PromptSecurityResult>(new SetDetectionStatus(ids, status, actor));
         }
         Snackbar.Add("Undone.", Severity.Info);
-        await LoadDetectionsAsync();
+        await LoadDetectionsAsync(Refresh.Totals);
         StateHasChanged();
     }
 

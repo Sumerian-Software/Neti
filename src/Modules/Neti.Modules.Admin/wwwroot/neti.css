@@ -1,22 +1,50 @@
 @font-face {
-  font-family: "FiraCode Nerd Font";
-  src: url("fonts/FiraCodeNerdFont-Regular.woff2") format("woff2");
+  font-family: "Neti Fira Code";
+  src: url("fonts/FiraCode-Regular.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
+  unicode-range: U+0000-017F, U+0192, U+02C6-02DC, U+2000-206F, U+20AC, U+2100-215F, U+2190-23FF, U+2500-26FF, U+2713-2717, U+FB00-FB06;
 }
 
 @font-face {
-  font-family: "FiraCode Nerd Font";
-  src: url("fonts/FiraCodeNerdFont-Medium.woff2") format("woff2");
+  font-family: "Neti Fira Code";
+  src: url("fonts/FiraCode-Medium.woff2") format("woff2");
   font-weight: 500;
   font-display: swap;
+  unicode-range: U+0000-017F, U+0192, U+02C6-02DC, U+2000-206F, U+20AC, U+2100-215F, U+2190-23FF, U+2500-26FF, U+2713-2717, U+FB00-FB06;
 }
 
 @font-face {
-  font-family: "FiraCode Nerd Font";
-  src: url("fonts/FiraCodeNerdFont-SemiBold.woff2") format("woff2");
+  font-family: "Neti Fira Code";
+  src: url("fonts/FiraCode-SemiBold.woff2") format("woff2");
   font-weight: 600 700;
   font-display: swap;
+  unicode-range: U+0000-017F, U+0192, U+02C6-02DC, U+2000-206F, U+20AC, U+2100-215F, U+2190-23FF, U+2500-26FF, U+2713-2717, U+FB00-FB06;
+}
+
+/* Icons load on demand; weights must equal the text faces' or this face wins the match and text falls back. */
+@font-face {
+  font-family: "Neti Fira Code";
+  src: url("fonts/FiraCodeNerdFont-Icons.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+}
+
+@font-face {
+  font-family: "Neti Fira Code";
+  src: url("fonts/FiraCodeNerdFont-Icons.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+}
+
+@font-face {
+  font-family: "Neti Fira Code";
+  src: url("fonts/FiraCodeNerdFont-Icons.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
 }
 
 .mud-appbar {
@@ -611,5 +639,146 @@ button.neti-row-open:focus-visible,
 
   .neti-detections .mud-table-body .mud-table-cell {
     font-size: .8rem;
+  }
+}
+
+.neti-summary-scanned {
+  flex-direction: column;
+  align-items: flex-start !important;
+  gap: .1rem;
+  color: var(--mud-palette-text-primary);
+}
+
+.neti-summary-of {
+  font-size: .72rem;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-detections code {
+  overflow-wrap: anywhere;
+}
+
+.neti-dialog-body:focus {
+  outline: none;
+}
+
+.neti-detections .neti-rule-cell {
+  min-width: 12rem;
+  max-width: 16rem;
+}
+
+.neti-rule-line {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: .1rem;
+}
+
+.neti-preview {
+  display: block;
+  margin-top: .15rem;
+  font-size: .72rem;
+  color: var(--mud-palette-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 15rem;
+}
+
+@media (max-width: 1439px) {
+  .neti-detections.mud-table-dense * .mud-table-row .mud-table-cell {
+    padding-inline-start: 8px;
+    padding-inline-end: 8px;
+  }
+
+  .neti-detections .neti-rule-cell {
+    min-width: 10rem;
+  }
+
+  .neti-preview {
+    max-width: 12rem;
+  }
+
+  .neti-detections .neti-ellipsis {
+    max-width: 10rem;
+  }
+}
+
+.neti-summary-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: .05rem;
+  padding: .55rem 1rem;
+}
+
+.neti-summary-item .neti-summary-count {
+  margin-right: 0;
+  line-height: 1.15;
+}
+
+.neti-summary-item .neti-summary-of {
+  display: block;
+}
+
+.neti-range-select {
+  margin: 0 !important;
+  min-width: 11rem;
+}
+
+.neti-range-select .mud-input {
+  font-size: .72rem;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-range-select .mud-input-slot {
+  padding-block: 0;
+}
+
+.neti-skip {
+  position: fixed;
+  top: .5rem;
+  left: .5rem;
+  z-index: 3000;
+  padding: .5rem 1rem;
+  background: var(--mud-palette-surface);
+  color: var(--mud-palette-primary);
+  border: 2px solid var(--mud-palette-primary);
+  border-radius: 2px;
+  transform: translateY(-200%);
+}
+
+.neti-skip:focus {
+  transform: none;
+}
+
+main:focus {
+  outline: none;
+}
+
+.mud-icon-button.neti-hint-btn {
+  padding: 2px;
+  margin-left: .1rem;
+  color: var(--mud-palette-text-secondary);
+  vertical-align: middle;
+}
+
+.mud-icon-button.neti-hint-btn .mud-icon-root {
+  font-size: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mud-ripple::after {
+    display: none;
+  }
+
+  .mud-dialog,
+  .mud-overlay,
+  .mud-popover,
+  .mud-snackbar,
+  .mud-collapse-container {
+    animation: none !important;
+    transition: none !important;
   }
 }

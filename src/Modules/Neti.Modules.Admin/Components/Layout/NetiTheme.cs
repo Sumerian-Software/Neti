@@ -4,7 +4,7 @@ namespace Neti.Modules.Admin.Components.Layout;
 
 /// <summary>The admin theme in FiraCode Nerd Font: slate and rust in light mode, warm charcoal with teal, mustard and orange in dark.</summary>
 internal static class NetiTheme {
-    private static readonly string[] Font = ["FiraCode Nerd Font", "Fira Code", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"];
+    private static readonly string[] Font = ["Neti Fira Code", "FiraCode Nerd Font", "Fira Code", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"];
 
     public static MudTheme Create() => new() {
         PaletteLight = new PaletteLight {

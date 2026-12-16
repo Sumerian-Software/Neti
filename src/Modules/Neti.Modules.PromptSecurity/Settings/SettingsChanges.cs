@@ -31,6 +31,9 @@ internal static class SettingsChanges {
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
     }
 
+    public static string History(DateTimeOffset at, string text) =>
+        at.ToString("O", System.Globalization.CultureInfo.InvariantCulture) + "\t" + text;
+
     public static string Who(ScanActor actor) => actor.Name ?? actor.Subject;
 
     public static string Label(DetectionStatus status) => status == DetectionStatus.FalsePositive ? "False positive" : status.ToString();

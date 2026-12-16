@@ -135,7 +135,7 @@ A restrained neutral structure (cool fog in light, warm charcoal in dark) with a
 - **Console Teal** (#1D6A63, light) / **Phosphor Teal** (#4DB6A9, dark): the operator's action colour. Used for primary buttons, links, tool and server names in `code`, the selected tab, switches and focus. It is never used for status.
 
 ### Secondary
-- **Rust** (#B5523B, light) / **Ember** (#E2804F, dark): the location and attention accent. Used for the active navigation bar, the excerpt rule in detection details, "High" risk chips and count badges.
+- **Rust** (#B5523B, light) / **Ember** (#E2804F, dark): the location and attention accent. Used for the active navigation bar, the excerpt rule in detection details and count badges.
 
 ### Tertiary
 - **Slate Blue** (#3E6D8E, light) / **Mustard** (#E3B341, dark): the console prompt colour. Used for the `>_` in the brand and the second band of the Status Ribbon. In light mode Slate Blue doubles as the info colour; mustard is never used in light mode.
@@ -205,7 +205,9 @@ The console is flat. Depth comes from tonal layers (page, then panel, then inset
 
 **Buttons.** Square and uppercase. The primary button is a filled Console Teal (Phosphor Teal in dark) with white (or Night Bar) text, padding 6px 16px. Secondary actions use the outlined or text variant in the current text colour. Destructive actions use Brick. Hover darkens the fill slightly, the focus ring follows the primary colour, and disabled buttons drop to the disabled text colour.
 
-**Chips.** Small labels of state, 24px tall with 2px corners and caption type. Filled chips show a state (Success, Failure, Healthy, a risk level). Outlined chips show the action that was taken (Log, Redact, Block).
+**Chips.** Small labels of state, 24px tall with 2px corners and caption type. Filled chips show a state (Success, Failure, Healthy). Outlined chips show the action that was taken (Log, Redact, Block); a dashed outline marks what a rule would have done outside Enforce ("Would block").
+
+**Severity.** Severity is carried by icon and weight, never by a state colour, so it can't be mistaken for an outcome. Critical is the only filled severity chip (Brick, SemiBold); High, Medium and Low are outlined in Rule Line with the text colour and their own icon. Filter chips are always outlined: selected ones take a check mark and the primary colour, unselected ones stay in secondary text.
 
 **Panels and stat tiles.** Panel White or Char Panel, a 1px rule and 16px padding. Stat tiles stack a Label, a Headline-sized number (coloured only when it carries a state, such as Denied in Burnt Ochre), and a Caption.
 
@@ -226,6 +228,7 @@ The console is flat. Depth comes from tonal layers (page, then panel, then inset
 - **Do** outline panels and tables with a 1px Rule Line instead of a shadow.
 - **Do** keep corners at 2px, including chips and toggles.
 - **Do** use state colours only for their state: Moss for success, Burnt Ochre for warning or redact, Brick for failure or block.
+- **Do** show severity with icon and weight; only Critical is filled.
 - **Do** render identifiers (tool names, actions, server names, client IDs) as `code` in the primary colour.
 - **Do** give every new screen both light and dark mode from the start.
 - **Do** serve every asset from Neti itself.

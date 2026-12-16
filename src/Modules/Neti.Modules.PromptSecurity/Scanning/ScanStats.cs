@@ -9,6 +9,7 @@ internal sealed class ScanStats(TimeProvider time) {
     private readonly double[] _durations = new double[Samples];
     private readonly Lock _gate = new();
     private readonly Queue<DateTimeOffset> _failures = new();
+    private static readonly DateTimeOffset NodeStartedAt = Started();
     private long _unflushed;
     private int _next;
     private int _filled;
@@ -21,6 +22,11 @@ internal sealed class ScanStats(TimeProvider time) {
             _next = (_next + 1) % Samples;
             _filled = Math.Min(_filled + 1, Samples);
         }
+    }
+
+    private static DateTimeOffset Started() {
+        using var process = Process.GetCurrentProcess();
+        return new DateTimeOffset(process.StartTime.ToUniversalTime(), TimeSpan.Zero);
     }
 
     public void Failed() {
@@ -45,7 +51,7 @@ internal sealed class ScanStats(TimeProvider time) {
                     var sorted = _durations.Take(_filled).Order().ToArray();
                     p95 = sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1];
                 }
-                return new ScannerHealth(_failures.Count == 0, _failures.Count, Math.Round(p95, 2));
+                return new ScannerHealth(_failures.Count == 0, _failures.Count, Math.Round(p95, 2), NodeStartedAt);
             }
         }
     }

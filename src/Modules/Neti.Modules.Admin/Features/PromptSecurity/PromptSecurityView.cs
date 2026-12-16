@@ -94,5 +94,29 @@ internal static class PromptSecurityView {
         return left.TotalHours < 24 ? $"in {Math.Max(1, (int)Math.Ceiling(left.TotalHours))} h" : $"in {(int)Math.Ceiling(left.TotalDays)} d";
     }
 
+    /// <summary>A history entry as "local time · text"; entries written before times were recorded show as stored.</summary>
+    public static string History(string entry) {
+        var tab = entry.IndexOf('\t', StringComparison.Ordinal);
+        return tab > 0 && DateTimeOffset.TryParse(entry[..tab], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
+            ? $"{at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} · {entry[(tab + 1)..]}"
+            : entry;
+    }
+
+    /// <summary>A one-line preview of a match, invisible characters shown as code points.</summary>
+    public static string Preview(string match, int max = 56) {
+        var text = new System.Text.StringBuilder(match.Length);
+        for (var i = 0; i < match.Length; i++) {
+            var c = match[i];
+            if (c == '\udb40' && i + 1 < match.Length && char.IsLowSurrogate(match[i + 1])) {
+                text.Append($"[U+{char.ConvertToUtf32(c, match[++i]):X}]");
+            } else if (c is '\u200b' or '\u200c' or '\u200d' or '\u2060' or '\ufeff' or '\u001b' || c is >= '\u202a' and <= '\u202e' || c is >= '\u2066' and <= '\u2069') {
+                text.Append($"[U+{(int)c:X4}]");
+            } else {
+                text.Append(char.IsWhiteSpace(c) ? ' ' : c);
+            }
+        }
+        return text.Length <= max ? text.ToString() : text.ToString(0, max) + "…";
+    }
+
     public static string Range(int days) => days == 1 ? "24 h" : $"{days} d";
 }

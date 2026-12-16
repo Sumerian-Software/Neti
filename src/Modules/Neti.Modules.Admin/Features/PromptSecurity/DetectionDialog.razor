@@ -15,15 +15,15 @@
         </MudStack>
     </TitleContent>
     <DialogContent>
-        <div @onkeydown="KeyAsync">
+        <div @onkeydown="KeyAsync" tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"{Detection.Rule} detection details")">
             <MudSimpleTable Dense="true" Elevation="0" Class="mb-4 neti-facts">
                 <tbody>
                     <tr><th scope="row">When</th><td>@PromptSecurityView.Exact(Detection.At) <span class="mud-text-secondary">(@PromptSecurityView.Ago(Detection.At))</span></td></tr>
                     <tr><th scope="row">Tool</th><td><code>@Detection.Server&#95;&#95;@Detection.Tool</code> · @PromptSecurityView.Label(Detection.Point)</td></tr>
                     <tr>
-                        <th scope="row">User</th>
+                        <th scope="row">@(Detection.Point == ScanPoint.ToolDescription ? "Seen listing tools for" : "User")</th>
                         <td>
-                            @(Detection.UserName ?? Detection.Subject ?? "No user: found in the server's tool list")
+                            @(Detection.UserName ?? Detection.Subject ?? "No user")
                             @if (Detection.ClientName is not null || Detection.ClientId is not null) {
                                 <span class="mud-text-secondary"> · @PromptSecurityView.Client(Detection)</span>
                             }
@@ -63,7 +63,7 @@
             @if (Detection.History.Count > 0) {
                 <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">History</MudText>
                 @foreach (var line in Detection.History) {
-                    <MudText Typo="Typo.caption" Class="d-block">@line</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.History(line)</MudText>
                 }
             }
             <MudText Typo="Typo.caption" Class="d-block mt-4">
@@ -116,6 +116,17 @@
     public int Total { get; set; } = 1;
 
     private string AuditHref => $"/admin/audit?action=promptsecurity.detection&target={Uri.EscapeDataString(Detection.Server + "__" + Detection.Tool)}";
+
+    private ElementReference _content;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await _content.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+        }
+    }
 
     private void Go(int delta) => Dialog.Close(DialogResult.Ok(new Navigate(delta)));
 

@@ -6,11 +6,12 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 
+<a class="neti-skip" href="#main-content" onclick="document.getElementById('main-content').focus(); return false;">Skip to content</a>
 <MudLayout>
     <MudAppBar Elevation="0">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
                        aria-label="Toggle navigation" OnClick="() => _drawerOpen = !_drawerOpen" />
-        <MudText Typo="Typo.h6" Class="ml-2 neti-brand"><span class="neti-prompt">&gt;_</span>neti admin</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="span" Class="ml-2 neti-brand"><span class="neti-prompt" aria-hidden="true">&gt;_</span>neti admin</MudText>
         <MudSpacer />
         <MudTooltip Text="@(_isDark ? "Switch to light mode" : "Switch to dark mode")">
             <MudIconButton Icon="@(_isDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit"
@@ -30,9 +31,11 @@
         <NavMenu />
     </MudDrawer>
     <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
-            @Body
-        </MudContainer>
+        <main id="main-content" tabindex="-1">
+            <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+                @Body
+            </MudContainer>
+        </main>
     </MudMainContent>
 </MudLayout>
 
