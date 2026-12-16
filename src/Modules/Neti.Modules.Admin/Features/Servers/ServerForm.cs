@@ -1,6 +1,6 @@
 using Neti.Modules.Registry.Contracts;
 
-namespace Neti.Modules.Admin.Components;
+namespace Neti.Modules.Admin.Features.Servers;
 
 internal sealed class ServerForm {
     public string Name { get; set; } = "";

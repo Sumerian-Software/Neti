@@ -3,7 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Neti.Abstractions.Audit;
@@ -32,7 +34,13 @@ internal sealed record ClientRegistrationResponse(
 /// Dynamic Client Registration (RFC 7591). Never open: registrations need the initial access token, or may only
 /// use allowlisted redirect URIs, and every registered client must get the user's consent before a code is issued.
 /// </summary>
-internal static class RegistrationEndpoint {
+internal static class RegisterClient {
+    public static void Map(IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost(Path, HandleAsync)
+            .AllowAnonymous()
+            .DisableAntiforgery()
+            .RequireRateLimiting(AuthModule.RegisterRateLimitPolicy);
+
     public const string Path = "/register";
     private const int MaxRedirectUris = 10;
     private const int MaxNameLength = 100;

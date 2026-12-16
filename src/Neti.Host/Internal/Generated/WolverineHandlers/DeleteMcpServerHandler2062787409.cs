@@ -23,11 +23,11 @@ namespace Internal.Generated.WolverineHandlers
             // The actual message body
             var deleteMcpServer = (Neti.Modules.Registry.Contracts.DeleteMcpServer)context.Envelope.Message;
 
-            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Registry.McpServerHandler");
-            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Registry.McpServerHandler");
+            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Registry.DeleteServerHandler");
+            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Registry.DeleteServerHandler");
             
             // The actual message execution
-            var outgoing1 = await Neti.Modules.Registry.McpServerHandler.Handle(deleteMcpServer, _registryStore, _auditWriter, context, cancellation).ConfigureAwait(false);
+            var outgoing1 = await Neti.Modules.Registry.DeleteServerHandler.Handle(deleteMcpServer, _registryStore, _auditWriter, context, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message

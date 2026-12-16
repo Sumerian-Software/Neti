@@ -29,11 +29,11 @@ namespace Internal.Generated.WolverineHandlers
             // The actual message body
             var createMcpServer = (Neti.Modules.Registry.Contracts.CreateMcpServer)context.Envelope.Message;
 
-            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Registry.McpServerHandler");
-            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Registry.McpServerHandler");
+            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Registry.CreateServerHandler");
+            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Registry.CreateServerHandler");
             
             // The actual message execution
-            var outgoing1 = await Neti.Modules.Registry.McpServerHandler.Handle(createMcpServer, _registryStore, _auditWriter, context, _secretProtector, _timeProvider, cancellation).ConfigureAwait(false);
+            var outgoing1 = await Neti.Modules.Registry.CreateServerHandler.Handle(createMcpServer, _registryStore, _auditWriter, context, _secretProtector, _timeProvider, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message

@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Wolverine;
@@ -6,7 +8,9 @@ using Wolverine;
 namespace Neti.Modules.Auth;
 
 /// <summary>OAuth 2.1 token endpoint: authorization_code with PKCE, rotating refresh_token, client_credentials.</summary>
-internal static class TokenEndpoint {
+internal static class IssueToken {
+    public static void Map(IEndpointRouteBuilder endpoints) => AuthModule.FormPost(endpoints.MapPost(Path, HandleAsync));
+
     public const string Path = "/token";
 
     public static async Task<IResult> HandleAsync(

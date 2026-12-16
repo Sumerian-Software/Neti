@@ -19,8 +19,8 @@ namespace Neti.Modules.Auth;
 /// clients are configured, register themselves, or are described by a metadata document.
 /// </summary>
 public sealed class AuthModule : INetiModule {
-    private const string RateLimitPolicy = "neti.oauth";
-    private const string RegisterRateLimitPolicy = "neti.oauth.register";
+    internal const string RateLimitPolicy = "neti.oauth";
+    internal const string RegisterRateLimitPolicy = "neti.oauth.register";
     private AuthOptions _settings = new();
     private bool _devSignIn;
 
@@ -70,7 +70,7 @@ public sealed class AuthModule : INetiModule {
         var authentication = services.AddAuthentication(NetiBearerHandler.SchemeName)
             .AddScheme<NetiBearerOptions, NetiBearerHandler>(NetiBearerHandler.SchemeName, null);
         ProviderSchemes.Add(authentication, _settings);
-        foreach (var signIn in new[] { WebSignInEndpoint.Admin, WebSignInEndpoint.Account }) {
+        foreach (var signIn in new[] { WebSignIn.Admin, WebSignIn.Account }) {
             authentication.AddCookie(signIn.Scheme, o => {
                 o.Cookie.Name = signIn.Scheme;
                 o.Cookie.HttpOnly = true;
@@ -88,11 +88,11 @@ public sealed class AuthModule : INetiModule {
                 .RequireAuthenticatedUser()
                 .RequireClaim(NetiClaims.Scope, AuthOptions.McpScope))
             .AddPolicy(NetiAuthorization.AdminPolicy, policy => policy
-                .AddAuthenticationSchemes(WebSignInEndpoint.Admin.Scheme)
+                .AddAuthenticationSchemes(WebSignIn.Admin.Scheme)
                 .RequireAuthenticatedUser()
                 .RequireClaim(NetiClaims.Role, NetiClaims.AdminRole))
             .AddPolicy(NetiAuthorization.AccountPolicy, policy => policy
-                .AddAuthenticationSchemes(WebSignInEndpoint.Account.Scheme)
+                .AddAuthenticationSchemes(WebSignIn.Account.Scheme)
                 .RequireAuthenticatedUser());
     }
 
@@ -103,38 +103,23 @@ public sealed class AuthModule : INetiModule {
                 $"{DevSignInOptions.Section} lets anyone with the passphrase sign in as anyone; it runs only in Development.");
         }
 
-        var resourceMetadata = (IOptions<AuthOptions> options) =>
-            Results.Json(ProtectedResourceMetadata.From(options.Value), AuthJsonContext.Default.ProtectedResourceMetadata);
-        endpoints.MapGet(ProtectedResourceMetadata.Path, resourceMetadata).AllowAnonymous();
-        endpoints.MapGet(ProtectedResourceMetadata.Path + "/mcp", resourceMetadata).AllowAnonymous();
-
-        Form(endpoints.MapPost(TokenEndpoint.Path, TokenEndpoint.HandleAsync));
-        Form(endpoints.MapPost(RevocationEndpoint.Path, RevocationEndpoint.HandleAsync));
-
+        var authorizeAvailable = _settings.Providers.Count > 0 || _devSignIn;
+        PublishMetadata.Map(endpoints, authorizeAvailable);
+        IssueToken.Map(endpoints);
+        RevokeToken.Map(endpoints);
         if (_settings.Registration.Enabled) {
-            endpoints.MapPost(RegistrationEndpoint.Path, RegistrationEndpoint.HandleAsync)
-                .AllowAnonymous()
-                .DisableAntiforgery()
-                .RequireRateLimiting(RegisterRateLimitPolicy);
+            RegisterClient.Map(endpoints);
         }
-
-        if (_settings.Providers.Count == 0 && !_devSignIn) {
+        if (!authorizeAvailable) {
             return;
         }
-        WebSignInEndpoint.Admin.Map(endpoints, RateLimitPolicy, NetiAuthorization.AdminPolicy, _devSignIn);
-        WebSignInEndpoint.Account.Map(endpoints, RateLimitPolicy, NetiAuthorization.AccountPolicy, _devSignIn);
-        endpoints.MapGet(AuthorizationServerMetadata.Path, (IOptions<AuthOptions> options) =>
-                Results.Json(AuthorizationServerMetadata.From(options.Value), AuthJsonContext.Default.AuthorizationServerMetadata))
-            .AllowAnonymous();
-        endpoints.MapGet(AuthorizeEndpoint.Path, AuthorizeEndpoint.StartAsync).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
-        endpoints.MapGet(AuthorizeEndpoint.CompletePath, AuthorizeEndpoint.CompleteAsync).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
-        Form(endpoints.MapPost(AuthorizeEndpoint.ConsentPath, AuthorizeEndpoint.ConsentAsync));
-        if (_devSignIn) {
-            Form(endpoints.MapPost(AuthorizeEndpoint.DevPath, AuthorizeEndpoint.DevSignInAsync));
-        }
+        WebSignIn.Admin.Map(endpoints, RateLimitPolicy, NetiAuthorization.AdminPolicy, _devSignIn);
+        WebSignIn.Account.Map(endpoints, RateLimitPolicy, NetiAuthorization.AccountPolicy, _devSignIn);
+        Authorize.Map(endpoints, _devSignIn);
     }
 
-    private static void Form(RouteHandlerBuilder endpoint) =>
+    /// <summary>An OAuth form POST: anonymous, no antiforgery (clients authenticate otherwise), rate limited.</summary>
+    internal static void FormPost(RouteHandlerBuilder endpoint) =>
         endpoint.AllowAnonymous().DisableAntiforgery().RequireRateLimiting(RateLimitPolicy);
 
     private static RateLimitPartition<string> PerIp(HttpContext http, int permitsPerMinute) =>

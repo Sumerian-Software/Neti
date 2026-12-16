@@ -22,6 +22,8 @@ src/
 
 A module depends on `Neti.Abstractions`, `Neti.Persistence` and other modules' `.Contracts` projects only, never on another module itself. A new module implements `INetiModule` and is added to `NetiModules.All` in the host.
 
+Inside a module, code is organised in vertical slices. Each use case is one file (or, for a larger one, one folder) under `Features/` holding everything it needs: its endpoint mapping or Wolverine handler, validation and logic. For example `Registry/Features/CreateServer.cs`, `Connections/Features/StartConnect.cs`, `Gateway/Features/CallTool.cs`. A slice that serves HTTP maps its own routes with a static `Map`, and the module's `MapEndpoints` only lists its slices. Code that several slices share sits in a named folder beside `Features/` (`Persistence/`, `Upstream/`, `Sessions/`, `Tokens/` and so on), never in a slice. Add a use case as a new slice rather than growing a shared class.
+
 ## Admin interface
 
 `/admin` is a Blazor Interactive Server app with MudBlazor: a dashboard, MCP servers (add, edit, enable or disable, delete, choose how each authenticates) and the audit log. Every page and the `/_blazor` circuit require an administrator; the circuit uses WebSockets only, so multiple nodes need no sticky sessions.

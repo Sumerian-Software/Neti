@@ -16,17 +16,17 @@ namespace Neti.Modules.Auth;
 /// Browser sign-in through an upstream provider (or the dev sign-in) and its allow rules, ending in a cookie that is
 /// separate from anything MCP clients use. The admin interface additionally requires the administrator rule.
 /// </summary>
-internal sealed class WebSignInEndpoint {
+internal sealed class WebSignIn {
     private const string ProviderItem = "neti.provider";
     private const string ReturnItem = "neti.return";
 
-    public static WebSignInEndpoint Admin { get; } = new(
+    public static WebSignIn Admin { get; } = new(
         "neti.admin", "/admin", NetiAuthorization.AdminSignInPath, NetiAuthorization.AdminSignOutPath, "Neti admin", "admin", administratorsOnly: true);
 
-    public static WebSignInEndpoint Account { get; } = new(
+    public static WebSignIn Account { get; } = new(
         "neti.account", "/account", NetiAuthorization.AccountSignInPath, NetiAuthorization.AccountSignOutPath, "Neti", "account", administratorsOnly: false);
 
-    private WebSignInEndpoint(
+    private WebSignIn(
         string scheme, string area, string signInPath, string signOutPath, string title, string auditPrefix, bool administratorsOnly) {
         Scheme = scheme;
         Area = area;

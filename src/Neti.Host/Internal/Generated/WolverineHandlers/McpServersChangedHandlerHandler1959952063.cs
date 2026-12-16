@@ -8,11 +8,11 @@ namespace Internal.Generated.WolverineHandlers
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
     public sealed class McpServersChangedHandlerHandler1959952063 : Wolverine.Runtime.Handlers.MessageHandler
     {
-        private readonly Neti.Modules.Gateway.BackendGateway _backendGateway;
+        private readonly Neti.Modules.Gateway.BackendSessions _backendSessions;
 
-        public McpServersChangedHandlerHandler1959952063(Neti.Modules.Gateway.BackendGateway backendGateway)
+        public McpServersChangedHandlerHandler1959952063(Neti.Modules.Gateway.BackendSessions backendSessions)
         {
-            _backendGateway = backendGateway;
+            _backendSessions = backendSessions;
         }
 
         public override System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
@@ -24,7 +24,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Gateway.McpServersChangedHandler");
             
             // The actual message execution
-            Neti.Modules.Gateway.McpServersChangedHandler.Handle(mcpServersChanged, _backendGateway);
+            Neti.Modules.Gateway.McpServersChangedHandler.Handle(mcpServersChanged, _backendSessions);
 
             return System.Threading.Tasks.Task.CompletedTask;
         }

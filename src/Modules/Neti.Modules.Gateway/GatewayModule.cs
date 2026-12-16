@@ -31,7 +31,7 @@ public sealed class GatewayModule : INetiModule {
                 $"{GatewayOptions.Section}: durations must be positive")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton(sp => new BackendGateway(
+        services.AddSingleton(sp => new BackendSessions(
             sp.GetRequiredService<IMcpServerDirectory>(),
             sp.GetRequiredService<IMcpServerSecrets>(),
             sp.GetRequiredService<IUserConnections>(),
@@ -41,15 +41,16 @@ public sealed class GatewayModule : INetiModule {
 
         services.AddMcpServer(o => o.ServerInfo = new Implementation { Name = "neti", Version = version })
             .WithHttpTransport()
-            .WithListToolsHandler((context, ct) => Gateway(context.Services).ListToolsAsync(context.User, ct))
-            .WithCallToolHandler((context, ct) => Gateway(context.Services).CallToolAsync(
-                context.User, context.Params!, context.Server.ClientCapabilities?.Elicitation?.Url is not null, ct))
+            .WithListToolsHandler((context, ct) => ListTools.HandleAsync(
+                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), context.User, ct))
+            .WithCallToolHandler((context, ct) => CallTool.HandleAsync(
+                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), context.User, context.Params!,
+                context.Server.ClientCapabilities?.Elicitation?.Url is not null, ct))
             .WithRequestFilters(filters => filters.AddCallToolFilter(ToolCallAudit.Filter));
     }
 
-    private static BackendGateway Gateway(IServiceProvider? services) =>
-        (services ?? throw new InvalidOperationException("MCP request has no service provider."))
-        .GetRequiredService<BackendGateway>();
+    private static T Service<T>(IServiceProvider? services) where T : notnull =>
+        (services ?? throw new InvalidOperationException("MCP request has no service provider.")).GetRequiredService<T>();
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) {

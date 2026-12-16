@@ -37,7 +37,7 @@ internal static class SignInPages {
               <dt>Sends you back to</dt><dd>{{e.Encode(redirectUri.GetLeftPart(UriPartial.Path))}}</dd>
             </dl>
             <p>Only allow apps you started connecting yourself.</p>
-            <form method="post" action="{{AuthorizeEndpoint.ConsentPath}}">
+            <form method="post" action="{{Authorize.ConsentPath}}">
               <input type="hidden" name="flow" value="{{e.Encode(flowId)}}">
               <div class="row">
                 <button class="button secondary" type="submit" name="decision" value="deny">Deny</button>
@@ -49,7 +49,7 @@ internal static class SignInPages {
     }
 
     public static IResult DevSignIn(HttpContext http, IReadOnlyDictionary<string, string?> request, string? email, string? error,
-        string action = AuthorizeEndpoint.DevPath) {
+        string action = Authorize.DevPath) {
         var e = HtmlPage.Encoder;
         var hidden = new StringBuilder();
         foreach (var (name, value) in request) {

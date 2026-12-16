@@ -1,14 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Connections;
-
-/// <summary>Drops this node's cached token when a user connects or disconnects.</summary>
-public static class UserConnectionChangedHandler {
-    /// <summary>Wolverine handler.</summary>
-    public static void Handle(UserConnectionChanged message, UserTokenCache cache) => cache.Forget(message.Subject, message.ServerId);
-}
 
 /// <summary>
 /// Removes grants and registrations of servers that were deleted, no longer use per-user OAuth, or moved to another

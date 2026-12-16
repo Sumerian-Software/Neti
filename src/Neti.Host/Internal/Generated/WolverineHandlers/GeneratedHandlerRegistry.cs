@@ -9,7 +9,7 @@ namespace Internal.Generated.WolverineHandlers
     {
         public override System.Type[] HandlerTypes()
         {
-            return new System.Type[] { typeof(Neti.Modules.Auth.AccessTokenRevokedHandler), typeof(Neti.Modules.Auth.RevokeAccessTokenHandler), typeof(Neti.Modules.Auth.RevokeTokenFamilyHandler), typeof(Neti.Modules.Connections.ConnectionsCleanupHandler), typeof(Neti.Modules.Connections.UserConnectionChangedHandler), typeof(Neti.Modules.Gateway.McpServersChangedHandler), typeof(Neti.Modules.Gateway.UserBackendResetHandler), typeof(Neti.Modules.Registry.McpServerHandler) };
+            return new System.Type[] { typeof(Neti.Modules.Auth.AccessTokenRevokedHandler), typeof(Neti.Modules.Auth.RevokeAccessTokenHandler), typeof(Neti.Modules.Auth.RevokeTokenFamilyHandler), typeof(Neti.Modules.Connections.ConnectionsCleanupHandler), typeof(Neti.Modules.Connections.UserConnectionChangedHandler), typeof(Neti.Modules.Gateway.McpServersChangedHandler), typeof(Neti.Modules.Gateway.UserBackendResetHandler), typeof(Neti.Modules.Registry.CreateServerHandler), typeof(Neti.Modules.Registry.DeleteServerHandler), typeof(Neti.Modules.Registry.UpdateServerHandler) };
         }
 
         public override System.Type[] MessageTypes()
@@ -45,7 +45,9 @@ namespace Internal.Generated.WolverineHandlers
         [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Connections.UserConnectionChangedHandler))]
         [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Gateway.McpServersChangedHandler))]
         [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Gateway.UserBackendResetHandler))]
-        [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Registry.McpServerHandler))]
+        [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Registry.CreateServerHandler))]
+        [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Registry.DeleteServerHandler))]
+        [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Registry.UpdateServerHandler))]
         [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Auth.AccessTokenRevoked))]
         [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Auth.RevokeAccessToken))]
         [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All, typeof(global::Neti.Modules.Auth.RevokeTokenFamily))]

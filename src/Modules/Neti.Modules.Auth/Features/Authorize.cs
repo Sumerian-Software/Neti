@@ -4,7 +4,9 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
@@ -17,7 +19,16 @@ namespace Neti.Modules.Auth;
 /// that provider's allow rules, asks for consent when the client needs it, and answers with a single-use code.
 /// The request rides through the upstream sign-in in the encrypted properties of the external cookie.
 /// </summary>
-internal static class AuthorizeEndpoint {
+internal static class Authorize {
+    public static void Map(IEndpointRouteBuilder endpoints, bool devSignIn) {
+        endpoints.MapGet(Path, StartAsync).AllowAnonymous().RequireRateLimiting(AuthModule.RateLimitPolicy);
+        endpoints.MapGet(CompletePath, CompleteAsync).AllowAnonymous().RequireRateLimiting(AuthModule.RateLimitPolicy);
+        AuthModule.FormPost(endpoints.MapPost(ConsentPath, ConsentAsync));
+        if (devSignIn) {
+            AuthModule.FormPost(endpoints.MapPost(DevPath, DevSignInAsync));
+        }
+    }
+
     public const string Path = "/authorize";
     public const string CompletePath = "/authorize/complete";
     public const string ConsentPath = "/authorize/consent";

@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -23,7 +22,7 @@ namespace Neti.Modules.Connections;
 /// authorization server, and keeps each user's tokens encrypted in Postgres.
 /// </summary>
 public sealed class ConnectionsModule : INetiModule {
-    private const string RateLimitPolicy = "neti.connections";
+    internal const string RateLimitPolicy = "neti.connections";
 
     /// <inheritdoc />
     public string Name => "connections";
@@ -78,15 +77,10 @@ public sealed class ConnectionsModule : INetiModule {
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) {
         endpoints.MapGet("/account", () => Results.Redirect(ConnectionUrls.Area)).RequireAuthorization(NetiAuthorization.AccountPolicy);
-        endpoints.MapGet(ConnectionUrls.Area, ConnectEndpoints.ListAsync).RequireAuthorization(NetiAuthorization.AccountPolicy);
-        endpoints.MapGet(ConnectionUrls.Path("{server}", "client.json"), ConnectEndpoints.ClientMetadataAsync)
-            .AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
-        endpoints.MapGet(ConnectionUrls.Path("{server}", "connect"), ConnectEndpoints.StartAsync)
-            .RequireAuthorization(NetiAuthorization.AccountPolicy).RequireRateLimiting(RateLimitPolicy);
-        endpoints.MapGet(ConnectionUrls.Path("{server}", "callback"), ConnectEndpoints.CallbackAsync)
-            .RequireAuthorization(NetiAuthorization.AccountPolicy).RequireRateLimiting(RateLimitPolicy);
-        endpoints.MapPost(ConnectionUrls.Path("{server}", "disconnect"), ConnectEndpoints.DisconnectAsync)
-            .RequireAuthorization(NetiAuthorization.AccountPolicy).RequireRateLimiting(RateLimitPolicy)
-            .WithMetadata(new RequireAntiforgeryTokenAttribute());
+        ListConnections.Map(endpoints);
+        StartConnect.Map(endpoints);
+        CompleteConnect.Map(endpoints);
+        Disconnect.Map(endpoints);
+        ServeClientMetadata.Map(endpoints);
     }
 }

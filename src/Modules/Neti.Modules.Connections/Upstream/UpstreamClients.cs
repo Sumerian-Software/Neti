@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
@@ -132,19 +131,4 @@ internal sealed class UpstreamClients(
             return record?.ClientSecret is null ? null : protector.Unprotect(record.ClientSecret, SecretContext(serverId, issuer));
         }
     }
-}
-
-/// <summary>Neti's client metadata document, served at its client id URL.</summary>
-internal static class ClientMetadataDocument {
-    public static JsonObject For(ConnectionUrls urls, string server) => new() {
-        ["client_id"] = urls.ClientMetadata(server),
-        ["client_name"] = "Neti",
-        ["client_uri"] = urls.Base.GetLeftPart(UriPartial.Authority),
-        ["redirect_uris"] = new JsonArray(urls.Callback(server)),
-        ["grant_types"] = new JsonArray("authorization_code", "refresh_token"),
-        ["response_types"] = new JsonArray("code"),
-        ["token_endpoint_auth_method"] = AuthMethods.None,
-    };
-
-    public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web);
 }

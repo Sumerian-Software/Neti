@@ -8,11 +8,11 @@ namespace Internal.Generated.WolverineHandlers
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
     public sealed class UserBackendResetHandlerHandler1054747757 : Wolverine.Runtime.Handlers.MessageHandler
     {
-        private readonly Neti.Modules.Gateway.BackendGateway _backendGateway;
+        private readonly Neti.Modules.Gateway.BackendSessions _backendSessions;
 
-        public UserBackendResetHandlerHandler1054747757(Neti.Modules.Gateway.BackendGateway backendGateway)
+        public UserBackendResetHandlerHandler1054747757(Neti.Modules.Gateway.BackendSessions backendSessions)
         {
-            _backendGateway = backendGateway;
+            _backendSessions = backendSessions;
         }
 
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
@@ -24,7 +24,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Gateway.UserBackendResetHandler");
             
             // The actual message execution
-            await Neti.Modules.Gateway.UserBackendResetHandler.Handle(userConnectionChanged, _backendGateway);
+            await Neti.Modules.Gateway.UserBackendResetHandler.Handle(userConnectionChanged, _backendSessions);
         }
     }
 

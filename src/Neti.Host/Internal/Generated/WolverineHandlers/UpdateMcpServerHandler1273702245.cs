@@ -29,11 +29,11 @@ namespace Internal.Generated.WolverineHandlers
             // The actual message body
             var updateMcpServer = (Neti.Modules.Registry.Contracts.UpdateMcpServer)context.Envelope.Message;
 
-            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Registry.McpServerHandler");
-            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Registry.McpServerHandler");
+            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Registry.UpdateServerHandler");
+            Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Registry.UpdateServerHandler");
             
             // The actual message execution
-            var outgoing1 = await Neti.Modules.Registry.McpServerHandler.Handle(updateMcpServer, _registryStore, _auditWriter, context, _secretProtector, _timeProvider, cancellation).ConfigureAwait(false);
+            var outgoing1 = await Neti.Modules.Registry.UpdateServerHandler.Handle(updateMcpServer, _registryStore, _auditWriter, context, _secretProtector, _timeProvider, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message
