@@ -50,6 +50,9 @@ internal sealed class ProviderOptions {
 
     /// <summary>Every rule must match: the user has the claim with one of the listed values (e.g. a group or role).</summary>
     public IList<ClaimRule> RequiredClaims { get; } = [];
+
+    /// <summary>Claims remembered at each sign-in for access group rules. Default: groups and roles.</summary>
+    public IList<string> GroupClaims { get; } = [];
 }
 
 internal sealed class ClaimRule {

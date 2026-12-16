@@ -215,6 +215,7 @@ internal static class Authorize {
             await http.SignOutAsync(ProviderSchemes.ExternalScheme).ConfigureAwait(false);
             return (null, RedirectWithError(redirectUri, state, "access_denied", "this account may not sign in", options.IssuerId));
         }
+        await SignIns.RecordAsync(http, provider, user, external.Principal!).ConfigureAwait(false);
         return (new ResumedFlow(request, provider, user, flowId), null);
     }
 

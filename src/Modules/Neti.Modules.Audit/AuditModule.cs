@@ -41,6 +41,7 @@ public sealed class AuditModule : INetiModule {
         var connectionString = ModuleDatabases.ConnectionString(configuration);
         services.AddSingleton(_ => new AuditExportDatabase(connectionString));
         services.AddSingleton<IAuditExportStatus, AuditExportStatus>();
+        services.AddHostedService<AuditRetention>();
         services.AddSingleton<IAuditDestinations, AuditDestinations>();
         services.AddSingleton(sp => new AuditDestinationStore(
             sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));

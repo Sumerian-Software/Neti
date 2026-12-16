@@ -18,6 +18,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
     private readonly TimeProvider _time;
     private readonly ILoggerFactory _loggers;
     private readonly ILogger<BackendSessions> _logger;
+    private readonly BackendHealth _health;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly Lock _userGate = new();
     private readonly Dictionary<(string Server, string Subject), UserSession> _userSessions = [];
@@ -26,7 +27,9 @@ public sealed partial class BackendSessions : IAsyncDisposable {
 
     internal BackendSessions(
         IMcpServerDirectory directory, IMcpServerSecrets secrets, IUserConnections connections, IOptions<GatewayOptions> options,
-        TimeProvider time, ILoggerFactory loggers) {
+        TimeProvider time, ILoggerFactory loggers, BackendHealth health) {
+        _health = health;
+        health.OpenSessions = OpenSessions;
         _directory = directory;
         _secrets = secrets;
         _connections = connections;
@@ -37,6 +40,37 @@ public sealed partial class BackendSessions : IAsyncDisposable {
     }
 
     internal ILogger Logger => _logger;
+
+    internal GatewayOptions Options => _options;
+
+    private int OpenSessions(string server) {
+        lock (_userGate) {
+            return _userSessions.Keys.Count(k => k.Server == server)
+                + (_servers.TryGetValue(server, out var entry) && entry.Shared is not null ? 1 : 0);
+        }
+    }
+
+    /// <summary>Closes every connection this node has to a server; a shared one is opened again and listed at once.</summary>
+    public async Task ReconnectAsync(string server, CancellationToken cancellationToken) {
+        List<Backend> users;
+        lock (_userGate) {
+            users = [.. _userSessions.Where(p => p.Key.Server == server).Select(p => p.Value.Backend)];
+            foreach (var key in _userSessions.Keys.Where(k => k.Server == server).ToList()) {
+                _userSessions.Remove(key);
+            }
+        }
+        foreach (var backend in users) {
+            await backend.DisposeAsync().ConfigureAwait(false);
+        }
+        if (_servers.TryGetValue(server, out var entry) && entry.Shared is { } shared) {
+            await shared.ReconnectAsync().ConfigureAwait(false);
+            try {
+                await shared.ListToolsAsync(cancellationToken).ConfigureAwait(false);
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
+                LogReconnectFailed(_logger, ex, server);
+            }
+        }
+    }
 
     /// <summary>Reload the backend list before the next request.</summary>
     public void Invalidate() => _loadedAt = DateTimeOffset.MinValue;
@@ -119,7 +153,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
     /// <summary>One session for every user: without credentials, or with the server's API key. Null when the key is unreadable.</summary>
     private async Task<Backend?> SharedBackendAsync(McpServerInfo info, CancellationToken cancellationToken) {
         if (info.Auth.Mode != McpAuthMode.ApiKey) {
-            return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers);
+            return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health);
         }
         string? key;
         try {
@@ -135,7 +169,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
 #pragma warning disable CA2000 // The backend owns the client and disposes it when retired.
         var http = new HttpClient(new ApiKeyHandler(info.Url, header, key));
 #pragma warning restore CA2000
-        return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, http);
+        return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health, http);
     }
 
     /// <summary>Sessions of servers that are gone, moved or no longer per-user, and sessions left idle.</summary>
@@ -166,7 +200,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
                 var access = await _connections.GetAccessAsync(subject, info, rejected, ct).ConfigureAwait(false);
                 return access.State == ConnectionState.Connected ? access.AccessToken : null;
             }));
-            var session = new UserSession(new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, http), info.Url) {
+            var session = new UserSession(new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health, http), info.Url) {
                 LastUsed = _time.GetUtcNow(),
             };
 #pragma warning restore CA2000
@@ -185,6 +219,9 @@ public sealed partial class BackendSessions : IAsyncDisposable {
 
         public DateTimeOffset LastUsed { get; set; }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Backend {Backend} still fails after reconnecting")]
+    private static partial void LogReconnectFailed(ILogger logger, Exception ex, string backend);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Backend {Backend} uses an API key that cannot be read; leaving it out")]
     private static partial void LogApiKeyUnreadable(ILogger logger, Exception? ex, string backend);

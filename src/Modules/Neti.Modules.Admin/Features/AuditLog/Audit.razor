@@ -13,6 +13,14 @@
     </MudMenu>
 </MudStack>
 
+@if (_storage is { } storage) {
+    <MudText Typo="Typo.body2" Class="mb-4">
+        About @storage.EstimatedEvents.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {oldest.ToLocalTime():yyyy-MM-dd}" : "").
+        @(storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set Neti:Audit:RetentionDays to prune them.")
+        The database refuses to change an event, or delete one younger than 30 days.
+    </MudText>
+}
+
 <AuditExportPanel />
 
 <MudPaper Class="pa-4 mb-4" Elevation="1">
@@ -90,10 +98,19 @@
     [SupplyParameterFromQuery(Name = "target")]
     public string? InitialTarget { get; set; }
 
-    protected override void OnInitialized() {
+    private AuditStorage? _storage;
+
+    protected override async Task OnInitializedAsync() {
         _action = InitialAction;
         _target = InitialTarget;
+        _storage = await AuditLog.StorageAsync(CancellationToken.None);
     }
+
+    private static string Bytes(long bytes) => bytes switch {
+        < 1024 * 1024 => $"{bytes / 1024.0:0} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
+        _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
+    };
 
     private async Task<TableData<AuditEntry>> LoadAsync(TableState state, CancellationToken cancellationToken) {
         var page = await AuditLog.QueryAsync(Query() with { Skip = state.Page * state.PageSize, Take = state.PageSize }, cancellationToken);

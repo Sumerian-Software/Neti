@@ -189,6 +189,12 @@
       "neti.abstractions": {
         "type": "Project"
       },
+      "neti.modules.access.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
       "Microsoft.Bcl.Cryptography": {
         "type": "CentralTransitive",
         "requested": "[11.0.1, )",

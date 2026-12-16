@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
@@ -7,7 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using Neti.Abstractions.Modules;
+using Neti.Modules.Access.Contracts;
+using Neti.Modules.Gateway.Contracts;
 using Neti.Abstractions.Security;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.PromptSecurity.Contracts;
@@ -20,6 +24,8 @@ public sealed class GatewayModule : INetiModule {
     /// <summary>Path of the MCP endpoint.</summary>
     public const string McpPath = "/mcp";
 
+    private bool _rateLimited;
+
     /// <inheritdoc />
     public string Name => "gateway";
 
@@ -30,18 +36,27 @@ public sealed class GatewayModule : INetiModule {
         services.AddOptions<GatewayOptions>()
             .Bind(configuration.GetSection(GatewayOptions.Section))
             .Validate(o => o.ToolListCacheDuration > TimeSpan.Zero && o.BackendRefreshInterval > TimeSpan.Zero
-                && o.UserSessionIdleTimeout > TimeSpan.Zero,
-                $"{GatewayOptions.Section}: durations must be positive")
+                && o.UserSessionIdleTimeout > TimeSpan.Zero && o.ToolCallTimeout > TimeSpan.Zero && o.RequestsPerMinute >= 0
+                && o.Title is not { Length: > 80 } && o.Instructions is not { Length: > 1500 },
+                $"{GatewayOptions.Section}: durations must be positive, RequestsPerMinute 0 or more, Title at most 80 and Instructions at most 1500 characters")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
+        _rateLimited = configuration.GetValue($"{GatewayOptions.Section}:{nameof(GatewayOptions.RequestsPerMinute)}", 600) > 0;
+        services.AddSingleton<McpRateLimit>();
+        services.AddOptions<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>()
+            .Configure<IServiceProvider>((o, sp) => o.AddPolicy(McpRateLimit.Policy, sp.GetRequiredService<McpRateLimit>()));
+        services.AddSingleton(sp => new BackendHealth(sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IServerHealth>(sp => sp.GetRequiredService<BackendHealth>());
         services.AddSingleton(sp => new BackendSessions(
             sp.GetRequiredService<IMcpServerDirectory>(),
             sp.GetRequiredService<IMcpServerSecrets>(),
             sp.GetRequiredService<IUserConnections>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
+            sp.GetRequiredService<BackendHealth>()));
 
+        services.AddHttpContextAccessor();
         services.AddSingleton(sp => new ClientSessions(sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ClientSessions>>()));
         // Clients on protocol 2025-11-25 and earlier (Claude Desktop among them) only learn of new tools through a session.
 #pragma warning disable MCP9006, MCPEXP002
@@ -52,31 +67,85 @@ public sealed class GatewayModule : INetiModule {
         });
 
         services.AddMcpServer(o => {
-                o.ServerInfo = new Implementation { Name = "neti", Version = version };
+                var presentation = configuration.GetSection(GatewayOptions.Section);
+                o.ServerInfo = new Implementation { Name = "neti", Version = version, Title = Blank(presentation[nameof(GatewayOptions.Title)]) };
+                o.ServerInstructions = Blank(presentation[nameof(GatewayOptions.Instructions)]);
                 o.Capabilities = new ServerCapabilities { Tools = new ToolsCapability { ListChanged = true } };
             })
             .WithHttpTransport(o => {
                 o.SessionMode = HttpServerSessionMode.StatefulForInitializeClients;
+                o.ConfigureSessionOptions = (http, options, _) => {
+                    if (LeanTools.IsLeanPath(http.Request.Path)) {
+                        options.ServerInstructions = options.ServerInstructions is { } own ? $"{LeanTools.Instructions}\n\n{own}" : LeanTools.Instructions;
+                    }
+                    return Task.CompletedTask;
+                };
                 o.RunSessionHandler = (http, server, ct) => http.RequestServices.GetRequiredService<ClientSessions>().RunAsync(http, server, ct);
             })
 #pragma warning restore MCP9006, MCPEXP002
-            .WithListToolsHandler((context, ct) => ListTools.HandleAsync(
-                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
-                context.User, context.Server.ClientInfo?.Name, ct))
-            .WithCallToolHandler((context, ct) => CallTool.HandleAsync(
-                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
-                context.User, context.Server.ClientInfo?.Name, context.Params!,
-                context.Server.ClientCapabilities?.Elicitation?.Url is not null, ct))
+            .WithListToolsHandler(async (context, ct) => IsLean(context)
+                ? LeanTools.List()
+                : await FullListAsync(context, ct).ConfigureAwait(false))
+            .WithCallToolHandler(async (context, ct) => {
+                if (!IsLean(context)) {
+                    return await RealCallAsync(context, context.Params!, ct).ConfigureAwait(false);
+                }
+                var request = context.Params!;
+                switch (request.Name) {
+                    case LeanTools.Search:
+                        return LeanTools.SearchResult((await FullListAsync(context, ct).ConfigureAwait(false)).Tools, request.Arguments);
+                    case LeanTools.Describe:
+                        return LeanTools.DescribeResult((await FullListAsync(context, ct).ConfigureAwait(false)).Tools, request.Arguments);
+                    case LeanTools.Call or LeanTools.CallWrite:
+                        var (real, refusal) = LeanTools.Unwrap((await FullListAsync(context, ct).ConfigureAwait(false)).Tools, request,
+                            writeAllowed: request.Name == LeanTools.CallWrite);
+                        if (real is null) {
+                            return refusal!;
+                        }
+                        ToolCallAudit.Target(real.Name);
+                        return await RealCallAsync(context, real, ct).ConfigureAwait(false);
+                    default:
+                        return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
+                }
+            })
             .WithRequestFilters(filters => filters.AddCallToolFilter(ToolCallAudit.Filter));
     }
+
+    private static bool IsLean(RequestContext<ListToolsRequestParams> context) => IsLean(context.Server, context.Services);
+
+    private static bool IsLean(RequestContext<CallToolRequestParams> context) => IsLean(context.Server, context.Services);
+
+    private static bool IsLean(McpServer server, IServiceProvider? services) =>
+        Service<ClientSessions>(services).IsLean(server)
+        || (services?.GetService<IHttpContextAccessor>()?.HttpContext is { } http && LeanTools.IsLeanPath(http.Request.Path));
+
+    private static ValueTask<ListToolsResult> FullListAsync(RequestContext<CallToolRequestParams> context, CancellationToken ct) =>
+        ListTools.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
+            Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, ct);
+
+    private static ValueTask<ListToolsResult> FullListAsync(RequestContext<ListToolsRequestParams> context, CancellationToken ct) =>
+        ListTools.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
+            Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, ct);
+
+    private static ValueTask<CallToolResult> RealCallAsync(RequestContext<CallToolRequestParams> context, CallToolRequestParams request, CancellationToken ct) =>
+        CallTool.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
+            Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, request,
+            context.Server.ClientCapabilities?.Elicitation?.Url is not null, context.Server, ct);
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static T Service<T>(IServiceProvider? services) where T : notnull =>
         (services ?? throw new InvalidOperationException("MCP request has no service provider.")).GetRequiredService<T>();
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) {
-        endpoints.MapMcp(McpPath)
-            .RequireAuthorization(NetiAuthorization.McpPolicy)
-            .DisableAntiforgery();
+        foreach (var path in new[] { McpPath, McpPath + LeanTools.Suffix }) {
+            var mcp = endpoints.MapMcp(path)
+                .RequireAuthorization(NetiAuthorization.McpPolicy)
+                .DisableAntiforgery();
+            if (_rateLimited) {
+                mcp.RequireRateLimiting(McpRateLimit.Policy);
+            }
+        }
     }
 }

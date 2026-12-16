@@ -8,6 +8,7 @@ internal sealed record SignedInUser(string Subject, string? Name);
 internal sealed class IdentityProvider {
     public const string DevName = "dev";
     private static readonly string[] DefaultNameClaims = ["preferred_username", "email", "name"];
+    private static readonly string[] DefaultGroupClaims = ["groups", "roles"];
 
     private IdentityProvider(string name, string displayName, string type, string subjectClaim, string? nameClaim,
         string emailClaim, ProviderOptions? options) {
@@ -35,6 +36,12 @@ internal sealed class IdentityProvider {
     public ProviderOptions? Options { get; }
 
     public string Scheme => $"neti.idp.{Name}";
+
+    /// <summary>The claims access group rules can match, as the provider sent them.</summary>
+    public IReadOnlyList<(string Type, string Value)> GroupClaimsOf(ClaimsPrincipal principal) {
+        IEnumerable<string> types = Options is { GroupClaims.Count: > 0 } o ? o.GroupClaims : DefaultGroupClaims;
+        return [.. types.SelectMany(t => principal.FindAll(t).Select(c => (t, c.Value)))];
+    }
 
     public string CallbackPath => $"/signin/{Name}";
 

@@ -8,4 +8,7 @@ internal sealed class AuditOptions {
     public int BatchSize { get; set; } = 256;
 
     public IList<AuditExportOptions> Exports { get; } = [];
+
+    /// <summary>Days events are kept; 0 keeps them forever. At least 30, the window the database refuses to delete in.</summary>
+    public int RetentionDays { get; set; }
 }

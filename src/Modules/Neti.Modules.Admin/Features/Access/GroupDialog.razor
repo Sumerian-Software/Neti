@@ -1,0 +1,102 @@
+@inject IMessageBus Bus
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(Group is null ? "Add a group" : $"Edit {Group.Name}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      HelperText="For example: Service desk, Engineers, Automation." />
+        <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" Class="mb-3" />
+
+        <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-1"
+                   ToStringFunc="Display" Disabled="People.Count == 0"
+                   HelperText="@(People.Count == 0 ? "Nobody has signed in yet; add people by id below, or use a claim rule." : "People who have signed in.")">
+            @foreach (var person in People) {
+                <MudSelectItem T="string" Value="person.Subject">@(person.Name ?? person.Subject)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_extra" Label="Other people, by id" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      HelperText="One per line, as provider:id, e.g. entra:5f1c… for someone who hasn't signed in yet." />
+
+        <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="3" Variant="Variant.Outlined" Class="mb-1 neti-mono-input"
+                      Placeholder="groups = 0b6f2d6c-…" HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member." />
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Group is null ? "Add group" : "Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public AccessGroupInfo? Group { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<PersonInfo> People { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public AccessActor Actor { get; set; } = null!;
+
+    private string _name = "";
+    private string? _description;
+    private IReadOnlyCollection<string> _selected = [];
+    private string? _extra;
+    private string? _claims;
+    private string? _error;
+    private bool _saving;
+
+    protected override void OnInitialized() {
+        if (Group is { } g) {
+            _name = g.Name;
+            _description = g.Description;
+            var known = People.Select(p => p.Subject).ToHashSet(StringComparer.Ordinal);
+            _selected = g.Subjects.Where(known.Contains).ToList();
+            _extra = string.Join('\n', g.Subjects.Where(s => !known.Contains(s)));
+            _claims = string.Join('\n', g.Claims.Select(c => $"{c.Claim} = {c.Value}"));
+        }
+    }
+
+    private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
+
+    private async Task SaveAsync() {
+        _error = null;
+        var rules = new List<ClaimMatch>();
+        foreach (var line in Lines(_claims)) {
+            var equals = line.IndexOf('=');
+            if (equals <= 0 || equals == line.Length - 1) {
+                _error = $"\"{line}\" isn't a claim rule: write it as claim = value.";
+                return;
+            }
+            rules.Add(new ClaimMatch(line[..equals].Trim(), line[(equals + 1)..].Trim()));
+        }
+        var extra = Lines(_extra).ToList();
+        if (extra.FirstOrDefault(s => !s.Contains(':')) is { } bad) {
+            _error = $"\"{bad}\" isn't an id: ids look like provider:id.";
+            return;
+        }
+        var settings = new AccessGroupSettings(_name, _description, [.. _selected, .. extra], rules);
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<AccessResult>(Group is null
+                ? new CreateAccessGroup(settings, Actor)
+                : (object)new UpdateAccessGroup(Group.Id, settings, Actor));
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            MudDialog.Close(DialogResult.Ok(_name.Trim()));
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private static IEnumerable<string> Lines(string? text) =>
+        (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}

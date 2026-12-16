@@ -11,6 +11,10 @@ internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions> {
             errors.Add($"{AuditOptions.Section}: QueueCapacity and BatchSize must be positive and BatchSize <= QueueCapacity");
         }
 
+        if (options.RetentionDays is < 0 or (> 0 and < 30)) {
+            errors.Add($"{AuditOptions.Section}:RetentionDays must be 0 (keep forever) or at least 30");
+        }
+
         var names = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < options.Exports.Count; i++) {
             var e = options.Exports[i];

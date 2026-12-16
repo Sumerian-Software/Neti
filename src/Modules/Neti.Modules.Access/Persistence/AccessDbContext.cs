@@ -1,0 +1,170 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Neti.Persistence;
+
+namespace Neti.Modules.Access;
+
+internal sealed class PersonRecord {
+    public string Subject { get; set; } = "";
+
+    public string? Name { get; set; }
+
+    public string Provider { get; set; } = "";
+
+    /// <summary>JSON array of {Type, Value}.</summary>
+    public string Claims { get; set; } = "[]";
+
+    public DateTimeOffset FirstSeenAt { get; set; }
+
+    public DateTimeOffset LastSignInAt { get; set; }
+}
+
+internal sealed class GroupRecord {
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string? Description { get; set; }
+
+    public List<string> Subjects { get; set; } = [];
+
+    /// <summary>JSON array of {Claim, Value}.</summary>
+    public string Claims { get; set; } = "[]";
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+
+    public uint Version { get; set; }
+}
+
+internal sealed class ServerAccessRecord {
+    public Guid ServerId { get; set; }
+
+    public List<Guid> GroupIds { get; set; } = [];
+
+    public string ToolMode { get; set; } = ToolModes.AllowAll;
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+}
+
+internal sealed class ToolRecord {
+    public Guid ServerId { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string? Description { get; set; }
+
+    /// <summary>An administrator's choice; null follows the server's mode.</summary>
+    public bool? Enabled { get; set; }
+
+    public string? TitleOverride { get; set; }
+
+    public string? DescriptionOverride { get; set; }
+
+    public bool? ReadOnlyHint { get; set; }
+
+    public bool? DestructiveHint { get; set; }
+
+    public DateTimeOffset? RetiredAt { get; set; }
+
+    public string? RetiredHint { get; set; }
+
+    public DateTimeOffset FirstSeenAt { get; set; }
+}
+
+internal static class ToolModes {
+    public const string AllowAll = "allow_all";
+    public const string Allowlist = "allowlist";
+}
+
+internal sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) : DbContext(options) {
+    public const string Schema = "access";
+
+    public DbSet<PersonRecord> People => Set<PersonRecord>();
+
+    public DbSet<GroupRecord> Groups => Set<GroupRecord>();
+
+    public DbSet<ServerAccessRecord> Servers => Set<ServerAccessRecord>();
+
+    public DbSet<ToolRecord> Tools => Set<ToolRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.Entity<PersonRecord>(e => {
+            e.ToTable("people");
+            e.HasKey(x => x.Subject);
+            e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(300);
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(256);
+            e.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(64);
+            e.Property(x => x.Claims).HasColumnName("claims").HasColumnType("jsonb");
+            e.Property(x => x.FirstSeenAt).HasColumnName("first_seen_at");
+            e.Property(x => x.LastSignInAt).HasColumnName("last_sign_in_at");
+        });
+        modelBuilder.Entity<GroupRecord>(e => {
+            e.ToTable("groups");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(60);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(300);
+            e.Property(x => x.Subjects).HasColumnName("subjects");
+            e.Property(x => x.Claims).HasColumnName("claims").HasColumnType("jsonb");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(256);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.Property(x => x.Version).IsRowVersion();
+        });
+        modelBuilder.Entity<ServerAccessRecord>(e => {
+            e.ToTable("servers");
+            e.HasKey(x => x.ServerId);
+            e.Property(x => x.ServerId).HasColumnName("server_id");
+            e.Property(x => x.GroupIds).HasColumnName("group_ids");
+            e.Property(x => x.ToolMode).HasColumnName("tool_mode").HasMaxLength(16);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+        });
+        modelBuilder.Entity<ToolRecord>(e => {
+            e.ToTable("tools");
+            e.HasKey(x => new { x.ServerId, x.Name });
+            e.Property(x => x.ServerId).HasColumnName("server_id");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(128);
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(4000);
+            e.Property(x => x.Enabled).HasColumnName("enabled");
+            e.Property(x => x.FirstSeenAt).HasColumnName("first_seen_at");
+            e.Property(x => x.TitleOverride).HasColumnName("title_override").HasMaxLength(100);
+            e.Property(x => x.DescriptionOverride).HasColumnName("description_override").HasMaxLength(4000);
+            e.Property(x => x.ReadOnlyHint).HasColumnName("read_only_hint");
+            e.Property(x => x.DestructiveHint).HasColumnName("destructive_hint");
+            e.Property(x => x.RetiredAt).HasColumnName("retired_at");
+            e.Property(x => x.RetiredHint).HasColumnName("retired_hint").HasMaxLength(500);
+        });
+    }
+}
+
+internal sealed class AccessDesignTimeFactory : IDesignTimeDbContextFactory<AccessDbContext> {
+    public AccessDbContext CreateDbContext(string[] args) => new(
+        (DbContextOptions<AccessDbContext>)ModuleDatabases.Configure(
+            new DbContextOptionsBuilder<AccessDbContext>(), "Host=localhost;Database=neti", AccessDbContext.Schema).Options);
+}
+
+/// <summary>Opens the access database. Public only so Wolverine's generated handlers can take it.</summary>
+public sealed class AccessStore {
+    private readonly IDbContextFactory<AccessDbContext> _databases;
+
+    internal AccessStore(IDbContextFactory<AccessDbContext> databases, TimeProvider time) {
+        _databases = databases;
+        Time = time;
+    }
+
+    internal TimeProvider Time { get; }
+
+    internal Task<AccessDbContext> OpenAsync(CancellationToken cancellationToken) => _databases.CreateDbContextAsync(cancellationToken);
+}

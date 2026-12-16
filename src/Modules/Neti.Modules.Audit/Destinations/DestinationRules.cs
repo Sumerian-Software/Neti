@@ -19,7 +19,7 @@ internal static class DestinationRules {
     /// The checkpoint name: stable across renames, so renaming never resends the trail. The colon keeps it apart from
     /// configured exporter names, and it fits the checkpoint's 32 characters.
     /// </summary>
-    public static string ExporterName(Guid id) => "ui:" + Convert.ToBase64String(id.ToByteArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    public static string ExporterName(Guid id) => "ui:" + Convert.ToBase64String(id.ToByteArray(bigEndian: true)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private static string SecretContext(Guid id) => $"audit.destination.secret:{id:N}";
 

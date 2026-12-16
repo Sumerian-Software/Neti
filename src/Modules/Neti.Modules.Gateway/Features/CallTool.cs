@@ -7,6 +7,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
+using Neti.Modules.Access.Contracts;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Registry.Contracts;
@@ -16,8 +17,8 @@ namespace Neti.Modules.Gateway;
 /// <summary>tools/call: routes <c>&lt;server&gt;__&lt;tool&gt;</c> to the server, as the calling user where the server acts as them.</summary>
 internal static partial class CallTool {
     public static async ValueTask<CallToolResult> HandleAsync(
-        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, ClaimsPrincipal? user, string? clientName,
-        CallToolRequestParams request, bool urlElicitation, CancellationToken cancellationToken) {
+        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, IAccessPolicy policy, ClaimsPrincipal? user,
+        string? clientName, CallToolRequestParams request, bool urlElicitation, McpServer client, CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var separator = request.Name.IndexOf(McpServerNames.ToolSeparator, StringComparison.Ordinal);
         if (separator <= 0 || !servers.TryGetValue(request.Name[..separator], out var server)) {
@@ -29,6 +30,20 @@ internal static partial class CallTool {
             Meta = request.Meta,
         };
         var info = server.Info;
+        if (!await policy.CanUseServerAsync(user?.FindFirst(NetiClaims.Subject)?.Value, info.Id, cancellationToken).ConfigureAwait(false)) {
+            ToolCallAudit.Deny("server_not_allowed");
+            return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
+        }
+        if (forwarded.Name != ConnectTools.ConnectTool
+            && await policy.OverrideAsync(info.Id, forwarded.Name, cancellationToken).ConfigureAwait(false) is { Retired: true } retired) {
+            ToolCallAudit.Deny("tool_retired");
+            return ConnectTools.Error($"Tool \"{request.Name}\" has been retired and was not run."
+                + (retired.RetiredHint is { } hint ? $" {hint}" : " Ask an administrator what replaces it."));
+        }
+        if (forwarded.Name != ConnectTools.ConnectTool && !await policy.IsOfferedAsync(info.Id, forwarded.Name, cancellationToken).ConfigureAwait(false)) {
+            ToolCallAudit.Deny("tool_not_offered");
+            return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
+        }
 
         Backend backend;
         string? subject = null;
@@ -63,9 +78,22 @@ internal static partial class CallTool {
         }
         forwarded.Arguments = arguments;
 
+        Func<ProgressNotificationValue, ValueTask>? onProgress = request.ProgressToken is { } clientToken
+            ? async value => await client.NotifyProgressAsync(clientToken, value, null, cancellationToken).ConfigureAwait(false)
+            : null;
+        var timeout = sessions.Options.ToolCallTimeout;
         CallToolResult result;
         try {
-            result = await backend.CallToolAsync(forwarded, cancellationToken).ConfigureAwait(false);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout);
+            try {
+                result = await backend.CallToolAsync(forwarded, onProgress, deadline.Token).ConfigureAwait(false);
+            } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
+                LogCallTimedOut(sessions.Logger, info.Name, forwarded.Name, timeout);
+                return ConnectTools.Error($"Backend \"{info.Name}\" did not answer \"{request.Name}\" within {Describe(timeout)}. "
+                    + "The outcome is unknown: the tool may have finished, partly run or still be running. "
+                    + "If it changes anything, check its effect before calling it again.");
+            }
         } catch (Exception ex) when (ex is not OperationCanceledException and not McpException) {
             if (subject is not null) {
                 var access = await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false);
@@ -87,6 +115,12 @@ internal static partial class CallTool {
         }
     }
 
+    private static string Describe(TimeSpan timeout) =>
+        timeout.TotalMinutes >= 1 && timeout.Seconds == 0 ? $"{timeout.TotalMinutes:0} minute{(timeout.TotalMinutes == 1 ? "" : "s")}" : $"{timeout.TotalSeconds:0} seconds";
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Backend {Backend} did not answer {Tool} within {Timeout}")]
+    private static partial void LogCallTimedOut(ILogger logger, string backend, string tool, TimeSpan timeout);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Backend {Backend} failed calling {Tool}")]
     private static partial void LogCallFailed(ILogger logger, Exception ex, string backend, string tool);
 }
@@ -94,6 +128,28 @@ internal static partial class CallTool {
 /// <summary>Audits every tool call: who, which tool, outcome and duration.</summary>
 internal static class ToolCallAudit {
     public const string Action = "mcp.tool.call";
+
+    private static readonly AsyncLocal<Note?> Current = new();
+
+    /// <summary>Records that the gateway refused the call it is handling, so it is audited as denied with this reason.</summary>
+    public static void Deny(string reason) {
+        if (Current.Value is { } note) {
+            note.Reason = reason;
+        }
+    }
+
+    /// <summary>Audits the call under the real tool it ran, for calls made through the lean endpoint.</summary>
+    public static void Target(string tool) {
+        if (Current.Value is { } note) {
+            note.Target = tool;
+        }
+    }
+
+    private sealed class Note {
+        public string? Reason { get; set; }
+
+        public string? Target { get; set; }
+    }
 
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(
         McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
@@ -104,10 +160,12 @@ internal static class ToolCallAudit {
             var started = Stopwatch.GetTimestamp();
             var outcome = AuditOutcome.Failure;
             string? reason = null;
+            var denial = new Note();
+            Current.Value = denial;
             try {
                 var result = await next(context, cancellationToken).ConfigureAwait(false);
-                outcome = result.IsError == true ? AuditOutcome.Failure : AuditOutcome.Success;
-                reason = result.IsError == true ? "tool_error" : null;
+                outcome = denial.Reason is not null ? AuditOutcome.Denied : result.IsError == true ? AuditOutcome.Failure : AuditOutcome.Success;
+                reason = denial.Reason ?? (result.IsError == true ? "tool_error" : null);
                 return result;
             } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                 reason = "cancelled";
@@ -122,7 +180,7 @@ internal static class ToolCallAudit {
                     Actor = context.User?.FindFirst(NetiClaims.Subject)?.Value,
                     ActorName = context.User?.FindFirst(NetiClaims.Name)?.Value,
                     ClientId = context.User?.FindFirst(NetiClaims.ClientId)?.Value,
-                    Target = context.Params?.Name,
+                    Target = denial.Target ?? context.Params?.Name,
                     Duration = Stopwatch.GetElapsedTime(started),
                     Reason = reason,
                 }, CancellationToken.None).ConfigureAwait(false);

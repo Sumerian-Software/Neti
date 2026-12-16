@@ -5,6 +5,8 @@
     <PackageReference Include="MudBlazor" />
     <PackageReference Include="WolverineFx" />
     <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Gateway.Contracts/Neti.Modules.Gateway.Contracts.csproj" />
     <ProjectReference Include="../Neti.Modules.Audit.Contracts/Neti.Modules.Audit.Contracts.csproj" />
     <ProjectReference Include="../Neti.Modules.PromptSecurity.Contracts/Neti.Modules.PromptSecurity.Contracts.csproj" />
     <ProjectReference Include="../Neti.Modules.Registry.Contracts/Neti.Modules.Registry.Contracts.csproj" />

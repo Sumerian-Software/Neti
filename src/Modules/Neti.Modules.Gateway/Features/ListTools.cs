@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
+using Neti.Modules.Access.Contracts;
 using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
@@ -10,22 +11,30 @@ namespace Neti.Modules.Gateway;
 /// <summary>tools/list: every enabled server's tools as <c>&lt;server&gt;__&lt;tool&gt;</c>, as the calling user sees them.</summary>
 internal static partial class ListTools {
     public static async ValueTask<ListToolsResult> HandleAsync(
-        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, ClaimsPrincipal? user, string? clientName,
-        CancellationToken cancellationToken) {
+        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, IAccessPolicy policy, ClaimsPrincipal? user,
+        string? clientName, CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var caller = ContentScanning.Caller.From(user, clientName);
-        var lists = await Task.WhenAll(servers.Values.Select(async s => await ContentScanning.ScanToolsAsync(
-            scanner, s.Info, await ListOneAsync(sessions, connections, s, caller.Subject, cancellationToken).ConfigureAwait(false), caller,
+        var usable = new List<BackendSessions.ServerEntry>();
+        foreach (var server in servers.Values) {
+            if (await policy.CanUseServerAsync(caller.Subject, server.Info.Id, cancellationToken).ConfigureAwait(false)) {
+                usable.Add(server);
+            }
+        }
+        var lists = await Task.WhenAll(usable.Select(async s => await ContentScanning.ScanToolsAsync(
+            scanner, s.Info, await ListOneAsync(sessions, connections, policy, s, caller.Subject, cancellationToken).ConfigureAwait(false), caller,
             cancellationToken).ConfigureAwait(false))).ConfigureAwait(false);
         return new ListToolsResult { Tools = [.. lists.SelectMany(l => l)] };
     }
 
     private static async Task<IEnumerable<Tool>> ListOneAsync(
-        BackendSessions sessions, IUserConnections connections, BackendSessions.ServerEntry server, string? subject, CancellationToken cancellationToken) {
+        BackendSessions sessions, IUserConnections connections, IAccessPolicy policy, BackendSessions.ServerEntry server, string? subject,
+        CancellationToken cancellationToken) {
         var info = server.Info;
         try {
             if (server.Shared is { } shared) {
-                return (await shared.ListToolsAsync(cancellationToken).ConfigureAwait(false)).Select(t => Prefixed(info.Name, t));
+                return await OfferedAsync(policy, info, await shared.ListToolsAsync(cancellationToken).ConfigureAwait(false), cancellationToken)
+                    .ConfigureAwait(false);
             }
             if (subject is null) {
                 return [];
@@ -35,7 +44,7 @@ internal static partial class ListTools {
                 return [ConnectTools.ConnectToolFor(info, access.State)];
             }
             var tools = await sessions.UserBackend(info, subject).ListToolsAsync(cancellationToken).ConfigureAwait(false);
-            return tools.Select(t => Prefixed(info.Name, t));
+            return await OfferedAsync(policy, info, tools, cancellationToken).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             if (subject is not null && server.Shared is null
                 && await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false) is { State: not ConnectionState.Connected } access) {
@@ -44,6 +53,38 @@ internal static partial class ListTools {
             LogListFailed(sessions.Logger, ex, info.Name);
             return [];
         }
+    }
+
+    private static async Task<IEnumerable<Tool>> OfferedAsync(
+        IAccessPolicy policy, McpServerInfo info, IReadOnlyList<Tool> tools, CancellationToken cancellationToken) {
+        await policy.RecordToolsAsync(info.Id, [.. tools.Select(t => (t.Name, t.Description))], cancellationToken).ConfigureAwait(false);
+        var offered = new List<Tool>(tools.Count);
+        foreach (var tool in tools) {
+            if (await policy.IsOfferedAsync(info.Id, tool.Name, cancellationToken).ConfigureAwait(false)) {
+                var change = await policy.OverrideAsync(info.Id, tool.Name, cancellationToken).ConfigureAwait(false);
+                offered.Add(Overridden(Prefixed(info.Name, tool), change));
+            }
+        }
+        return offered;
+    }
+
+    private static Tool Overridden(Tool tool, ToolOverride change) {
+        if (!change.IsSet) {
+            return tool;
+        }
+        tool.Title = change.Title ?? tool.Title;
+        tool.Description = change.Description ?? tool.Description;
+        if (change.ReadOnlyHint is not null || change.DestructiveHint is not null || change.Title is not null) {
+            var annotations = tool.Annotations ?? new ToolAnnotations();
+            tool.Annotations = new ToolAnnotations {
+                Title = change.Title ?? annotations.Title,
+                ReadOnlyHint = change.ReadOnlyHint ?? annotations.ReadOnlyHint,
+                DestructiveHint = change.DestructiveHint ?? annotations.DestructiveHint,
+                IdempotentHint = annotations.IdempotentHint,
+                OpenWorldHint = annotations.OpenWorldHint,
+            };
+        }
+        return tool;
     }
 
     private static Tool Prefixed(string backend, Tool tool) => new() {

@@ -11,22 +11,30 @@ namespace Neti.Modules.Gateway;
 public sealed partial class ClientSessions {
     private static readonly TimeSpan NotifyTimeout = TimeSpan.FromSeconds(5);
     private readonly ConcurrentDictionary<McpServer, string?> _sessions = new();
+    private readonly ConcurrentDictionary<McpServer, bool> _lean = new();
     private readonly ILogger _logger;
 
     internal ClientSessions(ILogger<ClientSessions> logger) => _logger = logger;
 
     internal async Task RunAsync(HttpContext http, McpServer server, CancellationToken cancellationToken) {
         _sessions[server] = http.User.FindFirst(NetiClaims.Subject)?.Value;
+        if (LeanTools.IsLeanPath(http.Request.Path)) {
+            _lean[server] = true;
+        }
         try {
             await server.RunAsync(cancellationToken).ConfigureAwait(false);
         } finally {
             _sessions.TryRemove(server, out _);
+            _lean.TryRemove(server, out _);
         }
     }
 
+    /// <summary>Whether the session was opened on the lean endpoint.</summary>
+    internal bool IsLean(McpServer server) => _lean.ContainsKey(server);
+
     /// <summary>Sends tools/list_changed to the sessions of one user, or of everyone when <paramref name="subject"/> is null.</summary>
     internal Task ToolsChangedAsync(string? subject) =>
-        Task.WhenAll(_sessions.Where(s => subject is null || s.Value == subject).Select(s => NotifyAsync(s.Key)));
+        Task.WhenAll(_sessions.Where(s => (subject is null || s.Value == subject) && !_lean.ContainsKey(s.Key)).Select(s => NotifyAsync(s.Key)));
 
     private async Task NotifyAsync(McpServer server) {
         using var timeout = new CancellationTokenSource(NotifyTimeout);

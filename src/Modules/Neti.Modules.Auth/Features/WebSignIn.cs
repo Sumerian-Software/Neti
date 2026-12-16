@@ -156,6 +156,7 @@ internal sealed class WebSignIn {
             await Denied(audit, null, null, refusal ?? "refused", ct).ConfigureAwait(false);
             return HtmlPage.Message(http, "Sign-in refused", "This account may not sign in to Neti.", StatusCodes.Status403Forbidden);
         }
+        await SignIns.RecordAsync(http, provider, user, principal).ConfigureAwait(false);
         var administrator = options.Administrators.IsAdministrator(user.Subject, principal);
         if (AdministratorsOnly && !administrator) {
             await Denied(audit, user.Subject, user.Name, "not_administrator", ct).ConfigureAwait(false);
