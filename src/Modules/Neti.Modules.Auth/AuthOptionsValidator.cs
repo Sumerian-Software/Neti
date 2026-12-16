@@ -74,21 +74,13 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
                         errors.Add($"{at}:Authority must be the provider's https issuer URL (http only for localhost)");
                     }
                     break;
-                case ProviderTypes.Entra:
-                    if (string.IsNullOrWhiteSpace(p.TenantId)
-                        || !(Guid.TryParse(p.TenantId, out _) || ProviderSchemes.IsMultiTenantEntra(p))) {
-                        errors.Add($"{at}:TenantId must be a tenant id (GUID), organizations or common");
-                    } else if (ProviderSchemes.IsMultiTenantEntra(p) && p.AllowedTenants.Count == 0) {
-                        errors.Add($"{at}: a multi-tenant Entra provider needs AllowedTenants, or any Microsoft tenant could sign in");
-                    }
-                    break;
                 case ProviderTypes.OAuth2:
                     if (!IsEndpoint(p.AuthorizationEndpoint) || !IsEndpoint(p.TokenEndpoint) || !IsEndpoint(p.UserInfoEndpoint)) {
                         errors.Add($"{at}: oauth2 needs AuthorizationEndpoint, TokenEndpoint and UserInfoEndpoint (https, or http for localhost)");
                     }
                     break;
                 default:
-                    errors.Add($"{at}:Type must be {ProviderTypes.Oidc}, {ProviderTypes.Entra} or {ProviderTypes.OAuth2}");
+                    errors.Add($"{at}:Type must be {ProviderTypes.Oidc} or {ProviderTypes.OAuth2}");
                     break;
             }
             foreach (var rule in p.RequiredClaims) {
@@ -124,8 +116,8 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
         if (metadata.CacheDuration <= TimeSpan.Zero || metadata.FetchTimeout <= TimeSpan.Zero || metadata.MaxDocumentBytes is < 256 or > 65536) {
             errors.Add($"{AuthOptions.Section}:ClientMetadataDocuments: CacheDuration and FetchTimeout must be positive, MaxDocumentBytes 256-65536");
         }
-        if (options.ConsentLifetime <= TimeSpan.Zero) {
-            errors.Add($"{AuthOptions.Section}:ConsentLifetime must be positive");
+        if (options.ConsentLifetime <= TimeSpan.Zero || options.AccountSessionLifetime <= TimeSpan.Zero) {
+            errors.Add($"{AuthOptions.Section}: ConsentLifetime and AccountSessionLifetime must be positive");
         }
     }
 

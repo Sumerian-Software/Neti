@@ -1,10 +1,10 @@
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Http;
 
-namespace Neti.Modules.Auth;
+namespace Neti.Abstractions.Web;
 
-/// <summary>The few HTML pages of the sign-in flow. Never cached, never framed, no scripts.</summary>
-internal static class HtmlPage {
+/// <summary>The few server-rendered pages outside the admin interface. Never cached, never framed, no scripts.</summary>
+public static class HtmlPage {
     public static HtmlEncoder Encoder => HtmlEncoder.Default;
 
     public static IResult Render(HttpContext http, string title, string body, int status = StatusCodes.Status200OK) {
@@ -33,6 +33,8 @@ internal static class HtmlPage {
               .secondary { background: #e4e4e7; color: #18181b; }
               .row { display: flex; gap: .75rem; } .row .button { flex: 1; }
               .error { color: #b91c1c; }
+              ul.items { list-style: none; padding: 0; margin: 0 0 1rem; } ul.items li { display: flex; align-items: center; gap: .75rem; padding: .6rem 0; border-top: 1px solid #e4e4e7; }
+              ul.items li > div { flex: 1; } ul.items small { display: block; color: #71717a; } ul.items form { margin: 0; } ul.items .button { margin: 0; padding: .4rem .8rem; width: auto; }
             </style>
             </head>
             <body><main>{{body}}</main></body>

@@ -14,7 +14,8 @@ src/
   Modules/
     Neti.Modules.Admin/           admin interface: Blazor Interactive Server + MudBlazor at /admin
     Neti.Modules.Audit/           audit queue, pump and Postgres store (+ .Contracts: IAuditLog)
-    Neti.Modules.Auth/            OAuth 2.1 authorization server, upstream sign-in, admin sign-in
+    Neti.Modules.Auth/            OAuth 2.1 authorization server, upstream sign-in, admin and account sign-in
+    Neti.Modules.Connections/     users' own accounts on backend servers: OAuth client, encrypted token vault (+ .Contracts)
     Neti.Modules.Gateway/         the /mcp endpoint; routes to registered servers, audits every call
     Neti.Modules.Registry/        MCP servers in Postgres, changed by audited commands (+ .Contracts)
 ```
@@ -23,7 +24,7 @@ A module depends on `Neti.Abstractions`, `Neti.Persistence` and other modules' `
 
 ## Admin interface
 
-`/admin` is a Blazor Interactive Server app with MudBlazor: a dashboard, MCP servers (add, edit, enable or disable, delete) and the audit log. Every page and the `/_blazor` circuit require an administrator; the circuit uses WebSockets only, so multiple nodes need no sticky sessions.
+`/admin` is a Blazor Interactive Server app with MudBlazor: a dashboard, MCP servers (add, edit, enable or disable, delete, choose how each authenticates) and the audit log. Every page and the `/_blazor` circuit require an administrator; the circuit uses WebSockets only, so multiple nodes need no sticky sessions.
 
 Administrators sign in at `/admin/signin` through the configured providers. Neti applies the provider's allow rules, then `Neti:Auth:Administrators` (listed subjects or claim rules, for example an Entra group), and issues an admin cookie that lasts at most 8 hours. Sign-ins, refusals and every change are audited. `Neti:Admin:Enabled=false` leaves the interface out of a deployment.
 
@@ -41,7 +42,7 @@ Delivery is at least once and in commit order. Each exporter keeps a checkpoint 
 
 ## Database
 
-Postgres is required (`ConnectionStrings:Postgres`). Each module owns a schema (`registry`, `audit`) with its own EF Core migrations, kept in the module under `Persistence/Migrations`. Development applies them at startup; deployments run `Neti migrate` as a job first (the Compose file does). Add a migration with:
+Postgres is required (`ConnectionStrings:Postgres`). Each module owns a schema (`registry`, `audit`, `connections`) with its own EF Core migrations, kept in the module under `Persistence/Migrations`. Development applies them at startup; deployments run `Neti migrate` as a job first (the Compose file does). Add a migration with:
 
 ```bash
 dotnet tool restore
@@ -59,11 +60,14 @@ Neti is the OAuth 2.1 authorization server for its MCP endpoint. It issues its o
 
 `/authorize` hands sign-in to an upstream provider configured under `Neti:Auth:Providers` (examples in `.env.example`):
 
-- `entra`: Microsoft Entra ID, single tenant or `organizations` with `AllowedTenants`. Users are identified by their object id (`oid`).
 - `oidc`: any OpenID Connect provider, by issuer URL.
 - `oauth2`: a plain OAuth2 provider with no ID token; the userinfo JSON supplies the identity.
 
-With several providers Neti shows a chooser. Each provider can restrict who signs in with `AllowedTenants`, `AllowedEmailDomains` (a present `email_verified` must be true) and `RequiredClaims` (for example a group or role); refusals are audited. Subjects are namespaced as `<provider>:<id>`. Register `<issuer>/signin/<name>` as the redirect URI at the provider. In Development only, `Neti:Auth:DevSignIn` adds a passphrase sign-in for local testing.
+With several providers Neti shows a chooser. Each provider can restrict who signs in with `AllowedEmailDomains` (a present `email_verified` must be true) and `RequiredClaims` (for example a group or role); refusals are audited. Subjects are namespaced as `<provider>:<id>`. Register `<issuer>/signin/<name>` as the redirect URI at the provider. In Development only, `Neti:Auth:DevSignIn` adds a passphrase sign-in for local testing.
+
+Microsoft Entra ID is an `oidc` provider with `Authority` `https://login.microsoftonline.com/<tenant id>/v2.0` and `SubjectClaim` `oid` (Entra's `sub` differs per app registration). For any work account use the `organizations` authority: its discovery publishes a `{tenantid}` issuer template, which Neti resolves with each token's `tid`, and only when the provider has a `RequiredClaims` rule on `tid` listing the allowed tenants.
+
+`docker compose --profile mock-auth up mock-oauth2` starts [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) on `http://localhost:8090` for a Neti running on the host. Each path segment is an issuer (`http://localhost:8090/<tenant>`), its tokens carry that segment as `tid`, and its login page takes any username and extra claims such as `oid` or `groups`.
 
 ### Clients
 
@@ -83,7 +87,21 @@ Clients from 2 and 3 always get a consent screen naming the app and where it red
 - `POST /register` (when enabled).
 - `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` (also at `…/mcp`).
 
-Access tokens last an hour, refresh tokens 30 days unused, and a sign-in at most 90 days. The endpoints are rate limited per IP (`/register` more tightly) and every decision is audited. Neti refuses to start with an unsafe configuration: open registration, metadata documents with no allowed hosts, multi-tenant Entra without allowed tenants, or the dev sign-in outside Development.
+Access tokens last an hour, refresh tokens 30 days unused, and a sign-in at most 90 days. The endpoints are rate limited per IP (`/register` more tightly) and every decision is audited. Neti refuses to start with an unsafe configuration: open registration, metadata documents with no allowed hosts, or the dev sign-in outside Development. A multi-tenant issuer without a `tid` rule refuses every sign-in.
+
+## Backend servers that act as the user
+
+A server whose authentication is **OAuth, per user** runs every call as the person making it, with their own account on that server. Neti never forwards its own tokens. Instead it is an OAuth client of each such server's authorization server, whichever provider that is, and holds a separate grant for every user and server.
+
+- **Discovery.** Neti finds the authorization server from the server's 401 challenge and protected resource metadata (RFC 9728), then the authorization server's metadata (RFC 8414 or OpenID discovery). PKCE S256 is required. The backend names the authorization server, so Neti reaches authorization servers only at public addresses unless `Neti:Connections:AllowPrivateAuthorizationServers` is set (an internal identity provider, or local testing), never follows redirects, and bounds every response.
+- **Allowlist.** `Neti:Connections:AllowedAuthorizationServers` lists the only issuers any backend may send users to, for example your Entra tenant (`https://login.microsoftonline.com/<tenant id>/v2.0`). Neti then reads each one's metadata from the trusted issuer itself, so a backend cannot bounce a sign-in to another authorization server or take its code. Unset, every authorization server is accepted.
+- **Pinning.** An administrator can set the server's **authorization server** (issuer); Neti then refuses any other. It is required with a client id, so the client secret and users' codes go only to that issuer, and changing the client id or issuer drops the stored secret.
+- **Client identity.** Neti uses a client id the administrator set on the server; otherwise its client metadata document at `<issuer>/account/connections/<server>/client.json` (only for a public https Neti, and only with authorization servers that return `iss`); otherwise dynamic registration (RFC 7591), kept per server. Each server has its own redirect URI, `<issuer>/account/connections/<server>/callback`: register that one for a configured client id.
+- **Connecting.** Until a user connects, the server's tools show as a single `<server>__connect` tool, and any call returns a link to `<issuer>/account/connections/<server>/connect`. The link signs the person in to Neti in their browser (`/account/signin`, the same providers and allow rules) and connects whoever is signed in there, so a forwarded link cannot attach someone else's account. The flow is authorization code with PKCE, `state` in a per-server cookie, the `resource` indicator (RFC 8707) and the `iss` check (RFC 9207). `/account/connections` lists a person's connections and disconnects them, revoking the grant where the server supports it. These pages are rate limited per IP, and their forms need an antiforgery token.
+- **Tokens.** Access and refresh tokens are encrypted with AES-256-GCM, bound to their user and server, and stored in the `connections` schema. Keys come from `Neti:Secrets:Keys` (generate with `openssl rand -base64 32`; the first key encrypts, all of them decrypt, so rotate by adding a new key first). Keep the keys out of the database and its backups. Tokens are refreshed shortly before expiry, or after a 401, under a row lock so nodes never spend a refresh token twice. A refused refresh marks the connection for reconnecting, and the user gets the link again.
+- **Sessions.** Each user gets their own session with each such server, closed after `Neti:Gateway:UserSessionIdleTimeout` (10 minutes) unused. A session never follows redirects and sends the user's token only to the server's own origin. Connecting, disconnecting, server changes and deletions reach every node, and grants of a deleted or moved server are removed.
+
+Registering a server is trusting it with the calls it receives. Without the allowlist, a server that is itself hostile could still bounce a user to another authorization server they use, unless that one returns `iss`; set the allowlist to rule that out. Connects, refusals, registrations, failed refreshes and disconnects are all audited. Clients that support URL elicitation (MCP 2025-11-25) receive the link as an elicitation; this needs a stateful MCP session, and the gateway runs stateless, so today every client gets the link in the tool result.
 
 ## Messaging and Redis
 

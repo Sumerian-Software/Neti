@@ -42,13 +42,9 @@ internal sealed class IdentityProvider {
 
     public static IdentityProvider From(ProviderOptions o) => new(
         o.Name,
-        string.IsNullOrWhiteSpace(o.DisplayName) ? DefaultDisplayName(o) : o.DisplayName,
+        string.IsNullOrWhiteSpace(o.DisplayName) ? o.Name : o.DisplayName,
         o.Type,
-        o.SubjectClaim ?? o.Type switch {
-            ProviderTypes.Entra => "oid",
-            ProviderTypes.OAuth2 => "id",
-            _ => "sub",
-        },
+        o.SubjectClaim ?? (o.Type == ProviderTypes.OAuth2 ? "id" : "sub"),
         o.NameClaim,
         o.EmailClaim ?? "email",
         o);
@@ -67,10 +63,6 @@ internal sealed class IdentityProvider {
             return (user, null);
         }
 
-        if (Options.AllowedTenants.Count > 0
-            && !Options.AllowedTenants.Contains(Value(principal, "tid") ?? "", StringComparer.OrdinalIgnoreCase)) {
-            return (null, "tenant_not_allowed");
-        }
         if (Options.AllowedEmailDomains.Count > 0) {
             var email = Value(principal, EmailClaim);
             var domain = email is null ? null : email[(email.LastIndexOf('@') + 1)..];
@@ -89,9 +81,4 @@ internal sealed class IdentityProvider {
     }
 
     private static string? Value(ClaimsPrincipal principal, string type) => principal.FindFirst(type)?.Value;
-
-    private static string DefaultDisplayName(ProviderOptions o) => o.Type switch {
-        ProviderTypes.Entra => "Microsoft",
-        _ => o.Name,
-    };
 }

@@ -16,6 +16,7 @@ internal static class NetiHost {
         builder.Services.AddHealthChecks();
         builder.Services.AddNetiRedis(builder.Configuration);
         builder.Services.AddNetiCaching(builder.Configuration);
+        builder.Services.AddNetiSecrets(builder.Configuration);
         builder.Services.AddProblemDetails();
         builder.Services.AddRateLimiter(o => o.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));

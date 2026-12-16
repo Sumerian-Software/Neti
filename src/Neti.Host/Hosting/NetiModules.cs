@@ -2,6 +2,7 @@ using Neti.Abstractions.Modules;
 using Neti.Modules.Admin;
 using Neti.Modules.Audit;
 using Neti.Modules.Auth;
+using Neti.Modules.Connections;
 using Neti.Modules.Gateway;
 using Neti.Modules.Registry;
 
@@ -12,6 +13,7 @@ internal static class NetiModules {
         new AuditModule(),
         new AuthModule(),
         new RegistryModule(),
+        new ConnectionsModule(),
         new GatewayModule(),
         new AdminModule(),
     ];

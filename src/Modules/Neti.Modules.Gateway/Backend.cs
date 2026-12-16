@@ -4,8 +4,12 @@ using ModelContextProtocol.Protocol;
 
 namespace Neti.Modules.Gateway;
 
-/// <summary>One backend MCP server: a lazily opened client, reopened after a failure, and its cached tool list.</summary>
-internal sealed partial class Backend(string name, Uri url, TimeSpan toolCacheDuration, TimeProvider time, ILoggerFactory loggers)
+/// <summary>
+/// One backend MCP server session: a lazily opened client, reopened after a failure, and its cached tool list.
+/// Shared by every user, or one user's own when <paramref name="httpClient"/> carries their credentials.
+/// </summary>
+internal sealed partial class Backend(
+    string name, Uri url, TimeSpan toolCacheDuration, TimeProvider time, ILoggerFactory loggers, HttpClient? httpClient = null)
     : IAsyncDisposable {
     private readonly SemaphoreSlim _connectGate = new(1, 1);
     private readonly ILogger _logger = loggers.CreateLogger<Backend>();
@@ -51,6 +55,7 @@ internal sealed partial class Backend(string name, Uri url, TimeSpan toolCacheDu
     public async ValueTask DisposeAsync() {
         await ResetAsync().ConfigureAwait(false);
         _connectGate.Dispose();
+        httpClient?.Dispose();
     }
 
     private async ValueTask<McpClient> ConnectAsync(CancellationToken cancellationToken) {
@@ -62,11 +67,11 @@ internal sealed partial class Backend(string name, Uri url, TimeSpan toolCacheDu
             if (_client is { } raced) {
                 return raced;
             }
+            var transportOptions = new HttpClientTransportOptions { Endpoint = url, Name = name };
 #pragma warning disable CA2000 // The client takes ownership of the transport and disposes it.
-            var transport = new HttpClientTransport(new HttpClientTransportOptions {
-                Endpoint = url,
-                Name = name,
-            }, loggers);
+            var transport = httpClient is null
+                ? new HttpClientTransport(transportOptions, loggers)
+                : new HttpClientTransport(transportOptions, httpClient, loggers, ownsHttpClient: false);
 #pragma warning restore CA2000
             var client = await McpClient.CreateAsync(transport, new McpClientOptions {
                 ClientInfo = new Implementation { Name = "neti", Version = "1.0" },

@@ -1,6 +1,8 @@
 using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Neti.Modules.Auth;
 
@@ -56,6 +58,9 @@ internal static class SignInPages {
                     .Append("\" value=\"").Append(e.Encode(value)).Append("\">");
             }
         }
+        var tokens = http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
+        hidden.Append("<input type=\"hidden\" name=\"").Append(e.Encode(tokens.FormFieldName))
+            .Append("\" value=\"").Append(e.Encode(tokens.RequestToken ?? "")).Append("\">");
         var message = error is null ? "" : $"<p class=\"error\">{e.Encode(error)}</p>";
         var body = $$"""
             <form method="post" action="{{e.Encode(action)}}">

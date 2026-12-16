@@ -13,4 +13,13 @@ public static class NetiAuthorization {
 
     /// <summary>Form POST that signs an administrator out; needs an antiforgery token.</summary>
     public const string AdminSignOutPath = "/admin/signout";
+
+    /// <summary>Policy of the pages people use in a browser for their own account, e.g. their backend connections.</summary>
+    public const string AccountPolicy = "neti.account";
+
+    /// <summary>Where people sign in to their account pages; takes a local ReturnUrl.</summary>
+    public const string AccountSignInPath = "/account/signin";
+
+    /// <summary>Form POST that signs a person out of their account pages; needs an antiforgery token.</summary>
+    public const string AccountSignOutPath = "/account/signout";
 }

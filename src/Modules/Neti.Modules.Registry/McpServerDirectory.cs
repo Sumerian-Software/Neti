@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Neti.Abstractions.Security;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Registry;
@@ -13,5 +14,18 @@ internal sealed class McpServerDirectory(IDbContextFactory<RegistryDbContext> da
     }
 
     internal static McpServerInfo ToInfo(McpServerRecord r) =>
-        new(r.Id, r.Name, r.DisplayName, new Uri(r.Url), r.Enabled, r.CreatedAt, r.UpdatedAt, r.UpdatedBy, r.Version);
+        new(r.Id, r.Name, r.DisplayName, new Uri(r.Url), r.Enabled,
+            new McpServerAuth(AuthModes.Parse(r.AuthMode), r.OAuthIssuer, r.OAuthClientId, r.OAuthClientSecret is not null, r.OAuthScopes),
+            r.CreatedAt, r.UpdatedAt, r.UpdatedBy, r.Version);
+}
+
+internal sealed class McpServerSecrets(IDbContextFactory<RegistryDbContext> databases, ISecretProtector protector) : IMcpServerSecrets {
+    public async ValueTask<string?> GetClientSecretAsync(Guid serverId, CancellationToken cancellationToken) {
+        var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false)) {
+            var secret = await db.McpServers.AsNoTracking().Where(s => s.Id == serverId).Select(s => s.OAuthClientSecret)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            return secret is null ? null : protector.Unprotect(secret, McpServerHandler.SecretContext(serverId));
+        }
+    }
 }

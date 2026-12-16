@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../Neti.Modules.Registry.Contracts/Neti.Modules.Registry.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

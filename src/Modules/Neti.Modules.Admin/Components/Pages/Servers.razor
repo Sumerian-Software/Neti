@@ -24,6 +24,7 @@
         <MudTh>Name</MudTh>
         <MudTh>Display name</MudTh>
         <MudTh>URL</MudTh>
+        <MudTh>Authentication</MudTh>
         <MudTh>Enabled</MudTh>
         <MudTh>Last changed</MudTh>
         <MudTh></MudTh>
@@ -32,6 +33,13 @@
         <MudTd DataLabel="Name"><code>@context.Name</code></MudTd>
         <MudTd DataLabel="Display name">@context.DisplayName</MudTd>
         <MudTd DataLabel="URL">@context.Url</MudTd>
+        <MudTd DataLabel="Authentication">
+            @if (context.Auth.Mode == McpAuthMode.OAuth) {
+                <MudChip T="string" Size="Size.Small" Color="Color.Info">OAuth, per user</MudChip>
+            } else {
+                <MudText Typo="Typo.body2">None</MudText>
+            }
+        </MudTd>
         <MudTd DataLabel="Enabled">
             <MudSwitch T="bool" Value="context.Enabled" ValueChanged="enabled => SetEnabledAsync(context, enabled)"
                        Color="Color.Success" aria-label="@($"Enable {context.Name}")" />
@@ -65,7 +73,7 @@
         var dialog = await Dialogs.ShowAsync<ServerDialog>("Add MCP server");
         if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
             var actor = await AdminActor.FromAsync(AuthenticationState);
-            await RunAsync(new CreateMcpServer(form.Name, form.DisplayName, form.ParsedUrl, actor), $"Added {form.Name}.");
+            await RunAsync(new CreateMcpServer(form.Name, form.DisplayName, form.ParsedUrl, form.Auth, actor), $"Added {form.Name}.");
         }
     }
 
@@ -74,13 +82,13 @@
         var dialog = await Dialogs.ShowAsync<ServerDialog>($"Edit {server.Name}", parameters);
         if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
             var actor = await AdminActor.FromAsync(AuthenticationState);
-            await RunAsync(new UpdateMcpServer(server.Id, form.DisplayName, form.ParsedUrl, server.Enabled, server.Version, actor), $"Saved {server.Name}.");
+            await RunAsync(new UpdateMcpServer(server.Id, form.DisplayName, form.ParsedUrl, server.Enabled, form.Auth, server.Version, actor), $"Saved {server.Name}.");
         }
     }
 
     private async Task SetEnabledAsync(McpServerInfo server, bool enabled) {
         var actor = await AdminActor.FromAsync(AuthenticationState);
-        await RunAsync(new UpdateMcpServer(server.Id, server.DisplayName, server.Url, enabled, server.Version, actor),
+        await RunAsync(new UpdateMcpServer(server.Id, server.DisplayName, server.Url, enabled, McpServerAuthSettings.Keep(server.Auth), server.Version, actor),
             enabled ? $"Enabled {server.Name}." : $"Disabled {server.Name}.");
     }
 

@@ -10,5 +10,23 @@ internal sealed class ServerForm {
     /// <summary>The URL as typed; validated by the dialog before it closes.</summary>
     public string Address { get; set; } = "";
 
+    public McpAuthMode AuthMode { get; set; } = McpAuthMode.None;
+
+    public string? Issuer { get; set; }
+
+    public string? ClientId { get; set; }
+
+    /// <summary>Empty keeps the stored secret.</summary>
+    public string? ClientSecret { get; set; }
+
+    public bool RemoveClientSecret { get; set; }
+
+    public bool HasClientSecret { get; set; }
+
+    public string? Scopes { get; set; }
+
     public Uri ParsedUrl => McpServerNames.TryParseUrl(Address, out var uri) ? uri! : throw new InvalidOperationException("Invalid URL.");
+
+    public McpServerAuthSettings Auth => new(
+        AuthMode, Issuer, ClientId, RemoveClientSecret ? "" : string.IsNullOrEmpty(ClientSecret) ? null : ClientSecret, Scopes);
 }

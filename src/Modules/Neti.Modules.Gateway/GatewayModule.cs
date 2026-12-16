@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Protocol;
 using Neti.Abstractions.Modules;
 using Neti.Abstractions.Security;
+using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Gateway;
@@ -25,20 +26,23 @@ public sealed class GatewayModule : INetiModule {
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
         services.AddOptions<GatewayOptions>()
             .Bind(configuration.GetSection(GatewayOptions.Section))
-            .Validate(o => o.ToolListCacheDuration > TimeSpan.Zero && o.BackendRefreshInterval > TimeSpan.Zero,
+            .Validate(o => o.ToolListCacheDuration > TimeSpan.Zero && o.BackendRefreshInterval > TimeSpan.Zero
+                && o.UserSessionIdleTimeout > TimeSpan.Zero,
                 $"{GatewayOptions.Section}: durations must be positive")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(sp => new BackendGateway(
             sp.GetRequiredService<IMcpServerDirectory>(),
+            sp.GetRequiredService<IUserConnections>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
         services.AddMcpServer(o => o.ServerInfo = new Implementation { Name = "neti", Version = version })
             .WithHttpTransport()
-            .WithListToolsHandler((context, ct) => Gateway(context.Services).ListToolsAsync(ct))
-            .WithCallToolHandler((context, ct) => Gateway(context.Services).CallToolAsync(context.Params!, ct))
+            .WithListToolsHandler((context, ct) => Gateway(context.Services).ListToolsAsync(context.User, ct))
+            .WithCallToolHandler((context, ct) => Gateway(context.Services).CallToolAsync(
+                context.User, context.Params!, context.Server.ClientCapabilities?.Elicitation?.Url is not null, ct))
             .WithRequestFilters(filters => filters.AddCallToolFilter(ToolCallAudit.Filter));
     }
 

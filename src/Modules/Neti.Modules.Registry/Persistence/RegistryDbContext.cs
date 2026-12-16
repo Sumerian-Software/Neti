@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Neti.Modules.Registry.Contracts;
 using Neti.Persistence;
 
 namespace Neti.Modules.Registry;
@@ -15,6 +16,17 @@ internal sealed class McpServerRecord {
 
     public bool Enabled { get; set; } = true;
 
+    public string AuthMode { get; set; } = AuthModes.None;
+
+    public string? OAuthIssuer { get; set; }
+
+    public string? OAuthClientId { get; set; }
+
+    /// <summary>Encrypted with <see cref="Neti.Abstractions.Security.ISecretProtector"/>, bound to the server id.</summary>
+    public string? OAuthClientSecret { get; set; }
+
+    public string? OAuthScopes { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -22,6 +34,15 @@ internal sealed class McpServerRecord {
     public string? UpdatedBy { get; set; }
 
     public uint Version { get; set; }
+}
+
+internal static class AuthModes {
+    public const string None = "none";
+    public const string OAuth = "oauth";
+
+    public static string From(McpAuthMode mode) => mode == McpAuthMode.OAuth ? OAuth : None;
+
+    public static McpAuthMode Parse(string value) => value == OAuth ? McpAuthMode.OAuth : McpAuthMode.None;
 }
 
 internal sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> options) : DbContext(options) {
@@ -40,6 +61,11 @@ internal sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> opti
             e.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(100);
             e.Property(x => x.Url).HasColumnName("url").HasMaxLength(2048);
             e.Property(x => x.Enabled).HasColumnName("enabled");
+            e.Property(x => x.AuthMode).HasColumnName("auth_mode").HasMaxLength(16).HasDefaultValue(AuthModes.None);
+            e.Property(x => x.OAuthIssuer).HasColumnName("oauth_issuer").HasMaxLength(2048);
+            e.Property(x => x.OAuthClientId).HasColumnName("oauth_client_id").HasMaxLength(2048);
+            e.Property(x => x.OAuthClientSecret).HasColumnName("oauth_client_secret");
+            e.Property(x => x.OAuthScopes).HasColumnName("oauth_scopes").HasMaxLength(1024);
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);

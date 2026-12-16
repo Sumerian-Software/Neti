@@ -4,13 +4,13 @@ using Neti.Modules.Gateway;
 
 namespace Internal.Generated.WolverineHandlers
 {
-    // START: McpServersChangedHandler1916663155
+    // START: McpServersChangedHandlerHandler1959952063
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
-    public sealed class McpServersChangedHandler1916663155 : Wolverine.Runtime.Handlers.MessageHandler
+    public sealed class McpServersChangedHandlerHandler1959952063 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Gateway.BackendGateway _backendGateway;
 
-        public McpServersChangedHandler1916663155(Neti.Modules.Gateway.BackendGateway backendGateway)
+        public McpServersChangedHandlerHandler1959952063(Neti.Modules.Gateway.BackendGateway backendGateway)
         {
             _backendGateway = backendGateway;
         }
@@ -30,7 +30,7 @@ namespace Internal.Generated.WolverineHandlers
         }
     }
 
-    // END: McpServersChangedHandler1916663155
+    // END: McpServersChangedHandlerHandler1959952063
     
     
 }

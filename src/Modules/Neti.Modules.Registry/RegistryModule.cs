@@ -18,6 +18,7 @@ public sealed class RegistryModule : INetiModule {
         services.AddModuleDbContext<RegistryDbContext>(configuration, RegistryDbContext.Schema);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IMcpServerDirectory, McpServerDirectory>();
+        services.AddSingleton<IMcpServerSecrets, McpServerSecrets>();
         services.AddSingleton(sp => new RegistryStore(sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<RegistryDbContext>>()));
     }
 

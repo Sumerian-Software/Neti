@@ -8,4 +8,7 @@ internal sealed class GatewayOptions {
 
     /// <summary>Fallback for a missed change broadcast: the backend list is reloaded at least this often.</summary>
     public TimeSpan BackendRefreshInterval { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>A user's own session with a per-user OAuth server is closed after this long unused.</summary>
+    public TimeSpan UserSessionIdleTimeout { get; set; } = TimeSpan.FromMinutes(10);
 }

@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -16,7 +15,7 @@ using StackExchange.Redis;
 namespace Neti.Modules.Auth;
 
 /// <summary>
-/// OAuth 2.1 authorization server for MCP clients. People sign in through upstream providers (OIDC, OAuth2, Entra);
+/// OAuth 2.1 authorization server for MCP clients. People sign in through upstream providers (OIDC or OAuth2);
 /// clients are configured, register themselves, or are described by a metadata document.
 /// </summary>
 public sealed class AuthModule : INetiModule {
@@ -71,25 +70,30 @@ public sealed class AuthModule : INetiModule {
         var authentication = services.AddAuthentication(NetiBearerHandler.SchemeName)
             .AddScheme<NetiBearerOptions, NetiBearerHandler>(NetiBearerHandler.SchemeName, null);
         ProviderSchemes.Add(authentication, _settings);
-        authentication.AddCookie(AdminSignInEndpoint.Scheme, o => {
-            o.Cookie.Name = "neti.admin";
-            o.Cookie.HttpOnly = true;
-            o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-            // Lax, not Strict: the sign-in ends with a redirect chain that starts at the upstream provider.
-            o.Cookie.SameSite = SameSiteMode.Lax;
-            o.LoginPath = NetiAuthorization.AdminSignInPath;
-            o.AccessDeniedPath = NetiAuthorization.AdminSignInPath;
-            o.SlidingExpiration = false;
-        });
+        foreach (var signIn in new[] { WebSignInEndpoint.Admin, WebSignInEndpoint.Account }) {
+            authentication.AddCookie(signIn.Scheme, o => {
+                o.Cookie.Name = signIn.Scheme;
+                o.Cookie.HttpOnly = true;
+                o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                // Lax, not Strict: the sign-in ends with a redirect chain that starts at the upstream provider.
+                o.Cookie.SameSite = SameSiteMode.Lax;
+                o.LoginPath = signIn.SignInPath;
+                o.AccessDeniedPath = signIn.SignInPath;
+                o.SlidingExpiration = false;
+            });
+        }
         services.AddAuthorizationBuilder()
             .AddPolicy(NetiAuthorization.McpPolicy, policy => policy
                 .AddAuthenticationSchemes(NetiBearerHandler.SchemeName)
                 .RequireAuthenticatedUser()
                 .RequireClaim(NetiClaims.Scope, AuthOptions.McpScope))
             .AddPolicy(NetiAuthorization.AdminPolicy, policy => policy
-                .AddAuthenticationSchemes(AdminSignInEndpoint.Scheme)
+                .AddAuthenticationSchemes(WebSignInEndpoint.Admin.Scheme)
                 .RequireAuthenticatedUser()
-                .RequireClaim(NetiClaims.Role, NetiClaims.AdminRole));
+                .RequireClaim(NetiClaims.Role, NetiClaims.AdminRole))
+            .AddPolicy(NetiAuthorization.AccountPolicy, policy => policy
+                .AddAuthenticationSchemes(WebSignInEndpoint.Account.Scheme)
+                .RequireAuthenticatedUser());
     }
 
     /// <inheritdoc />
@@ -117,11 +121,8 @@ public sealed class AuthModule : INetiModule {
         if (_settings.Providers.Count == 0 && !_devSignIn) {
             return;
         }
-        endpoints.MapGet(NetiAuthorization.AdminSignInPath, AdminSignInEndpoint.Start).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
-        endpoints.MapGet(AdminSignInEndpoint.CompletePath, AdminSignInEndpoint.CompleteAsync).AllowAnonymous().RequireRateLimiting(RateLimitPolicy);
-        endpoints.MapPost(NetiAuthorization.AdminSignOutPath, AdminSignInEndpoint.SignOutAsync)
-            .RequireAuthorization(NetiAuthorization.AdminPolicy)
-            .WithMetadata(new RequireAntiforgeryTokenAttribute());
+        WebSignInEndpoint.Admin.Map(endpoints, RateLimitPolicy, NetiAuthorization.AdminPolicy, _devSignIn);
+        WebSignInEndpoint.Account.Map(endpoints, RateLimitPolicy, NetiAuthorization.AccountPolicy, _devSignIn);
         endpoints.MapGet(AuthorizationServerMetadata.Path, (IOptions<AuthOptions> options) =>
                 Results.Json(AuthorizationServerMetadata.From(options.Value), AuthJsonContext.Default.AuthorizationServerMetadata))
             .AllowAnonymous();
@@ -130,7 +131,6 @@ public sealed class AuthModule : INetiModule {
         Form(endpoints.MapPost(AuthorizeEndpoint.ConsentPath, AuthorizeEndpoint.ConsentAsync));
         if (_devSignIn) {
             Form(endpoints.MapPost(AuthorizeEndpoint.DevPath, AuthorizeEndpoint.DevSignInAsync));
-            Form(endpoints.MapPost(AdminSignInEndpoint.DevPath, AdminSignInEndpoint.DevAsync));
         }
     }
 

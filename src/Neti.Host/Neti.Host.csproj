@@ -29,6 +29,7 @@
     <ProjectReference Include="../Modules/Neti.Modules.Admin/Neti.Modules.Admin.csproj" />
     <ProjectReference Include="../Modules/Neti.Modules.Audit/Neti.Modules.Audit.csproj" />
     <ProjectReference Include="../Modules/Neti.Modules.Auth/Neti.Modules.Auth.csproj" />
+    <ProjectReference Include="../Modules/Neti.Modules.Connections/Neti.Modules.Connections.csproj" />
     <ProjectReference Include="../Modules/Neti.Modules.Gateway/Neti.Modules.Gateway.csproj" />
     <ProjectReference Include="../Modules/Neti.Modules.Registry/Neti.Modules.Registry.csproj" />
   </ItemGroup>

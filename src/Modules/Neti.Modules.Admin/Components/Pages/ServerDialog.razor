@@ -8,6 +8,28 @@
             <MudTextField @bind-Value="_model.Address" Label="URL" Required="true"
                           HelperText="The server's Streamable HTTP endpoint, e.g. http://tools.internal:3001/mcp"
                           Validation="new Func<string, string?>(ValidateUrl)" />
+            <MudSelect T="McpAuthMode" @bind-Value="_model.AuthMode" Label="Authentication" Class="mt-2"
+                       HelperText="@(_model.AuthMode == McpAuthMode.OAuth ? "Each user connects their own account on the server's sign-in; calls run as them." : "No credentials; one connection shared by every user.")">
+                <MudSelectItem Value="McpAuthMode.None">None (shared)</MudSelectItem>
+                <MudSelectItem Value="McpAuthMode.OAuth">OAuth, per user</MudSelectItem>
+            </MudSelect>
+            @if (_model.AuthMode == McpAuthMode.OAuth) {
+                <MudTextField @bind-Value="_model.Scopes" Label="Scopes" MaxLength="1024"
+                              HelperText="Optional, space separated. Default: what the server asks for." />
+                <MudTextField @bind-Value="_model.Issuer" Label="Authorization server" MaxLength="2048"
+                              HelperText="Optional issuer URL the server must use for sign-in. Required with a client id."
+                              Validation="new Func<string?, string?>(ValidateIssuer)" />
+                <MudTextField @bind-Value="_model.ClientId" Label="Client id" MaxLength="2048"
+                              HelperText="@($"Only if the server's sign-in supports neither client metadata documents nor dynamic registration. Register the redirect URI <Neti URL>/account/connections/{(string.IsNullOrEmpty(_model.Name) ? "<name>" : _model.Name)}/callback.")" />
+                @if (!string.IsNullOrWhiteSpace(_model.ClientId)) {
+                    <MudTextField @bind-Value="_model.ClientSecret" Label="Client secret" InputType="InputType.Password"
+                                  Disabled="_model.RemoveClientSecret"
+                                  HelperText="@(_model.HasClientSecret ? "A secret is stored. Leave blank to keep it." : "Optional: leave blank for a public client.")" />
+                    @if (_model.HasClientSecret) {
+                        <MudCheckBox @bind-Value="_model.RemoveClientSecret" Label="Remove the stored secret" />
+                    }
+                }
+            }
         </MudForm>
     </DialogContent>
     <DialogActions>
@@ -28,7 +50,16 @@
 
     protected override void OnParametersSet() {
         if (Server is not null) {
-            _model = new ServerForm { Name = Server.Name, DisplayName = Server.DisplayName, Address = Server.Url.ToString() };
+            _model = new ServerForm {
+                Name = Server.Name,
+                DisplayName = Server.DisplayName,
+                Address = Server.Url.ToString(),
+                AuthMode = Server.Auth.Mode,
+                ClientId = Server.Auth.ClientId,
+                HasClientSecret = Server.Auth.HasClientSecret,
+                Scopes = Server.Auth.Scopes,
+                Issuer = Server.Auth.Issuer,
+            };
         }
     }
 
@@ -41,6 +72,11 @@
 
     private static string? ValidateName(string name) =>
         McpServerNames.IsValid(name) ? null : "1-32 lowercase letters, digits or dashes; no leading or trailing dash, no '__'.";
+
+    private string? ValidateIssuer(string? issuer) =>
+        string.IsNullOrWhiteSpace(issuer)
+            ? string.IsNullOrWhiteSpace(_model.ClientId) ? null : "Required with a client id."
+            : McpServerNames.IsAllowedIssuer(issuer.Trim()) ? null : "An https URL (http only on loopback), without a query.";
 
     private static string? ValidateUrl(string address) =>
         McpServerNames.TryParseUrl(address, out _) ? null : "An absolute http or https URL.";

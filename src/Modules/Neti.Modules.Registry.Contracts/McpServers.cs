@@ -12,10 +12,42 @@ public sealed record McpServerInfo(
     string? DisplayName,
     Uri Url,
     bool Enabled,
+    McpServerAuth Auth,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? UpdatedBy,
     uint Version);
+
+/// <summary>How the gateway authenticates to a server.</summary>
+public enum McpAuthMode {
+    /// <summary>No credentials: one connection shared by every user.</summary>
+    None,
+
+    /// <summary>Each user signs in to the server's own authorization server; calls carry that user's token.</summary>
+    OAuth,
+}
+
+/// <summary>
+/// A server's authentication. For <see cref="McpAuthMode.OAuth"/>, ClientId is needed only when the server's
+/// authorization server supports neither client metadata documents nor dynamic registration. Issuer pins the
+/// authorization server the server may send users to; it is required with a ClientId.
+/// </summary>
+public sealed record McpServerAuth(McpAuthMode Mode, string? Issuer, string? ClientId, bool HasClientSecret, string? Scopes) {
+    /// <summary>No credentials.</summary>
+    public static McpServerAuth None { get; } = new(McpAuthMode.None, null, null, false, null);
+}
+
+/// <summary>
+/// Authentication settings in a create or update. ClientSecret null keeps the stored one and empty removes it; a
+/// changed ClientId or Issuer removes it too unless a new one is given.
+/// </summary>
+public sealed record McpServerAuthSettings(McpAuthMode Mode, string? Issuer, string? ClientId, string? ClientSecret, string? Scopes) {
+    /// <summary>No credentials.</summary>
+    public static McpServerAuthSettings None { get; } = new(McpAuthMode.None, null, null, null, null);
+
+    /// <summary>The current settings, keeping the stored secret.</summary>
+    public static McpServerAuthSettings Keep(McpServerAuth auth) => new(auth.Mode, auth.Issuer, auth.ClientId, null, auth.Scopes);
+}
 
 /// <summary>Reads the registered servers. Cheap enough to call on every gateway refresh, not on every request.</summary>
 public interface IMcpServerDirectory {
@@ -23,14 +55,21 @@ public interface IMcpServerDirectory {
     ValueTask<IReadOnlyList<McpServerInfo>> ListAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>The stored client secret of a server's configured OAuth client.</summary>
+public interface IMcpServerSecrets {
+    /// <summary>The secret, or null when none is stored.</summary>
+    ValueTask<string?> GetClientSecretAsync(Guid serverId, CancellationToken cancellationToken);
+}
+
 /// <summary>Who made a change, for the audit trail.</summary>
 public sealed record Actor(string Subject, string? Name);
 
 /// <summary>Register a server. Answers with a <see cref="RegistryResult"/>.</summary>
-public sealed record CreateMcpServer(string Name, string? DisplayName, Uri Url, Actor Actor);
+public sealed record CreateMcpServer(string Name, string? DisplayName, Uri Url, McpServerAuthSettings Auth, Actor Actor);
 
 /// <summary>Change a server. Fails if it changed since <c>Version</c> was read.</summary>
-public sealed record UpdateMcpServer(Guid Id, string? DisplayName, Uri Url, bool Enabled, uint Version, Actor Actor);
+public sealed record UpdateMcpServer(
+    Guid Id, string? DisplayName, Uri Url, bool Enabled, McpServerAuthSettings Auth, uint Version, Actor Actor);
 
 /// <summary>Remove a server.</summary>
 public sealed record DeleteMcpServer(Guid Id, Actor Actor);
@@ -67,6 +106,12 @@ public static class McpServerNames {
         uri is { IsAbsoluteUri: true }
         && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
         && string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment);
+
+    /// <summary>An authorization server issuer: https, or http on loopback, without a query or fragment.</summary>
+    public static bool IsAllowedIssuer(string? issuer) =>
+        Uri.TryCreate(issuer, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && string.IsNullOrEmpty(uri.UserInfo);
 
     /// <summary>Parses text a person typed into an allowed server URL.</summary>
     public static bool TryParseUrl(string? text, out Uri? uri) =>

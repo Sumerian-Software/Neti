@@ -6,6 +6,8 @@ COPY .editorconfig global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Neti.Abstractions/*.csproj src/Neti.Abstractions/packages.lock.json src/Neti.Abstractions/
 COPY src/Modules/Neti.Modules.Audit/*.csproj src/Modules/Neti.Modules.Audit/packages.lock.json src/Modules/Neti.Modules.Audit/
 COPY src/Modules/Neti.Modules.Auth/*.csproj src/Modules/Neti.Modules.Auth/packages.lock.json src/Modules/Neti.Modules.Auth/
+COPY src/Modules/Neti.Modules.Connections/*.csproj src/Modules/Neti.Modules.Connections/packages.lock.json src/Modules/Neti.Modules.Connections/
+COPY src/Modules/Neti.Modules.Connections.Contracts/*.csproj src/Modules/Neti.Modules.Connections.Contracts/packages.lock.json src/Modules/Neti.Modules.Connections.Contracts/
 COPY src/Modules/Neti.Modules.Gateway/*.csproj src/Modules/Neti.Modules.Gateway/packages.lock.json src/Modules/Neti.Modules.Gateway/
 COPY src/Neti.Persistence/*.csproj src/Neti.Persistence/packages.lock.json src/Neti.Persistence/
 COPY src/Modules/Neti.Modules.Admin/*.csproj src/Modules/Neti.Modules.Admin/packages.lock.json src/Modules/Neti.Modules.Admin/

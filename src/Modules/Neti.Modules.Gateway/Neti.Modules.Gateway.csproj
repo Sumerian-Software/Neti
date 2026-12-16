@@ -6,6 +6,7 @@
     <PackageReference Include="WolverineFx" />
     <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
     <ProjectReference Include="../Neti.Modules.Registry.Contracts/Neti.Modules.Registry.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Connections.Contracts/Neti.Modules.Connections.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

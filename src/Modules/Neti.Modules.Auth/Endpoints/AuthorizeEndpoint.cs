@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
@@ -65,9 +66,12 @@ internal static class AuthorizeEndpoint {
 
     public static async Task<IResult> DevSignInAsync(
         HttpContext http, ClientResolver clients, ProviderRegistry providers, IAuditWriter audit,
-        IOptions<AuthOptions> options, IOptions<DevSignInOptions> dev) {
+        IOptions<AuthOptions> options, IOptions<DevSignInOptions> dev, IAntiforgery antiforgery) {
         if (providers.Find(IdentityProvider.DevName) is not { } provider || !http.Request.HasFormContentType) {
             return Results.NotFound();
+        }
+        if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
+            return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
         }
         var form = await http.Request.ReadFormAsync(http.RequestAborted).ConfigureAwait(false);
         var (request, failure) = await ValidateAsync(http, key => form[key], clients, audit, options.Value).ConfigureAwait(false);

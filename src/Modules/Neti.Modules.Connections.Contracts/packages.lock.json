@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "neti.abstractions": {
+        "type": "Project"
+      },
+      "neti.modules.registry.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      }
+    }
+  }
+}

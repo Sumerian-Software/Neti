@@ -53,5 +53,13 @@ services:
     read_only: true
     command: ["redis-server", "--save", "", "--appendonly", "no"]
 
+  mock-oauth2:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    profiles: ["mock-auth"]
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      JSON_CONFIG: '{"interactiveLogin": true}'
+
 volumes:
   neti-postgres:

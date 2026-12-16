@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Neti.Abstractions.Audit;
 
 namespace Neti.Modules.Auth;
 
@@ -14,7 +15,10 @@ internal static class ProviderSchemes {
     /// <summary>Holds an upstream sign-in only between the callback and the end of /authorize.</summary>
     public const string ExternalScheme = "neti.external";
 
-    private static readonly string[] MultiTenantEntra = ["organizations", "common"];
+    /// <summary>Placeholder multi-tenant issuers (Entra's organizations and common) put in their discovery issuer.</summary>
+    private const string TenantPlaceholder = "{tenantid}";
+
+    private const string TenantClaim = "tid";
 
     public static void Add(AuthenticationBuilder authentication, AuthOptions auth) {
         authentication.AddCookie(ExternalScheme, o => {
@@ -36,13 +40,8 @@ internal static class ProviderSchemes {
         }
     }
 
-    public static bool IsMultiTenantEntra(ProviderOptions o) =>
-        o.Type == ProviderTypes.Entra && MultiTenantEntra.Contains(o.TenantId, StringComparer.OrdinalIgnoreCase);
-
     private static void AddOidc(AuthenticationBuilder authentication, IdentityProvider provider, ProviderOptions o, AuthOptions auth) {
-        var authority = o.Type == ProviderTypes.Entra
-            ? $"https://login.microsoftonline.com/{o.TenantId}/v2.0"
-            : o.Authority!;
+        var authority = o.Authority!;
         var callback = new Uri(auth.IssuerUri, provider.CallbackPath.TrimStart('/')).ToString();
 
         authentication.AddOpenIdConnect(provider.Scheme, provider.DisplayName, oidc => {
@@ -65,9 +64,8 @@ internal static class ProviderSchemes {
             }
             oidc.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
             oidc.NonceCookie.SecurePolicy = CookieSecurePolicy.Always;
-            if (IsMultiTenantEntra(o)) {
-                oidc.TokenValidationParameters.IssuerValidator = EntraIssuer;
-            }
+            oidc.TokenValidationParameters.IssuerValidatorUsingConfiguration = (issuer, token, parameters, configuration) =>
+                ValidateIssuer(issuer, token, parameters, configuration, o);
             oidc.Events.OnRedirectToIdentityProvider = context => {
                 context.ProtocolMessage.RedirectUri = callback;
                 return Task.CompletedTask;
@@ -76,6 +74,7 @@ internal static class ProviderSchemes {
                 context.TokenEndpointRequest!.RedirectUri = callback;
                 return Task.CompletedTask;
             };
+            oidc.Events.OnRemoteFailure = context => RemoteFailedAsync(context, provider);
         });
     }
 
@@ -95,7 +94,22 @@ internal static class ProviderSchemes {
                 oauth.Scope.Add(scope);
             }
             oauth.Events.OnCreatingTicket = AddUserInfoClaimsAsync;
+            oauth.Events.OnRemoteFailure = context => RemoteFailedAsync(context, provider);
         });
+    }
+
+    private static async Task RemoteFailedAsync(RemoteFailureContext context, IdentityProvider provider) {
+        context.HandleResponse();
+        var audit = context.HttpContext.RequestServices.GetRequiredService<IAuditWriter>();
+        await audit.WriteAsync(new AuditEvent {
+            Action = "auth.upstream.failed",
+            Outcome = AuditOutcome.Failure,
+            Target = provider.Name,
+            Reason = context.Failure?.Message,
+        }, context.HttpContext.RequestAborted).ConfigureAwait(false);
+        await HtmlPage.Message(context.HttpContext, "Sign-in failed",
+            "The sign-in provider did not complete the sign-in. Start again from the application.",
+            StatusCodes.Status400BadRequest).ExecuteAsync(context.HttpContext).ConfigureAwait(false);
     }
 
     /// <summary>Copies the userinfo document's top-level values into claims named after their JSON properties.</summary>
@@ -129,13 +143,32 @@ internal static class ProviderSchemes {
         _ => [],
     };
 
-    /// <summary>Multi-tenant Entra: the issuer must be the v2.0 issuer of the tenant the token itself names.</summary>
-    private static string EntraIssuer(string issuer, SecurityToken token, TokenValidationParameters parameters) {
-        var tid = (token as JsonWebToken)?.TryGetPayloadValue<string>("tid", out var value) == true ? value : null;
-        if (tid is not null && Guid.TryParse(tid, out _)
-            && string.Equals(issuer, $"https://login.microsoftonline.com/{tid}/v2.0", StringComparison.Ordinal)) {
-            return issuer;
+    /// <summary>A templated issuer resolves with the token's own tenant, and only for a provider that restricts tenants.</summary>
+    private static string ValidateIssuer(
+        string issuer, SecurityToken token, TokenValidationParameters parameters, BaseConfiguration? configuration, ProviderOptions o) {
+        var tenant = (token as JsonWebToken)?.TryGetPayloadValue<string>(TenantClaim, out var value) == true ? value : null;
+        var published = new[] { configuration?.Issuer, parameters.ValidIssuer }
+            .Concat(parameters.ValidIssuers ?? [])
+            .Where(i => !string.IsNullOrEmpty(i));
+        foreach (var candidate in published) {
+            if (!candidate!.Contains(TenantPlaceholder, StringComparison.OrdinalIgnoreCase)) {
+                if (string.Equals(issuer, candidate, StringComparison.Ordinal)) {
+                    return issuer;
+                }
+                continue;
+            }
+            if (!RestrictsTenants(o)) {
+                throw new SecurityTokenInvalidIssuerException(
+                    $"Provider {o.Name} is multi-tenant ({candidate}); it needs a RequiredClaims rule on {TenantClaim}.");
+            }
+            if (!string.IsNullOrEmpty(tenant)
+                && string.Equals(issuer, candidate.Replace(TenantPlaceholder, tenant, StringComparison.OrdinalIgnoreCase), StringComparison.Ordinal)) {
+                return issuer;
+            }
         }
-        throw new SecurityTokenInvalidIssuerException($"Issuer {issuer} does not match the token's tenant.");
+        throw new SecurityTokenInvalidIssuerException($"Issuer {issuer} is not one provider {o.Name} publishes.");
     }
+
+    private static bool RestrictsTenants(ProviderOptions o) =>
+        o.RequiredClaims.Any(r => string.Equals(r.Claim, TenantClaim, StringComparison.Ordinal) && r.Values.Count > 0);
 }

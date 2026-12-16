@@ -32,6 +32,9 @@ internal sealed class AuthOptions {
     /// <summary>How long a person's approval of a client is remembered before they are asked again.</summary>
     public TimeSpan ConsentLifetime { get; set; } = TimeSpan.FromDays(90);
 
+    /// <summary>How long a browser stays signed in to the account pages (e.g. backend connections).</summary>
+    public TimeSpan AccountSessionLifetime { get; set; } = TimeSpan.FromHours(8);
+
     public string IssuerId => Issuer.TrimEnd('/');
 
     public Uri IssuerUri => new(IssuerId + "/");
