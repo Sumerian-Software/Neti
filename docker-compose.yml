@@ -61,5 +61,21 @@ services:
     environment:
       JSON_CONFIG: '{"interactiveLogin": true}'
 
+  stub-mcp:
+    build: dev/stub-mcp
+    image: neti-stub-mcp:local
+    profiles: ["mock-auth"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:3005:8080"
+    environment:
+      PUBLIC_URL: http://localhost:3005
+      ISSUER: http://localhost:8090/stub
+      METADATA_ADDRESS: http://mock-oauth2:8080/stub/.well-known/openid-configuration
+    depends_on:
+      - mock-oauth2
+
 volumes:
   neti-postgres:
