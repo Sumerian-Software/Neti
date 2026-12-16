@@ -14,7 +14,7 @@ namespace Neti.Modules.Audit;
 
 /// <summary>
 /// Audit trail: every module writes through <see cref="IAuditWriter"/>; events are kept in Postgres and shipped from
-/// there to the configured exporters (syslog, file, stdout).
+/// there to the configured exporters (OTLP, file, stdout).
 /// </summary>
 public sealed class AuditModule : INetiModule {
     /// <inheritdoc />
@@ -51,7 +51,7 @@ public sealed class AuditModule : INetiModule {
     }
 
     private static IAuditExporter CreateExporter(AuditExportOptions export, TimeProvider time) => export.Type switch {
-        ExportTypes.Syslog => new SyslogExporter(export.Syslog),
+        ExportTypes.Otlp => new OtlpExporter(export.Otlp),
         ExportTypes.File => new FileExporter(export.File, time),
         _ => new StdoutExporter(export.Stdout),
     };

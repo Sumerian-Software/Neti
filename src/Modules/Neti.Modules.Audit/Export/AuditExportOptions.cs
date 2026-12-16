@@ -1,7 +1,8 @@
 namespace Neti.Modules.Audit;
 
 internal static class ExportTypes {
-    public const string Syslog = "syslog";
+    /// <summary>OpenTelemetry logs over OTLP/HTTP, to a collector or any OTLP endpoint.</summary>
+    public const string Otlp = "otlp";
     public const string File = "file";
     public const string Stdout = "stdout";
 }
@@ -23,51 +24,33 @@ internal sealed class AuditExportOptions {
     /// <summary>How often an idle exporter looks for new events.</summary>
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(1);
 
-    public SyslogExportOptions Syslog { get; } = new();
+    public OtlpExportOptions Otlp { get; } = new();
 
     public FileExportOptions File { get; } = new();
 
     public StdoutExportOptions Stdout { get; } = new();
 }
 
-internal sealed class SyslogExportOptions {
-    public string Host { get; set; } = "";
+internal sealed class OtlpExportOptions {
+    /// <summary>
+    /// Base URL of the OTLP/HTTP receiver, e.g. http://otel-collector:4318; logs go to /v1/logs under it. Defaults to
+    /// OTEL_EXPORTER_OTLP_LOGS_ENDPOINT (a full URL) or OTEL_EXPORTER_OTLP_ENDPOINT (a base URL).
+    /// </summary>
+    public string? Endpoint { get; set; }
 
-    /// <summary>Default 514 for udp and tcp, 6514 for tls.</summary>
-    public int? Port { get; set; }
+    /// <summary>Request headers, e.g. an Authorization header. Defaults to OTEL_EXPORTER_OTLP_HEADERS.</summary>
+    public IDictionary<string, string> Headers { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>udp, tcp or tls. UDP can lose and truncate messages; prefer tls.</summary>
-    public string Protocol { get; set; } = "tls";
+    /// <summary>gzip request bodies.</summary>
+    public bool Compression { get; set; } = true;
 
-    /// <summary>octet-counting (RFC 6587, the default) or newline, for tcp and tls.</summary>
-    public string Framing { get; set; } = "octet-counting";
-
-    public string Facility { get; set; } = "authpriv";
-
-    public string AppName { get; set; } = "neti";
-
-    /// <summary>HOSTNAME field; defaults to the machine name.</summary>
-    public string? Hostname { get; set; }
-
-    /// <summary>SD-ID of Neti's structured data element. 32473 is the documentation enterprise number (RFC 5612).</summary>
-    public string StructuredDataId { get; set; } = "neti@32473";
-
-    /// <summary>Extra structured data sent verbatim, e.g. a cloud ingestion token: [logtail@11993 source_token="…"].</summary>
-    public string? ExtraStructuredData { get; set; }
-
-    /// <summary>PEM bundle of CA certificates to trust instead of the system store (tls).</summary>
+    /// <summary>PEM bundle of CA certificates to trust instead of the system store.</summary>
     public string? CaCertificatePath { get; set; }
 
     /// <summary>PEM client certificate and key for mutual TLS.</summary>
     public string? ClientCertificatePath { get; set; }
 
     public string? ClientKeyPath { get; set; }
-
-    /// <summary>Check the server certificate's revocation status online; private CAs often publish none.</summary>
-    public bool CheckRevocation { get; set; }
-
-    /// <summary>Longer messages are truncated. Default 2048 for udp, 65536 otherwise.</summary>
-    public int? MaxMessageBytes { get; set; }
 }
 
 internal sealed class FileExportOptions {

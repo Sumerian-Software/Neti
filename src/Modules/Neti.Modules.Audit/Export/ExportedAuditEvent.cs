@@ -23,10 +23,13 @@ internal sealed record ExportedAuditEvent(
 [JsonSourceGenerationOptions(WriteIndented = false)]
 internal sealed partial class AuditExportJsonContext : JsonSerializerContext;
 
-/// <summary>A destination. Throwing from <see cref="SendAsync"/> means nothing in the batch counts as delivered.</summary>
+/// <summary>
+/// A destination. Throwing from <see cref="SendAsync"/> means nothing in the batch counts as delivered; returning a
+/// warning means it was delivered, with something worth showing (e.g. records the receiver rejected for good).
+/// </summary>
 internal interface IAuditExporter : IAsyncDisposable {
     /// <summary>Where events go, for status displays: never includes secrets.</summary>
     string Destination { get; }
 
-    Task SendAsync(IReadOnlyList<ExportedAuditEvent> batch, CancellationToken cancellationToken);
+    Task<string?> SendAsync(IReadOnlyList<ExportedAuditEvent> batch, CancellationToken cancellationToken);
 }

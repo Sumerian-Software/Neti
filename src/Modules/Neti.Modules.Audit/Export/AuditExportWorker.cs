@@ -55,10 +55,11 @@ internal sealed partial class AuditExportWorker(
                 await Task.Delay(options.PollInterval, ct).ConfigureAwait(false);
                 continue;
             }
+            string? warning;
             try {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(SendTimeout);
-                await exporter.SendAsync(batch.Select(b => b.Event).ToList(), timeout.Token).ConfigureAwait(false);
+                warning = await exporter.SendAsync(batch.Select(b => b.Event).ToList(), timeout.Token).ConfigureAwait(false);
             } catch (Exception ex) when (!ct.IsCancellationRequested) {
                 metrics.ExportFailed(options.Name);
                 LogSendFailure(logger, ex, options.Name, batch.Count, backoff);
@@ -68,8 +69,11 @@ internal sealed partial class AuditExportWorker(
                 backoff = Next(backoff);
                 continue;
             }
+            if (warning is not null) {
+                LogWarning(logger, options.Name, warning);
+            }
             position = batch[^1].Position;
-            await AuditExportDatabase.AdvanceAsync(connection, options.Name, position, batch.Count, ct).ConfigureAwait(false);
+            await AuditExportDatabase.AdvanceAsync(connection, options.Name, position, batch.Count, warning, ct).ConfigureAwait(false);
             metrics.Exported(options.Name, batch.Count);
             backoff = TimeSpan.FromSeconds(1);
         }
@@ -82,6 +86,9 @@ internal sealed partial class AuditExportWorker(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Audit export {Exporter} could not send {Count} events; retrying in {Delay}")]
     private static partial void LogSendFailure(ILogger logger, Exception ex, string exporter, int count, TimeSpan delay);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Audit export {Exporter}: {Warning}")]
+    private static partial void LogWarning(ILogger logger, string exporter, string warning);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Audit export {Exporter} lost its database connection; retrying in {Delay}")]
     private static partial void LogDatabaseFailure(ILogger logger, Exception ex, string exporter, TimeSpan delay);

@@ -3,8 +3,6 @@ using Microsoft.Extensions.Options;
 namespace Neti.Modules.Audit;
 
 internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions> {
-    private static readonly string[] Protocols = ["udp", "tcp", "tls"];
-    private static readonly string[] Framings = ["octet-counting", "newline"];
     private static readonly string[] Streams = ["stdout", "stderr"];
 
     public ValidateOptionsResult Validate(string? name, AuditOptions options) {
@@ -25,8 +23,8 @@ internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions> {
                 errors.Add($"{at}: BatchSize must be 1-5000 and PollInterval positive");
             }
             switch (e.Type) {
-                case ExportTypes.Syslog:
-                    Syslog(e.Syslog, at, errors);
+                case ExportTypes.Otlp:
+                    Otlp(e.Otlp, at, errors);
                     break;
                 case ExportTypes.File:
                     if (string.IsNullOrWhiteSpace(e.File.Path)) {
@@ -42,50 +40,32 @@ internal sealed class AuditOptionsValidator : IValidateOptions<AuditOptions> {
                     }
                     break;
                 default:
-                    errors.Add($"{at}:Type must be {ExportTypes.Syslog}, {ExportTypes.File} or {ExportTypes.Stdout}");
+                    errors.Add($"{at}:Type must be {ExportTypes.Otlp}, {ExportTypes.File} or {ExportTypes.Stdout}");
                     break;
             }
         }
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 
-    private static void Syslog(SyslogExportOptions s, string at, List<string> errors) {
-        at += ":Syslog";
-        if (string.IsNullOrWhiteSpace(s.Host) || Uri.CheckHostName(s.Host) == UriHostNameType.Unknown) {
-            errors.Add($"{at}:Host must be a host name or IP address");
+    private static void Otlp(OtlpExportOptions o, string at, List<string> errors) {
+        at += ":Otlp";
+        var endpoint = OtlpEndpoint.Resolve(o);
+        if (endpoint is null || (endpoint.Scheme != Uri.UriSchemeHttps && endpoint.Scheme != Uri.UriSchemeHttp)
+            || !string.IsNullOrEmpty(endpoint.Fragment)) {
+            errors.Add($"{at}:Endpoint must be an http(s) URL (or set OTEL_EXPORTER_OTLP_ENDPOINT)");
         }
-        if (s.Port is < 1 or > 65535) {
-            errors.Add($"{at}:Port must be 1-65535");
+        foreach (var name in o.Headers.Keys) {
+            if (name.Length == 0 || !name.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c, StringComparison.Ordinal))) {
+                errors.Add($"{at}:Headers name '{name}' is not a valid HTTP header name");
+            }
         }
-        if (!Protocols.Contains(s.Protocol, StringComparer.OrdinalIgnoreCase)) {
-            errors.Add($"{at}:Protocol must be udp, tcp or tls");
-        }
-        if (!Framings.Contains(s.Framing, StringComparer.OrdinalIgnoreCase)) {
-            errors.Add($"{at}:Framing must be octet-counting or newline");
-        }
-        if (!SyslogFormatter.IsFacility(s.Facility)) {
-            errors.Add($"{at}:Facility '{s.Facility}' is not a syslog facility name (e.g. authpriv, local0)");
-        }
-        if (!SyslogFormatter.IsSdName(s.StructuredDataId) || !s.StructuredDataId.Contains('@', StringComparison.Ordinal)) {
-            errors.Add($"{at}:StructuredDataId must look like name@enterprise-number");
-        }
-        if (s.ExtraStructuredData is { Length: > 0 } extra && !(extra.StartsWith('[') && extra.EndsWith(']'))) {
-            errors.Add($"{at}:ExtraStructuredData must be one or more complete [SD-ID param=\"value\"] elements");
-        }
-        if (s.MaxMessageBytes is < 480 or > 1024 * 1024) {
-            errors.Add($"{at}:MaxMessageBytes must be 480 to 1 MiB");
-        }
-        foreach (var (key, path) in new[] { ("CaCertificatePath", s.CaCertificatePath), ("ClientCertificatePath", s.ClientCertificatePath), ("ClientKeyPath", s.ClientKeyPath) }) {
+        foreach (var (key, path) in new[] { ("CaCertificatePath", o.CaCertificatePath), ("ClientCertificatePath", o.ClientCertificatePath), ("ClientKeyPath", o.ClientKeyPath) }) {
             if (!string.IsNullOrEmpty(path) && !File.Exists(path)) {
                 errors.Add($"{at}:{key} file not found: {path}");
             }
         }
-        if (string.IsNullOrEmpty(s.ClientCertificatePath) != string.IsNullOrEmpty(s.ClientKeyPath)) {
+        if (string.IsNullOrEmpty(o.ClientCertificatePath) != string.IsNullOrEmpty(o.ClientKeyPath)) {
             errors.Add($"{at}: ClientCertificatePath and ClientKeyPath go together");
-        }
-        if (!string.Equals(s.Protocol, "tls", StringComparison.OrdinalIgnoreCase)
-            && (s.CaCertificatePath ?? s.ClientCertificatePath) is not null) {
-            errors.Add($"{at}: certificates apply only to Protocol tls");
         }
     }
 }

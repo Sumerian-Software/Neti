@@ -97,12 +97,16 @@ internal sealed class AuditExportDatabase : IAsyncDisposable {
         return batch;
     }
 
-    public static async Task AdvanceAsync(NpgsqlConnection connection, string exporter, ExportPosition to, int count, CancellationToken ct) {
+    /// <summary>Moves the checkpoint past a delivered batch; a warning is kept as the last error without counting as a failure.</summary>
+    public static async Task AdvanceAsync(
+        NpgsqlConnection connection, string exporter, ExportPosition to, int count, string? warning, CancellationToken ct) {
         var command = new NpgsqlCommand("""
             UPDATE audit.export_checkpoints
-            SET tx_id = @tx, event_id = @id, exported = exported + @count, last_success_at = now(), consecutive_failures = 0
+            SET tx_id = @tx, event_id = @id, exported = exported + @count, last_success_at = now(), consecutive_failures = 0,
+                last_error = COALESCE(@warning, last_error), last_error_at = CASE WHEN @warning IS NULL THEN last_error_at ELSE now() END
             WHERE exporter = @name
             """, connection);
+        command.Parameters.Add(new NpgsqlParameter("warning", NpgsqlDbType.Varchar) { Value = (object?)Truncate(warning) ?? DBNull.Value });
         command.Parameters.Add(new NpgsqlParameter("tx", NpgsqlDbType.Xid8) { Value = to.TxId });
         command.Parameters.AddWithValue("id", to.EventId);
         command.Parameters.AddWithValue("count", (long)count);
@@ -118,12 +122,14 @@ internal sealed class AuditExportDatabase : IAsyncDisposable {
             SET last_error = @error, last_error_at = now(), consecutive_failures = consecutive_failures + 1
             WHERE exporter = @name
             """, connection);
-        command.Parameters.AddWithValue("error", error.Length > 500 ? error[..500] : error);
+        command.Parameters.AddWithValue("error", Truncate(error)!);
         command.Parameters.AddWithValue("name", exporter);
         await using (command.ConfigureAwait(false)) {
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }
+
+    private static string? Truncate(string? value) => value is { Length: > 500 } ? value[..500] : value;
 
     public async ValueTask DisposeAsync() {
         await _leaderConnections.DisposeAsync().ConfigureAwait(false);

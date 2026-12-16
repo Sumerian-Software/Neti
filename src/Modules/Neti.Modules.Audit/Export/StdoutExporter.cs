@@ -12,7 +12,7 @@ internal sealed class StdoutExporter(StdoutExportOptions options) : IAuditExport
 
     public string Destination => _stderr ? "stderr" : "stdout";
 
-    public Task SendAsync(IReadOnlyList<ExportedAuditEvent> batch, CancellationToken cancellationToken) {
+    public Task<string?> SendAsync(IReadOnlyList<ExportedAuditEvent> batch, CancellationToken cancellationToken) {
         var lines = batch.Select(e => JsonSerializer.Serialize(e, AuditExportJsonContext.Default.ExportedAuditEvent)).ToList();
         var writer = _stderr ? Console.Error : Console.Out;
 #pragma warning disable CA1849 // Writes happen under the shared console lock, which cannot be held across an await.
@@ -23,7 +23,7 @@ internal sealed class StdoutExporter(StdoutExportOptions options) : IAuditExport
             writer.Flush();
         }
 #pragma warning restore CA1849
-        return Task.CompletedTask;
+        return Task.FromResult<string?>(null);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

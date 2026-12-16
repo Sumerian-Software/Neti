@@ -10,7 +10,7 @@ internal sealed class FileExporter(FileExportOptions options, TimeProvider time)
 
     public string Destination => $"file://{Path.GetFullPath(options.Path)}";
 
-    public async Task SendAsync(IReadOnlyList<ExportedAuditEvent> batch, CancellationToken cancellationToken) {
+    public async Task<string?> SendAsync(IReadOnlyList<ExportedAuditEvent> batch, CancellationToken cancellationToken) {
         var lines = batch.Select(e => JsonSerializer.SerializeToUtf8Bytes(e, AuditExportJsonContext.Default.ExportedAuditEvent)).ToList();
         var bytes = lines.Sum(l => (long)l.Length + 1);
         try {
@@ -28,6 +28,7 @@ internal sealed class FileExporter(FileExportOptions options, TimeProvider time)
                 file.Flush(flushToDisk: true);
 #pragma warning restore CA1849
             }
+            return null;
         } catch {
             await CloseAsync().ConfigureAwait(false);
             throw;

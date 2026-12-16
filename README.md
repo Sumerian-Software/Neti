@@ -27,6 +27,18 @@ A module depends on `Neti.Abstractions`, `Neti.Persistence` and other modules' `
 
 Administrators sign in at `/admin/signin` through the configured providers. Neti applies the provider's allow rules, then `Neti:Auth:Administrators` (listed subjects or claim rules, for example an Entra group), and issues an admin cookie that lasts at most 8 hours. Sign-ins, refusals and every change are audited. `Neti:Admin:Enabled=false` leaves the interface out of a deployment.
 
+## Audit trail
+
+Every MCP tool call, sign-in, token decision and admin change is written to the `audit` schema in Postgres, the system of record, and browsable on the admin Audit log page.
+
+Exporters under `Neti:Audit:Exports` ship it onward:
+
+- `otlp`: OpenTelemetry logs over OTLP/HTTP (JSON, gzip) to a collector or any OTLP endpoint. The endpoint and headers default to the standard `OTEL_EXPORTER_OTLP_*` variables; a custom CA and mutual TLS are supported. Each event is one log record: the JSON event is the body, and the fields are attributes (`event.name=neti.audit`, `user.id`, `user.name`, `neti.audit.*`).
+- `file`: JSON Lines, rotated by size, fsynced per batch.
+- `stdout`: JSON Lines with `"log_type":"neti.audit"`, for container log pipelines.
+
+Delivery is at least once and in commit order. Each exporter keeps a checkpoint in Postgres and advances it only when a batch is accepted (a 2xx answer for OTLP), so destination outages and restarts lose nothing. With several nodes, one node per exporter does the shipping (a Postgres advisory lock) and another takes over if it stops; a file exporter therefore writes on whichever node leads. The Audit log page shows each exporter's backlog, last success and last error. Requires Postgres 13 or later.
+
 ## Database
 
 Postgres is required (`ConnectionStrings:Postgres`). Each module owns a schema (`registry`, `audit`) with its own EF Core migrations, kept in the module under `Persistence/Migrations`. Development applies them at startup; deployments run `Neti migrate` as a job first (the Compose file does). Add a migration with:
