@@ -33,6 +33,7 @@ public sealed class GatewayModule : INetiModule {
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(sp => new BackendGateway(
             sp.GetRequiredService<IMcpServerDirectory>(),
+            sp.GetRequiredService<IMcpServerSecrets>(),
             sp.GetRequiredService<IUserConnections>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
             sp.GetRequiredService<TimeProvider>(),

@@ -25,28 +25,36 @@ public enum McpAuthMode {
 
     /// <summary>Each user signs in to the server's own authorization server; calls carry that user's token.</summary>
     OAuth,
+
+    /// <summary>One key, sent in a header on every call; one connection shared by every user.</summary>
+    ApiKey,
 }
 
 /// <summary>
 /// A server's authentication. For <see cref="McpAuthMode.OAuth"/>, ClientId is needed only when the server's
 /// authorization server supports neither client metadata documents nor dynamic registration. Issuer pins the
-/// authorization server the server may send users to; it is required with a ClientId.
+/// authorization server the server may send users to; it is required with a ClientId. For
+/// <see cref="McpAuthMode.ApiKey"/>, ApiKeyHeader names the header the stored key is sent in.
 /// </summary>
-public sealed record McpServerAuth(McpAuthMode Mode, string? Issuer, string? ClientId, bool HasClientSecret, string? Scopes) {
+public sealed record McpServerAuth(
+    McpAuthMode Mode, string? Issuer, string? ClientId, bool HasClientSecret, string? Scopes, string? ApiKeyHeader, bool HasApiKey) {
     /// <summary>No credentials.</summary>
-    public static McpServerAuth None { get; } = new(McpAuthMode.None, null, null, false, null);
+    public static McpServerAuth None { get; } = new(McpAuthMode.None, null, null, false, null, null, false);
 }
 
 /// <summary>
 /// Authentication settings in a create or update. ClientSecret null keeps the stored one and empty removes it; a
-/// changed ClientId or Issuer removes it too unless a new one is given.
+/// changed ClientId or Issuer removes it too unless a new one is given. ApiKey is the full header value; null keeps
+/// the stored key, which a changed server address does not allow.
 /// </summary>
-public sealed record McpServerAuthSettings(McpAuthMode Mode, string? Issuer, string? ClientId, string? ClientSecret, string? Scopes) {
+public sealed record McpServerAuthSettings(
+    McpAuthMode Mode, string? Issuer, string? ClientId, string? ClientSecret, string? Scopes, string? ApiKeyHeader = null, string? ApiKey = null) {
     /// <summary>No credentials.</summary>
     public static McpServerAuthSettings None { get; } = new(McpAuthMode.None, null, null, null, null);
 
-    /// <summary>The current settings, keeping the stored secret.</summary>
-    public static McpServerAuthSettings Keep(McpServerAuth auth) => new(auth.Mode, auth.Issuer, auth.ClientId, null, auth.Scopes);
+    /// <summary>The current settings, keeping the stored secrets.</summary>
+    public static McpServerAuthSettings Keep(McpServerAuth auth) =>
+        new(auth.Mode, auth.Issuer, auth.ClientId, null, auth.Scopes, auth.ApiKeyHeader, null);
 }
 
 /// <summary>Reads the registered servers. Cheap enough to call on every gateway refresh, not on every request.</summary>
@@ -55,10 +63,13 @@ public interface IMcpServerDirectory {
     ValueTask<IReadOnlyList<McpServerInfo>> ListAsync(CancellationToken cancellationToken);
 }
 
-/// <summary>The stored client secret of a server's configured OAuth client.</summary>
+/// <summary>Secrets stored with a server: its configured OAuth client's secret, or its API key.</summary>
 public interface IMcpServerSecrets {
     /// <summary>The secret, or null when none is stored.</summary>
     ValueTask<string?> GetClientSecretAsync(Guid serverId, CancellationToken cancellationToken);
+
+    /// <summary>The header value of an API key server, or null when none is stored.</summary>
+    ValueTask<string?> GetApiKeyAsync(Guid serverId, CancellationToken cancellationToken);
 }
 
 /// <summary>Who made a change, for the audit trail.</summary>
@@ -106,6 +117,22 @@ public static class McpServerNames {
         uri is { IsAbsoluteUri: true }
         && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
         && string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment);
+
+    /// <summary>Headers an API key may not be sent in: the transport sets them.</summary>
+    private static readonly string[] ReservedHeaders = [
+        "host", "content-type", "content-length", "accept", "connection", "transfer-encoding", "te", "upgrade",
+        "mcp-session-id", "mcp-protocol-version", "last-event-id", "cookie", "proxy-authorization",
+    ];
+
+    /// <summary>A header name an API key can be sent in.</summary>
+    public static bool IsAllowedApiKeyHeader(string? name) =>
+        name is { Length: > 0 and <= 64 }
+        && name.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c, StringComparison.Ordinal))
+        && !ReservedHeaders.Contains(name.ToLowerInvariant());
+
+    /// <summary>A header value: printable, no line breaks.</summary>
+    public static bool IsAllowedApiKey(string? value) =>
+        value is { Length: > 0 and <= 4096 } && value.All(c => c >= ' ' && c != '\u007f') && value.Trim().Length > 0;
 
     /// <summary>An authorization server issuer: https, or http on loopback, without a query or fragment.</summary>
     public static bool IsAllowedIssuer(string? issuer) =>

@@ -27,6 +27,11 @@ internal sealed class McpServerRecord {
 
     public string? OAuthScopes { get; set; }
 
+    public string? ApiKeyHeader { get; set; }
+
+    /// <summary>Encrypted with <see cref="Neti.Abstractions.Security.ISecretProtector"/>, bound to the server id.</summary>
+    public string? ApiKey { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -39,10 +44,19 @@ internal sealed class McpServerRecord {
 internal static class AuthModes {
     public const string None = "none";
     public const string OAuth = "oauth";
+    public const string ApiKey = "apikey";
 
-    public static string From(McpAuthMode mode) => mode == McpAuthMode.OAuth ? OAuth : None;
+    public static string From(McpAuthMode mode) => mode switch {
+        McpAuthMode.OAuth => OAuth,
+        McpAuthMode.ApiKey => ApiKey,
+        _ => None,
+    };
 
-    public static McpAuthMode Parse(string value) => value == OAuth ? McpAuthMode.OAuth : McpAuthMode.None;
+    public static McpAuthMode Parse(string value) => value switch {
+        OAuth => McpAuthMode.OAuth,
+        ApiKey => McpAuthMode.ApiKey,
+        _ => McpAuthMode.None,
+    };
 }
 
 internal sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> options) : DbContext(options) {
@@ -66,6 +80,8 @@ internal sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> opti
             e.Property(x => x.OAuthClientId).HasColumnName("oauth_client_id").HasMaxLength(2048);
             e.Property(x => x.OAuthClientSecret).HasColumnName("oauth_client_secret");
             e.Property(x => x.OAuthScopes).HasColumnName("oauth_scopes").HasMaxLength(1024);
+            e.Property(x => x.ApiKeyHeader).HasColumnName("api_key_header").HasMaxLength(64);
+            e.Property(x => x.ApiKey).HasColumnName("api_key");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);

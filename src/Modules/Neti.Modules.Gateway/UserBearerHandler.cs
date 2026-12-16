@@ -59,3 +59,21 @@ internal sealed class UserBearerHandler(Uri server, Func<string?, CancellationTo
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Internal signal.")]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Never leaves the module.")]
 internal sealed class ConnectionRequiredException() : Exception("The user has no usable connection to this server.");
+
+/// <summary>Adds a server's shared API key to every request, only for the server's own origin, never following redirects.</summary>
+#pragma warning disable CA2000 // A DelegatingHandler disposes its inner handler.
+internal sealed class ApiKeyHandler(Uri server, string header, string value)
+    : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) {
+#pragma warning restore CA2000
+    private readonly string _origin = server.GetLeftPart(UriPartial.Authority);
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+        if (request.RequestUri is not { IsAbsoluteUri: true } uri
+            || !string.Equals(uri.GetLeftPart(UriPartial.Authority), _origin, StringComparison.OrdinalIgnoreCase)) {
+            throw new HttpRequestException("Refusing to send the server's API key outside its origin.");
+        }
+        request.Headers.Remove(header);
+        request.Headers.TryAddWithoutValidation(header, value);
+        return base.SendAsync(request, cancellationToken);
+    }
+}

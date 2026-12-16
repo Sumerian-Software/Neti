@@ -36,6 +36,8 @@
         <MudTd DataLabel="Authentication">
             @if (context.Auth.Mode == McpAuthMode.OAuth) {
                 <MudChip T="string" Size="Size.Small" Color="Color.Info">OAuth, per user</MudChip>
+            } else if (context.Auth.Mode == McpAuthMode.ApiKey) {
+                <MudChip T="string" Size="Size.Small" Color="Color.Default">API key</MudChip>
             } else {
                 <MudText Typo="Typo.body2">None</MudText>
             }

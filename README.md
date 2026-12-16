@@ -89,6 +89,14 @@ Clients from 2 and 3 always get a consent screen naming the app and where it red
 
 Access tokens last an hour, refresh tokens 30 days unused, and a sign-in at most 90 days. The endpoints are rate limited per IP (`/register` more tightly) and every decision is audited. Neti refuses to start with an unsafe configuration: open registration, metadata documents with no allowed hosts, or the dev sign-in outside Development. A multi-tenant issuer without a `tid` rule refuses every sign-in.
 
+## How Neti authenticates to backend servers
+
+Each registered server has one of three modes, set in the admin interface:
+
+- **None (shared):** no credentials; one session shared by every user.
+- **API key (shared):** one key, sent in a header of the administrator's choosing (`Authorization: Bearer …`, `X-API-Key: …`) on every call; one session shared by every user, who all act as the key's owner. The key is encrypted with `Neti:Secrets:Keys`, never shown again, sent only to the server's own origin without following redirects, and has to be entered again when the server's address moves to another host.
+- **OAuth, per user:** every call runs as the person making it; see below.
+
 ## Backend servers that act as the user
 
 A server whose authentication is **OAuth, per user** runs every call as the person making it, with their own account on that server. Neti never forwards its own tokens. Instead it is an OAuth client of each such server's authorization server, whichever provider that is, and holds a separate grant for every user and server.

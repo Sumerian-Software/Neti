@@ -34,7 +34,9 @@ public static class McpServerHandler {
             UpdatedAt = now,
             UpdatedBy = command.Actor.Name ?? command.Actor.Subject,
         };
-        ApplyAuth(record, command.Auth, protector);
+        if (ApplyAuth(record, command.Auth, protector, urlChanged: false) is { } applyError) {
+            return RegistryResult.Fail(applyError);
+        }
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             db.McpServers.Add(record);
@@ -67,10 +69,14 @@ public static class McpServerHandler {
                 return RegistryResult.Fail("That server no longer exists.");
             }
             db.Entry(record).Property(x => x.Version).OriginalValue = command.Version;
+            var originChanged = !string.Equals(new Uri(record.Url).GetLeftPart(UriPartial.Authority),
+                command.Url.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
+            if (ApplyAuth(record, command.Auth, protector, originChanged) is { } applyError) {
+                return RegistryResult.Fail(applyError);
+            }
             record.DisplayName = Clean(command.DisplayName);
             record.Url = command.Url.ToString();
             record.Enabled = command.Enabled;
-            ApplyAuth(record, command.Auth, protector);
             record.UpdatedAt = time.GetUtcNow();
             record.UpdatedBy = command.Actor.Name ?? command.Actor.Subject;
             try {
@@ -118,7 +124,21 @@ public static class McpServerHandler {
 
     internal static string SecretContext(Guid serverId) => $"registry.oauth_client_secret:{serverId:N}";
 
+    internal static string ApiKeyContext(Guid serverId) => $"registry.api_key:{serverId:N}";
+
     private static string? Invalid(McpServerAuthSettings auth, ISecretProtector protector) {
+        if (auth.Mode == McpAuthMode.ApiKey) {
+            if (!McpServerNames.IsAllowedApiKeyHeader(Blank(auth.ApiKeyHeader) ?? "Authorization")) {
+                return "The header name is not allowed: letters, digits and - only, and not one the transport sets (Host, Content-Type, Cookie, Mcp-Session-Id, ...).";
+            }
+            if (auth.ApiKey is not null && !McpServerNames.IsAllowedApiKey(auth.ApiKey)) {
+                return "The API key must be 1-4096 printable characters on one line.";
+            }
+            if (auth.ApiKey is not null && !protector.IsAvailable) {
+                return "Storing an API key needs Neti:Secrets:Keys to be configured.";
+            }
+            return null;
+        }
         if (auth.Mode != McpAuthMode.OAuth) {
             return null;
         }
@@ -142,14 +162,27 @@ public static class McpServerHandler {
         return null;
     }
 
-    private static void ApplyAuth(McpServerRecord record, McpServerAuthSettings auth, ISecretProtector protector) {
+    /// <summary>Applies the settings, or says why not. A stored key never follows the server to another origin.</summary>
+    private static string? ApplyAuth(McpServerRecord record, McpServerAuthSettings auth, ISecretProtector protector, bool urlChanged) {
+        if (auth.Mode == McpAuthMode.ApiKey) {
+            if (auth.ApiKey is null && (record.ApiKey is null || urlChanged)) {
+                return record.ApiKey is null ? "Enter the API key." : "The server's address changed: enter the API key again.";
+            }
+            record.ApiKeyHeader = Blank(auth.ApiKeyHeader) ?? "Authorization";
+            if (auth.ApiKey is not null) {
+                record.ApiKey = protector.Protect(auth.ApiKey, ApiKeyContext(record.Id));
+            }
+        } else {
+            record.ApiKeyHeader = null;
+            record.ApiKey = null;
+        }
         record.AuthMode = AuthModes.From(auth.Mode);
         if (auth.Mode != McpAuthMode.OAuth) {
             record.OAuthIssuer = null;
             record.OAuthClientId = null;
             record.OAuthClientSecret = null;
             record.OAuthScopes = null;
-            return;
+            return null;
         }
         var clientChanged = record.OAuthClientId != Blank(auth.ClientId) || record.OAuthIssuer != Blank(auth.Issuer);
         record.OAuthIssuer = Blank(auth.Issuer);
@@ -160,6 +193,7 @@ public static class McpServerHandler {
         } else if (record.OAuthClientId is null || auth.ClientSecret is { Length: 0 } || clientChanged) {
             record.OAuthClientSecret = null;
         }
+        return null;
     }
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

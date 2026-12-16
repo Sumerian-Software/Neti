@@ -25,8 +25,16 @@ internal sealed class ServerForm {
 
     public string? Scopes { get; set; }
 
+    public string ApiKeyHeader { get; set; } = "Authorization";
+
+    /// <summary>Empty keeps the stored key.</summary>
+    public string? ApiKey { get; set; }
+
+    public bool HasApiKey { get; set; }
+
     public Uri ParsedUrl => McpServerNames.TryParseUrl(Address, out var uri) ? uri! : throw new InvalidOperationException("Invalid URL.");
 
     public McpServerAuthSettings Auth => new(
-        AuthMode, Issuer, ClientId, RemoveClientSecret ? "" : string.IsNullOrEmpty(ClientSecret) ? null : ClientSecret, Scopes);
+        AuthMode, Issuer, ClientId, RemoveClientSecret ? "" : string.IsNullOrEmpty(ClientSecret) ? null : ClientSecret, Scopes,
+        ApiKeyHeader, string.IsNullOrEmpty(ApiKey) ? null : ApiKey);
 }

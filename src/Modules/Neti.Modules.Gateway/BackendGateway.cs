@@ -20,6 +20,7 @@ public sealed partial class BackendGateway : IAsyncDisposable {
     internal const string ConnectTool = "connect";
     private static readonly JsonElement EmptySchema = JsonElement.Parse("""{"type":"object","properties":{}}""");
     private readonly IMcpServerDirectory _directory;
+    private readonly IMcpServerSecrets _secrets;
     private readonly IUserConnections _connections;
     private readonly GatewayOptions _options;
     private readonly TimeProvider _time;
@@ -32,8 +33,10 @@ public sealed partial class BackendGateway : IAsyncDisposable {
     private DateTimeOffset _loadedAt = DateTimeOffset.MinValue;
 
     internal BackendGateway(
-        IMcpServerDirectory directory, IUserConnections connections, IOptions<GatewayOptions> options, TimeProvider time, ILoggerFactory loggers) {
+        IMcpServerDirectory directory, IMcpServerSecrets secrets, IUserConnections connections, IOptions<GatewayOptions> options,
+        TimeProvider time, ILoggerFactory loggers) {
         _directory = directory;
+        _secrets = secrets;
         _connections = connections;
         _options = options.Value;
         _time = time;
@@ -155,11 +158,12 @@ public sealed partial class BackendGateway : IAsyncDisposable {
                     next[info.Name] = new ServerEntry(info, null);
                     continue;
                 }
-#pragma warning disable CA2000 // Owned by the gateway; disposed when retired.
-                next[info.Name] = _servers.TryGetValue(info.Name, out var existing) && existing.Shared is not null && existing.Info.Url == info.Url
-                    ? existing with { Info = info }
-                    : new ServerEntry(info, new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers));
-#pragma warning restore CA2000
+                if (_servers.TryGetValue(info.Name, out var existing) && existing.Shared is not null && existing.Info.Url == info.Url
+                    && existing.Info.Auth.Mode == info.Auth.Mode && (info.Auth.Mode != McpAuthMode.ApiKey || existing.Info.Version == info.Version)) {
+                    next[info.Name] = existing with { Info = info };
+                } else if (await SharedBackendAsync(info, cancellationToken).ConfigureAwait(false) is { } backend) {
+                    next[info.Name] = new ServerEntry(info, backend);
+                }
             }
             var retired = _servers.Values
                 .Where(s => s.Shared is not null && (!next.TryGetValue(s.Info.Name, out var kept) || !ReferenceEquals(kept.Shared, s.Shared)))
@@ -175,6 +179,28 @@ public sealed partial class BackendGateway : IAsyncDisposable {
         } finally {
             _refreshGate.Release();
         }
+    }
+
+    /// <summary>One session for every user: without credentials, or with the server's API key. Null when the key is unreadable.</summary>
+    private async Task<Backend?> SharedBackendAsync(McpServerInfo info, CancellationToken cancellationToken) {
+        if (info.Auth.Mode != McpAuthMode.ApiKey) {
+            return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers);
+        }
+        string? key;
+        try {
+            key = await _secrets.GetApiKeyAsync(info.Id, cancellationToken).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            LogApiKeyUnreadable(_logger, ex, info.Name);
+            return null;
+        }
+        if (key is null || info.Auth.ApiKeyHeader is not { } header) {
+            LogApiKeyUnreadable(_logger, null, info.Name);
+            return null;
+        }
+#pragma warning disable CA2000 // The backend owns the client and disposes it when retired.
+        var http = new HttpClient(new ApiKeyHandler(info.Url, header, key));
+#pragma warning restore CA2000
+        return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, http);
     }
 
     /// <summary>Sessions of servers that are gone, moved or no longer per-user, and sessions left idle.</summary>
@@ -322,6 +348,9 @@ public sealed partial class BackendGateway : IAsyncDisposable {
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Backend {Backend} failed calling {Tool}")]
     private static partial void LogCallFailed(ILogger logger, Exception ex, string backend, string tool);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Backend {Backend} uses an API key that cannot be read; leaving it out")]
+    private static partial void LogApiKeyUnreadable(ILogger logger, Exception? ex, string backend);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Opened the {Backend} session of {Subject}")]
     private static partial void LogUserSessionOpened(ILogger logger, string backend, string subject);

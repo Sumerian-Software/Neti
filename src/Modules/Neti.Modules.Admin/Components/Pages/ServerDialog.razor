@@ -9,10 +9,19 @@
                           HelperText="The server's Streamable HTTP endpoint, e.g. http://tools.internal:3001/mcp"
                           Validation="new Func<string, string?>(ValidateUrl)" />
             <MudSelect T="McpAuthMode" @bind-Value="_model.AuthMode" Label="Authentication" Class="mt-2"
-                       HelperText="@(_model.AuthMode == McpAuthMode.OAuth ? "Each user connects their own account on the server's sign-in; calls run as them." : "No credentials; one connection shared by every user.")">
+                       HelperText="@AuthHelp">
                 <MudSelectItem Value="McpAuthMode.None">None (shared)</MudSelectItem>
+                <MudSelectItem Value="McpAuthMode.ApiKey">API key (shared)</MudSelectItem>
                 <MudSelectItem Value="McpAuthMode.OAuth">OAuth, per user</MudSelectItem>
             </MudSelect>
+            @if (_model.AuthMode == McpAuthMode.ApiKey) {
+                <MudTextField @bind-Value="_model.ApiKeyHeader" Label="Header" MaxLength="64"
+                              HelperText="The header the key is sent in, e.g. Authorization or X-API-Key."
+                              Validation="new Func<string?, string?>(ValidateHeader)" />
+                <MudTextField @bind-Value="_model.ApiKey" Label="Header value" InputType="InputType.Password" MaxLength="4096"
+                              HelperText="@(_model.HasApiKey ? "A key is stored. Leave blank to keep it; re-enter it if the URL's host changes." : "The full value, e.g. Bearer sk_123 for Authorization, or just the key.")"
+                              Validation="new Func<string?, string?>(ValidateApiKey)" />
+            }
             @if (_model.AuthMode == McpAuthMode.OAuth) {
                 <MudTextField @bind-Value="_model.Scopes" Label="Scopes" MaxLength="1024"
                               HelperText="Optional, space separated. Default: what the server asks for." />
@@ -59,6 +68,8 @@
                 HasClientSecret = Server.Auth.HasClientSecret,
                 Scopes = Server.Auth.Scopes,
                 Issuer = Server.Auth.Issuer,
+                ApiKeyHeader = Server.Auth.ApiKeyHeader ?? "Authorization",
+                HasApiKey = Server.Auth.HasApiKey,
             };
         }
     }
@@ -72,6 +83,20 @@
 
     private static string? ValidateName(string name) =>
         McpServerNames.IsValid(name) ? null : "1-32 lowercase letters, digits or dashes; no leading or trailing dash, no '__'.";
+
+    private string AuthHelp => _model.AuthMode switch {
+        McpAuthMode.OAuth => "Each user connects their own account on the server's sign-in; calls run as them.",
+        McpAuthMode.ApiKey => "One key sent with every call; one connection shared by every user, who all act as the key's owner.",
+        _ => "No credentials; one connection shared by every user.",
+    };
+
+    private static string? ValidateHeader(string? header) =>
+        McpServerNames.IsAllowedApiKeyHeader(header?.Trim()) ? null : "Letters, digits and dashes; not a header the transport sets.";
+
+    private string? ValidateApiKey(string? key) =>
+        string.IsNullOrEmpty(key)
+            ? _model.HasApiKey ? null : "Required."
+            : McpServerNames.IsAllowedApiKey(key) ? null : "1-4096 printable characters on one line.";
 
     private string? ValidateIssuer(string? issuer) =>
         string.IsNullOrWhiteSpace(issuer)
