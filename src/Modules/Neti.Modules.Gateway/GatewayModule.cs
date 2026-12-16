@@ -10,6 +10,7 @@ using ModelContextProtocol.Protocol;
 using Neti.Abstractions.Modules;
 using Neti.Abstractions.Security;
 using Neti.Modules.Connections.Contracts;
+using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Gateway;
@@ -60,9 +61,11 @@ public sealed class GatewayModule : INetiModule {
             })
 #pragma warning restore MCP9006, MCPEXP002
             .WithListToolsHandler((context, ct) => ListTools.HandleAsync(
-                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), context.User, ct))
+                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
+                context.User, context.Server.ClientInfo?.Name, ct))
             .WithCallToolHandler((context, ct) => CallTool.HandleAsync(
-                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), context.User, context.Params!,
+                Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
+                context.User, context.Server.ClientInfo?.Name, context.Params!,
                 context.Server.ClientCapabilities?.Elicitation?.Url is not null, ct))
             .WithRequestFilters(filters => filters.AddCallToolFilter(ToolCallAudit.Filter));
     }

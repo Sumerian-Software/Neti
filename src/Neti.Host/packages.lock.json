@@ -354,6 +354,7 @@
           "MudBlazor": "[9.16.0, )",
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Neti.Modules.Audit.Contracts": "[0.0.0-dev, )",
+          "Neti.Modules.PromptSecurity.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )",
           "WolverineFx": "[7.0.2, )"
         }
@@ -405,8 +406,25 @@
           "ModelContextProtocol.AspNetCore": "[2.4.1, )",
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Neti.Modules.Connections.Contracts": "[0.0.0-dev, )",
+          "Neti.Modules.PromptSecurity.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )",
           "WolverineFx": "[7.0.2, )"
+        }
+      },
+      "neti.modules.promptsecurity": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )",
+          "Neti.Modules.PromptSecurity.Contracts": "[0.0.0-dev, )",
+          "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )",
+          "Neti.Persistence": "[0.0.0-dev, )",
+          "WolverineFx": "[7.0.2, )"
+        }
+      },
+      "neti.modules.promptsecurity.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
       "neti.modules.registry": {

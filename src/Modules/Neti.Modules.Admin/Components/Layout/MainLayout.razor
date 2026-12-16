@@ -1,16 +1,21 @@
 @inherits LayoutComponentBase
+@inject IJSRuntime Js
 
-<MudThemeProvider Theme="_theme" />
+<MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_isDark" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
 
 <MudLayout>
-    <MudAppBar Elevation="1">
+    <MudAppBar Elevation="0">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
                        aria-label="Toggle navigation" OnClick="() => _drawerOpen = !_drawerOpen" />
-        <MudText Typo="Typo.h6" Class="ml-2">Neti admin</MudText>
+        <MudText Typo="Typo.h6" Class="ml-2 neti-brand"><span class="neti-prompt">&gt;_</span>neti admin</MudText>
         <MudSpacer />
+        <MudTooltip Text="@(_isDark ? "Switch to light mode" : "Switch to dark mode")">
+            <MudIconButton Icon="@(_isDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit"
+                           aria-label="@(_isDark ? "Switch to light mode" : "Switch to dark mode")" OnClick="ToggleAsync" Class="mr-2" />
+        </MudTooltip>
         <AuthorizeView>
             <MudText Typo="Typo.body2" Class="mr-3">@context.User.Identity?.Name</MudText>
             <form method="post" action="@NetiAuthorization.AdminSignOutPath">
@@ -21,7 +26,7 @@
             </form>
         </AuthorizeView>
     </MudAppBar>
-    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="1">
+    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="0" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Lg">
         <NavMenu />
     </MudDrawer>
     <MudMainContent>
@@ -37,9 +42,50 @@
 </div>
 
 @code {
+    private readonly MudTheme _theme = NetiTheme.Create();
+    private MudThemeProvider? _themeProvider;
     private bool _drawerOpen = true;
+    private bool _isDark;
+    private bool _systemDark;
+    private string? _choice;
 
-    private readonly MudTheme _theme = new() {
-        PaletteLight = new PaletteLight { Primary = "#18181b", AppbarBackground = "#18181b" },
-    };
+    [CascadingParameter]
+    private ThemeMode? Saved { get; set; }
+
+    protected override void OnInitialized() {
+        _choice = Saved?.Choice is ThemeMode.Dark or ThemeMode.Light ? Saved.Choice : null;
+        _systemDark = Saved?.System == ThemeMode.Dark;
+        _isDark = _choice is null ? _systemDark : _choice == ThemeMode.Dark;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!firstRender || _themeProvider is null) {
+            return;
+        }
+        await SystemChangedAsync(await _themeProvider.GetSystemDarkModeAsync());
+        await _themeProvider.WatchSystemDarkModeAsync(SystemChangedAsync);
+    }
+
+    private async Task SystemChangedAsync(bool dark) {
+        _systemDark = dark;
+        await SaveAsync(ThemeMode.SystemCookie, dark ? ThemeMode.Dark : ThemeMode.Light);
+        if (_choice is null && _isDark != dark) {
+            _isDark = dark;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ToggleAsync() {
+        _isDark = !_isDark;
+        // Picking the mode the system already uses goes back to following the system.
+        _choice = _isDark == _systemDark ? null : _isDark ? ThemeMode.Dark : ThemeMode.Light;
+        await SaveAsync(ThemeMode.ChoiceCookie, _choice);
+    }
+
+    private async Task SaveAsync(string cookie, string? value) {
+        try {
+            await Js.InvokeVoidAsync("netiTheme.save", cookie, value);
+        } catch (JSDisconnectedException) {
+        }
+    }
 }

@@ -1,0 +1,829 @@
+@page "/admin/prompt-security"
+@using Neti.Modules.PromptSecurity.Contracts
+@inject IPromptSecurityQueries Queries
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject IJSRuntime Js
+
+<PageTitle>Prompt security · Neti admin</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.End" Class="mb-3" Wrap="Wrap.Wrap" Spacing="6">
+    <MudText Typo="Typo.h4" HtmlTag="h1">Prompt security</MudText>
+    <MudSpacer />
+    @if (_settings is not null) {
+        <div class="neti-policy" role="group" aria-label="Gateway policy">
+            <div>
+                <span class="neti-policy-label" id="gateway-mode-label">Gateway mode</span>
+                <ModeSwitch Value="_settings.Mode" ValueChanged="RequestModeAsync" Label="Gateway mode" />
+            </div>
+            <div>
+                <span class="neti-policy-label" id="fail-mode-label">If the scanner fails</span>
+                <MudSelect T="ScanFailMode" Value="_settings.FailMode" ValueChanged="RequestFailModeAsync" Dense="true" Variant="Variant.Outlined"
+                           Class="neti-policy-select" aria-labelledby="fail-mode-label">
+                    <MudSelectItem Value="ScanFailMode.Refuse">Refuse calls</MudSelectItem>
+                    <MudSelectItem Value="ScanFailMode.Allow">Let calls through</MudSelectItem>
+                </MudSelect>
+            </div>
+        </div>
+    }
+</MudStack>
+
+@if (_settings is { Mode: not ScanMode.Enforce } settings) {
+    <div class="@($"neti-banner neti-banner-{settings.Mode.ToString().ToLowerInvariant()}")" role="status">
+        <MudIcon Icon="@(settings.Mode == ScanMode.Off ? Icons.Material.Filled.GppBad : Icons.Material.Filled.GppMaybe)" Size="Size.Small" />
+        <div>
+            <b>@(settings.Mode == ScanMode.Off ? "Scanning is off." : "Monitor only: nothing is redacted or blocked.")</b>
+            @if (settings.ModeChangedAt is { } at) {
+                <span> Since @at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) (@PromptSecurityView.Ago(at)), set by @settings.ModeChangedBy@(settings.ModeReason is null ? "." : $": “{settings.ModeReason}”")</span>
+            }
+        </div>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" OnClick="() => RequestModeAsync(ScanMode.Enforce)">Turn on enforcement</MudButton>
+    </div>
+}
+
+<MudText Typo="Typo.body2" Class="neti-measure">
+    Scans what passes through the gateway for prompt injection: tool arguments on the way in, tool results on the way out,
+    and the tool descriptions servers publish.
+    @if (_settings?.Mode == ScanMode.Enforce) {
+        <span> Enforce applies each rule's action: log, redact the match, or block the call.</span>
+    }
+    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _help = !_help" aria-expanded="@(_help ? "true" : "false")">How scanning works</MudButton>
+</MudText>
+<MudCollapse Expanded="_help">
+    <ul class="neti-help neti-measure">
+        <li><b>Modes.</b> Off scans nothing. Monitor records detections and changes nothing; they show as “would block” or “would redact”. Enforce applies each rule's action. A server's own mode wins over the gateway mode.</li>
+        <li><b>Actions.</b> Log records the match. Redact replaces it with <code>[redacted by Neti: rule]</code> before the model or server sees it. Block refuses the call and tells the client why; a tool whose description is blocked is left out of the tool list.</li>
+        <li><b>Severity.</b> How serious a match is, for triage. The action, not the severity, decides what happens.</li>
+        <li><b>Exceptions.</b> Allow one exact text for one rule on one server, until they expire. Credentials can't be excepted.</li>
+    </ul>
+</MudCollapse>
+
+<div class="neti-health" role="status">
+    @if (_health.Healthy) {
+        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" Color="Color.Success" />
+        <span>
+            Scanner healthy ·
+            @(_health.P95Milliseconds > 0
+                ? $"p95 adds {_health.P95Milliseconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} ms on this node"
+                : "no scans on this node since it started")
+        </span>
+    } else {
+        <MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" Color="Color.Error" />
+        <span class="mud-error-text">
+            @_health.FailuresLastHour scan @(_health.FailuresLastHour == 1 ? "failure" : "failures") in the last hour on this node:
+            calls under Enforce are @(_settings?.FailMode == ScanFailMode.Allow ? "going through unscanned" : "being refused").
+        </span>
+        <MudButton Href="/admin/audit?action=promptsecurity.scan.failed" Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn">See the failures</MudButton>
+    }
+</div>
+
+<div class="neti-summary" role="group" aria-label="Detection totals">
+    <span class="neti-summary-scanned">@_summary.Scanned.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) calls scanned</span>
+    @foreach (var (label, count, filter, color) in Totals) {
+        <button type="button" class="@($"neti-summary-item{(_quick == filter ? " active" : "")}")" aria-pressed="@(_quick == filter ? "true" : "false")"
+                @onclick="() => QuickAsync(filter)">
+            <span class="@($"neti-summary-count mud-{color}-text")">@count</span> @label
+        </button>
+    }
+    <span class="neti-summary-range">
+        <MudSelect T="int" Value="_rangeDays" ValueChanged="RangeChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Time range">
+            <MudSelectItem Value="1">Last 24 hours</MudSelectItem>
+            <MudSelectItem Value="7">Last 7 days</MudSelectItem>
+            <MudSelectItem Value="30">Last 30 days</MudSelectItem>
+        </MudSelect>
+    </span>
+</div>
+
+<MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs">
+    <MudTabPanel Text="Detections">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Detections</MudText>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Spacing="2" Wrap="Wrap.Wrap">
+            <MudSelect T="DetectionStatus?" Value="_status" ValueChanged="StatusChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Status">
+                <MudSelectItem T="DetectionStatus?" Value="null">All statuses</MudSelectItem>
+                @foreach (var status in Enum.GetValues<DetectionStatus>()) {
+                    <MudSelectItem T="DetectionStatus?" Value="status">@PromptSecurityView.Label(status)</MudSelectItem>
+                }
+            </MudSelect>
+            <div class="neti-filter-chips" role="group" aria-label="Severity">
+                @foreach (var severity in Enum.GetValues<Risk>().Reverse()) {
+                    var on = _severities.Contains(severity);
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(on ? Color.Primary : Color.Default)"
+                             Icon="@(on ? Icons.Material.Filled.Check : PromptSecurityView.Icon(severity))" Class="@(on ? "neti-filter-on" : "neti-filter-off")"
+                             OnClick="() => ToggleSeverityAsync(severity)" aria-pressed="@(on ? "true" : "false")">@severity</MudChip>
+                }
+            </div>
+            @if (_ruleId is not null) {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="() => ClearRuleAsync()">Rule: @RuleName(_ruleId)</MudChip>
+            }
+            @if (_server is { } server) {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="() => ClearServerAsync()">Server: @server.Name</MudChip>
+            }
+            @if (Filtered && _groups.Count > 0) {
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ResetFiltersAsync">Back to open detections</MudButton>
+            }
+            <MudSpacer />
+            <MudTextField T="string" Value="_search" ValueChanged="SearchChangedAsync" Placeholder="user, tool or rule" Adornment="Adornment.Start" Clearable="true"
+                          AdornmentIcon="@Icons.Material.Filled.Search" DebounceInterval="300" Variant="Variant.Text" Class="neti-search"
+                          aria-label="Search detections" />
+        </MudStack>
+
+        @if (_selected.Count > 0) {
+            <div class="neti-bulkbar" role="region" aria-label="Selected detections">
+                <span>@SelectedIds.Count selected</span>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="() => SetStatusAsync(SelectedItems, DetectionStatus.Reviewed)">Mark reviewed</MudButton>
+                <MudButton Size="Size.Small" OnClick="() => SetStatusAsync(SelectedItems, DetectionStatus.FalsePositive)">Mark false positive</MudButton>
+                <MudButton Size="Size.Small" OnClick="() => _selected.Clear()">Clear selection</MudButton>
+            </div>
+        }
+
+        <div @ref="_list" @onkeydown="ListKeyAsync">
+            <MudTable T="DetectionGroup" Items="_groups" Dense="true" Hover="true" Elevation="0" Loading="_loading" RowStyle="cursor: pointer"
+                      OnRowClick="(TableRowClickEventArgs<DetectionGroup> e) => OpenAtAsync(_groups.IndexOf(e.Item!))" RowClassFunc="GroupRowClass"
+                      Class="neti-detections">
+                <HeaderContent>
+                    <MudTh Style="width: 3rem">
+                        <MudCheckBox T="bool" Value="AllSelected" ValueChanged="SelectAll" Size="Size.Small" Disabled="_groups.Count == 0"
+                                     aria-label="Select every detection on this page" />
+                    </MudTh>
+                    <MudTh Style="white-space: nowrap"><MudTableSortLabel InitialDirection="SortDirection.Descending" SortBy="new Func<DetectionGroup, object>(g => g.First.At)">When</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel SortBy="new Func<DetectionGroup, object>(g => g.First.Severity)">Severity</MudTableSortLabel></MudTh>
+                    <MudTh>Rule</MudTh>
+                    <MudTh>Tool</MudTh>
+                    <MudTh>User</MudTh>
+                    <MudTh>Outcome</MudTh>
+                    @if (_status is null) {
+                        <MudTh Style="width: 8rem" Class="neti-wide">Status</MudTh>
+                    }
+                </HeaderContent>
+                <RowTemplate>
+                    @{ var d = context.First; }
+                    <MudTd @onclick:stopPropagation="true">
+                        <MudCheckBox T="bool" Value="_selected.Contains(context.Key)" ValueChanged="on => Select(context, on)" Size="Size.Small"
+                                     aria-label="@($"Select {d.Rule} on {d.Server}__{d.Tool}, {PromptSecurityView.Ago(d.At)}")" />
+                    </MudTd>
+                    <MudTd DataLabel="When" Style="white-space: nowrap"><span title="@PromptSecurityView.Exact(d.At)">@PromptSecurityView.Ago(d.At)</span></MudTd>
+                    <MudTd DataLabel="Severity"><SeverityChip Severity="d.Severity" /></MudTd>
+                    <MudTd DataLabel="Rule">
+                        <button type="button" class="neti-row-open" data-id="@context.Key" @onfocus="() => _focused = context"
+                                @onclick:stopPropagation="true" @onclick="() => OpenAtAsync(_groups.IndexOf(context))">@d.Rule</button>
+                        @if (context.Count > 1) {
+                            <span class="neti-count" title="@($"{context.Count} identical detections")">×@context.Count</span>
+                        }
+                        @if (_status is null) {
+                            <MudText Typo="Typo.caption" Class="d-block neti-narrow">@PromptSecurityView.Label(d.Status)</MudText>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Tool">
+                        <code>@d.Server&#95;&#95;@d.Tool</code>
+                        <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.Label(d.Point)</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="User">
+                        @if ((d.UserName ?? d.Subject) is { } who) {
+                            @who
+                        } else {
+                            <span class="mud-text-secondary">Server tool list</span>
+                        }
+                        <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@d.ClientId">@PromptSecurityView.Client(d)</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Outcome">
+                        <MudTooltip Text="@PromptSecurityView.OutcomeHint(d)" Disabled="!PromptSecurityView.Would(d)">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="PromptSecurityView.OutcomeColor(d)"
+                                     Class="@(PromptSecurityView.Would(d) ? "neti-would" : null)">@PromptSecurityView.OutcomeLabel(d)</MudChip>
+                        </MudTooltip>
+                    </MudTd>
+                    @if (_status is null) {
+                        <MudTd DataLabel="Status" Class="neti-wide">@PromptSecurityView.Label(d.Status)</MudTd>
+                    }
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="neti-empty">
+                        @if (Filtered) {
+                            <MudText Typo="Typo.body2">No detections match @FilterSummary.</MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="ResetFiltersAsync">Back to open detections</MudButton>
+                        } else {
+                            <MudText Typo="Typo.body2">No open detections @RangeText. Everything scanned came through clean or has been triaged.</MudText>
+                        }
+                    </div>
+                </NoRecordsContent>
+            </MudTable>
+        </div>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Spacing="2">
+            <MudText Typo="Typo.caption">
+                Keys: <kbd>j</kbd>/<kbd>k</kbd> move, <kbd>Enter</kbd> opens, <kbd>x</kbd> selects, <kbd>r</kbd> marks reviewed.
+            </MudText>
+            <MudSpacer />
+            @if (_total > 0) {
+                <MudText Typo="Typo.caption">Showing @(_skip + 1)–@(_skip + _loaded) of @_total@(_total > PageSize ? ": narrow the range or filters to see fewer" : "")</MudText>
+                @if (_total > PageSize) {
+                    <MudButton Size="Size.Small" Disabled="_skip == 0" OnClick="() => PageAsync(-1)">Newer</MudButton>
+                    <MudButton Size="Size.Small" Disabled="_skip + PageSize >= _total" OnClick="() => PageAsync(1)">Older</MudButton>
+                }
+            }
+        </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Rules">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Rules</MudText>
+        @if (_settings is { Mode: not ScanMode.Enforce }) {
+            <div class="@($"neti-banner neti-banner-{_settings.Mode.ToString().ToLowerInvariant()} mx-3 mt-3")" role="note">
+                <MudIcon Icon="@Icons.Material.Filled.GppMaybe" Size="Size.Small" />
+                <div>The gateway is in @_settings.Mode. Actions below are @(_settings.Mode == ScanMode.Off ? "not applied, and nothing is scanned." : "recorded as “would block” or “would redact”, not applied.") Servers set to Enforce still apply them.</div>
+            </div>
+        }
+        <MudText Typo="Typo.body2" Class="pa-3 neti-measure">Rule actions apply where the effective mode is Enforce. Changes reach every node when you save them.</MudText>
+        <MudTable Items="_rules" Dense="true" Elevation="0" RowClassFunc="RuleRowClass" Loading="_settings is null">
+            <HeaderContent>
+                <MudTh>On</MudTh>
+                <MudTh>Rule</MudTh>
+                <MudTh>Checks</MudTh>
+                <MudTh>
+                    Severity
+                    <MudTooltip Text="How serious a match is, for triage. The action decides what happens."><MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint" aria-label="About severity" /></MudTooltip>
+                </MudTh>
+                <MudTh>
+                    Action
+                    <MudTooltip Text="What Enforce does: Log records, Redact replaces the match before the model sees it, Block refuses the call."><MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint" aria-label="About actions" /></MudTooltip>
+                </MudTh>
+                <MudTh Style="white-space: nowrap">Hits (@PromptSecurityView.Range(_rangeDays))</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="On"><MudSwitch T="bool" @bind-Value="context.Enabled" Color="Color.Primary" aria-label="@($"Enable {context.Info.Name}")" /></MudTd>
+                <MudTd DataLabel="Rule">
+                    <MudText Typo="Typo.body1">@context.Info.Name</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block">@context.Info.Description</MudText>
+                    @if (Impact(context) is { } impact) {
+                        <MudText Typo="Typo.caption" Class="d-block mud-warning-text">@impact</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Checks"><span class="neti-small">@string.Join(", ", context.Info.Points.Select(PromptSecurityView.Label))</span></MudTd>
+                <MudTd DataLabel="Severity" Style="min-width: 8rem">
+                    <MudSelect T="Risk" @bind-Value="context.Severity" Dense="true" Variant="Variant.Text" Disabled="!context.Enabled" Class="neti-compact-select" aria-label="@($"{context.Info.Name} severity")">
+                        @foreach (var severity in Enum.GetValues<Risk>()) {
+                            <MudSelectItem Value="severity">@severity</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudTd>
+                <MudTd DataLabel="Action" Style="min-width: 8rem">
+                    <MudSelect T="ScanAction" @bind-Value="context.Action" Dense="true" Variant="Variant.Text" Disabled="!context.Enabled" Class="neti-compact-select" aria-label="@($"{context.Info.Name} action")">
+                        <MudSelectItem Value="ScanAction.Log">Log</MudSelectItem>
+                        <MudSelectItem Value="ScanAction.Redact">Redact</MudSelectItem>
+                        <MudSelectItem Value="ScanAction.Block">Block</MudSelectItem>
+                    </MudSelect>
+                </MudTd>
+                <MudTd DataLabel="Hits">
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn" OnClick="() => ShowRuleHitsAsync(context.Info.Id)"
+                               aria-label="@($"Show {Hits(context.Info.Id)} {context.Info.Name} detections")">@Hits(context.Info.Id)</MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1">Exceptions</MudText>
+        <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">Exact text one rule ignores on one server. Create one from a detection.</MudText>
+        <MudTable Items="_settings?.Allowances" Dense="true" Elevation="0" Class="neti-left-empty">
+            <HeaderContent>
+                <MudTh>Rule</MudTh>
+                <MudTh>Server</MudTh>
+                <MudTh>Allowed text</MudTh>
+                <MudTh>Expires</MudTh>
+                <MudTh>Reason</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Rule">@context.Rule</MudTd>
+                <MudTd DataLabel="Server"><code>@context.Server</code></MudTd>
+                <MudTd DataLabel="Allowed text"><span class="neti-small neti-break">@context.Match</span></MudTd>
+                <MudTd DataLabel="Expires" Style="white-space: nowrap"><span title="@PromptSecurityView.Exact(context.ExpiresAt)">@PromptSecurityView.Expires(context.ExpiresAt)</span></MudTd>
+                <MudTd DataLabel="Reason">
+                    @context.Reason
+                    <MudText Typo="Typo.caption" Class="d-block">@context.CreatedBy</MudText>
+                </MudTd>
+                <MudTd><MudButton Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAllowanceAsync(context)">Remove</MudButton></MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Typo="Typo.body2" Class="mud-text-secondary">No exceptions. Every match is handled by its rule.</MudText></NoRecordsContent>
+        </MudTable>
+
+        @if (RuleChanges > 0) {
+            <div class="neti-savebar" role="region" aria-label="Unsaved rule changes">
+                <span>@RuleChanges unsaved @(RuleChanges == 1 ? "change" : "changes")</span>
+                @if (_saveError is not null) {
+                    <span class="mud-error-text" role="alert">@_saveError</span>
+                }
+                <MudSpacer />
+                <MudButton OnClick="DiscardRules">Discard</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveRulesAsync">Save rules</MudButton>
+            </div>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="Server overrides">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Server overrides</MudText>
+        <MudText Typo="Typo.body2" Class="pa-3 neti-measure">
+            A server's own mode wins over the gateway mode. Changed tool descriptions are reviewed on
+            <MudLink Href="/admin/servers" Typo="Typo.body2">MCP servers</MudLink>.
+        </MudText>
+        <MudTable Items="_settings?.Servers" Dense="true" Elevation="0" Loading="_settings is null" Class="neti-left-empty">
+            <HeaderContent>
+                <MudTh>Server</MudTh>
+                <MudTh>Mode</MudTh>
+                <MudTh Style="white-space: nowrap">Detections (@PromptSecurityView.Range(_rangeDays))</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Server"><code>@context.Server</code></MudTd>
+                <MudTd DataLabel="Mode">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudSelect T="ScanMode?" Value="context.Mode" ValueChanged="mode => RequestServerModeAsync(context, mode)" Dense="true" Variant="Variant.Text"
+                                   Class="neti-compact-select neti-server-mode" aria-label="@($"{context.Server} mode")">
+                            <MudSelectItem T="ScanMode?" Value="null">Same as gateway (@_settings!.Mode)</MudSelectItem>
+                            <MudSelectItem T="ScanMode?" Value="ScanMode.Off">Off</MudSelectItem>
+                            <MudSelectItem T="ScanMode?" Value="ScanMode.Monitor">Monitor</MudSelectItem>
+                            <MudSelectItem T="ScanMode?" Value="ScanMode.Enforce">Enforce</MudSelectItem>
+                        </MudSelect>
+                        @if (context.Mode is { } own && own != _settings!.Mode) {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(own < _settings.Mode ? Color.Warning : Color.Default)">Overrides gateway</MudChip>
+                        }
+                    </MudStack>
+                </MudTd>
+                <MudTd DataLabel="Detections">
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn" OnClick="() => ShowServerAsync(context)"
+                               aria-label="@($"Show {_serverCounts.GetValueOrDefault(context.ServerId)} detections on {context.Server}")">@_serverCounts.GetValueOrDefault(context.ServerId)</MudButton>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Typo="Typo.body2" Class="mud-text-secondary">No servers registered yet.</MudText></NoRecordsContent>
+        </MudTable>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private const int PageSize = 100;
+
+    private enum QuickFilter { None, Open, Blocked, Redacted, FalsePositive }
+
+    private sealed class RuleEdit(ScanRuleInfo info) {
+        public ScanRuleInfo Info { get; } = info;
+        public bool Enabled { get; set; } = info.Enabled;
+        public Risk Severity { get; set; } = info.Severity;
+        public ScanAction Action { get; set; } = info.Action;
+        public bool Changed => Enabled != Info.Enabled || Severity != Info.Severity || Action != Info.Action;
+    }
+
+    /// <summary>Identical detections shown as one row: same rule, server, tool, scan point, match, status and outcome.</summary>
+    private sealed record DetectionGroup(string Key, IReadOnlyList<DetectionInfo> Items) {
+        public DetectionInfo First => Items[0];
+        public int Count => Items.Count;
+    }
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private PromptSecuritySettings? _settings;
+    private List<RuleEdit> _rules = [];
+    private List<DetectionGroup> _groups = [];
+    private int _total;
+    private int _loaded;
+    private int _skip;
+    private DetectionSummary _summary = new(0, 0, 0, 0, 0, 0, 0);
+    private IReadOnlyDictionary<Guid, int> _serverCounts = new Dictionary<Guid, int>();
+    private IReadOnlyDictionary<string, int> _ruleCounts = new Dictionary<string, int>();
+    private ScannerHealth _health = new(true, 0, 0);
+    private bool _loading = true;
+    private bool _help;
+    private int _rangeDays = 7;
+    private int _tab;
+    private QuickFilter _quick = QuickFilter.Open;
+    private DetectionStatus? _status = DetectionStatus.Open;
+    private HashSet<Risk> _severities = [.. Enum.GetValues<Risk>()];
+    private string? _search;
+    private string? _ruleId;
+    private (Guid Id, string Name)? _server;
+    private string? _highlight;
+    private string? _saveError;
+    private DetectionGroup? _focused;
+    private readonly HashSet<string> _selected = [];
+    private ElementReference _list;
+
+    protected override async Task OnInitializedAsync() {
+        await LoadSettingsAsync();
+        await LoadDetectionsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await Js.InvokeVoidAsync("netiRows.attach", _list);
+            } catch (JSDisconnectedException) {
+            }
+        }
+    }
+
+    private DateTimeOffset Since => DateTimeOffset.UtcNow.AddDays(-_rangeDays);
+
+    private string RangeText => _rangeDays == 1 ? "in the last 24 hours" : $"in the last {_rangeDays} days";
+
+    private async Task LoadSettingsAsync() {
+        _settings = await Queries.GetSettingsAsync(CancellationToken.None);
+        _rules = [.. _settings.Rules.Select(r => new RuleEdit(r))];
+        _health = Queries.Health;
+    }
+
+    private async Task LoadDetectionsAsync() {
+        _loading = true;
+        var outcome = _quick switch { QuickFilter.Blocked => ScanAction.Block, QuickFilter.Redacted => (ScanAction?)ScanAction.Redact, _ => null };
+        var since = Since;
+        var page = await Queries.ListDetectionsAsync(
+            new DetectionQuery(since, _status, outcome, [.. _severities], _ruleId, _server?.Id, _search, _skip, PageSize), CancellationToken.None);
+        _total = page.Total;
+        _loaded = page.Items.Count;
+        _groups = [.. page.Items
+            .GroupBy(d => $"{d.RuleId}|{d.ServerId:N}|{d.Tool}|{d.Point}|{d.Match}|{d.Status}|{d.Outcome}|{d.Mode}")
+            .Select(g => new DetectionGroup(g.Key, [.. g]))];
+        _summary = await Queries.GetSummaryAsync(since, CancellationToken.None);
+        _serverCounts = await Queries.CountByServerAsync(since, CancellationToken.None);
+        _ruleCounts = await Queries.CountByRuleAsync(since, CancellationToken.None);
+        _health = Queries.Health;
+        _selected.IntersectWith(_groups.Select(g => g.Key));
+        if (_focused is not null && !_groups.Any(g => g.Key == _focused.Key)) {
+            _focused = null;
+        }
+        _loading = false;
+    }
+
+    private IEnumerable<(string Label, int Count, QuickFilter Filter, string Color)> Totals => [
+        ("open", _summary.Open, QuickFilter.Open, "secondary"),
+        ("blocked", _summary.Blocked, QuickFilter.Blocked, "error"),
+        ("redacted", _summary.Redacted, QuickFilter.Redacted, "warning"),
+        ("false positives", _summary.FalsePositives, QuickFilter.FalsePositive, "default"),
+    ];
+
+    private int Hits(string ruleId) => _ruleCounts.GetValueOrDefault(ruleId);
+
+    private bool Filtered => _status != DetectionStatus.Open || _quick is not (QuickFilter.Open or QuickFilter.None) || _severities.Count < 4
+        || _ruleId is not null || _server is not null || !string.IsNullOrWhiteSpace(_search);
+
+    private string RuleName(string id) => _settings?.Rules.FirstOrDefault(r => r.Id == id)?.Name ?? id;
+
+    private string FilterSummary {
+        get {
+            var parts = new List<string> { _status is { } status ? PromptSecurityView.Label(status).ToLowerInvariant() : "any status" };
+            if (_quick is QuickFilter.Blocked or QuickFilter.Redacted) {
+                parts.Add(_quick.ToString().ToLowerInvariant());
+            }
+            if (_severities.Count < 4) {
+                parts.Add(string.Join("/", _severities.OrderDescending()));
+            }
+            if (_ruleId is not null) {
+                parts.Add($"rule {RuleName(_ruleId)}");
+            }
+            if (_server is { } server) {
+                parts.Add($"server {server.Name}");
+            }
+            if (!string.IsNullOrWhiteSpace(_search)) {
+                parts.Add($"“{_search}”");
+            }
+            parts.Add(RangeText);
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private async Task ReloadFromStartAsync() {
+        _skip = 0;
+        await LoadDetectionsAsync();
+    }
+
+    private async Task PageAsync(int direction) {
+        _skip = Math.Max(0, _skip + direction * PageSize);
+        await LoadDetectionsAsync();
+    }
+
+    private async Task RangeChangedAsync(int days) {
+        _rangeDays = days;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task StatusChangedAsync(DetectionStatus? status) {
+        _status = status;
+        _quick = status switch { DetectionStatus.Open => QuickFilter.Open, DetectionStatus.FalsePositive => QuickFilter.FalsePositive, _ => QuickFilter.None };
+        await ReloadFromStartAsync();
+    }
+
+    private async Task SearchChangedAsync(string? search) {
+        _search = search;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task QuickAsync(QuickFilter filter) {
+        if (_quick == filter) {
+            await ResetFiltersAsync();
+            return;
+        }
+        _quick = filter;
+        _status = filter switch {
+            QuickFilter.Open => DetectionStatus.Open,
+            QuickFilter.FalsePositive => DetectionStatus.FalsePositive,
+            _ => null,
+        };
+        _tab = 0;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ToggleSeverityAsync(Risk severity) {
+        if (_severities.Contains(severity)) {
+            if (_severities.Count == 1) {
+                Snackbar.Add("Keep at least one severity selected.", Severity.Info);
+                return;
+            }
+            _severities.Remove(severity);
+        } else {
+            _severities.Add(severity);
+        }
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ClearRuleAsync() {
+        _ruleId = null;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ClearServerAsync() {
+        _server = null;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ResetFiltersAsync() {
+        _quick = QuickFilter.Open;
+        _status = DetectionStatus.Open;
+        _severities = [.. Enum.GetValues<Risk>()];
+        _ruleId = null;
+        _server = null;
+        _search = null;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ShowRuleHitsAsync(string ruleId) {
+        _quick = QuickFilter.None;
+        _status = null;
+        _severities = [.. Enum.GetValues<Risk>()];
+        _search = null;
+        _server = null;
+        _ruleId = ruleId;
+        _tab = 0;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ShowServerAsync(ServerScanModeInfo server) {
+        _quick = QuickFilter.None;
+        _status = null;
+        _severities = [.. Enum.GetValues<Risk>()];
+        _ruleId = null;
+        _search = null;
+        _server = (server.ServerId, server.Server);
+        _tab = 0;
+        await ReloadFromStartAsync();
+    }
+
+    private bool AllSelected => _groups.Count > 0 && _groups.All(g => _selected.Contains(g.Key));
+
+    private void SelectAll(bool on) {
+        if (on) {
+            _selected.UnionWith(_groups.Select(g => g.Key));
+        } else {
+            _selected.Clear();
+        }
+    }
+
+    private void Select(DetectionGroup group, bool on) {
+        if (on) {
+            _selected.Add(group.Key);
+        } else {
+            _selected.Remove(group.Key);
+        }
+    }
+
+    private List<DetectionInfo> SelectedItems => [.. _groups.Where(g => _selected.Contains(g.Key)).SelectMany(g => g.Items)];
+
+    private List<Guid> SelectedIds => [.. SelectedItems.Select(d => d.Id)];
+
+    private async Task<ScanActor> ActorAsync() {
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        return new ScanActor(actor.Subject, actor.Name);
+    }
+
+    private async Task<bool> RunAsync(object command, string success) {
+        var result = await Bus.InvokeAsync<PromptSecurityResult>(command);
+        if (!result.Succeeded) {
+            Snackbar.Add(result.Error ?? "The change was refused.", Severity.Error);
+            return false;
+        }
+        Snackbar.Add(success, Severity.Success);
+        return true;
+    }
+
+    private async Task RequestModeAsync(ScanMode mode) {
+        if (_settings is null || mode == _settings.Mode) {
+            return;
+        }
+        string? impact = null;
+        if (mode == ScanMode.Enforce) {
+            var recent = await Queries.GetSummaryAsync(DateTimeOffset.UtcNow.AddHours(-24), CancellationToken.None);
+            impact = recent.WouldBlock + recent.WouldRedact == 0
+                ? "Nothing recorded in the last 24 hours would have been blocked or redacted."
+                : $"In the last 24 hours, {recent.WouldBlock} {(recent.WouldBlock == 1 ? "detection" : "detections")} would have been blocked and {recent.WouldRedact} redacted.";
+        }
+        var dialog = await Dialogs.ShowAsync<ModeChangeDialog>("Change scan mode",
+            new DialogParameters<ModeChangeDialog> { { d => d.From, _settings.Mode }, { d => d.To, mode }, { d => d.Impact, impact } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false } result
+            && await RunAsync(new SetScanMode(mode, result.Data as string, await ActorAsync()), $"Gateway set to {mode}.")) {
+            await LoadSettingsAsync();
+        }
+    }
+
+    private async Task RequestFailModeAsync(ScanFailMode failMode) {
+        if (_settings is null || failMode == _settings.FailMode) {
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<FailModeDialog>("When the scanner fails",
+            new DialogParameters<FailModeDialog> { { d => d.To, failMode } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false } result
+            && await RunAsync(new SetScanFailMode(failMode, result.Data as string, await ActorAsync()),
+                failMode == ScanFailMode.Refuse ? "Calls are refused when the scanner fails." : "Calls go through unscanned when the scanner fails.")) {
+            await LoadSettingsAsync();
+        }
+    }
+
+    private async Task RequestServerModeAsync(ServerScanModeInfo server, ScanMode? mode) {
+        var gateway = _settings!.Mode;
+        var from = server.Mode ?? gateway;
+        var to = mode ?? gateway;
+        string? reason = null;
+        if (to < from) {
+            var dialog = await Dialogs.ShowAsync<ModeChangeDialog>("Change scan mode",
+                new DialogParameters<ModeChangeDialog> { { d => d.Server, server.Server }, { d => d.From, from }, { d => d.To, to } },
+                new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            if (await dialog.Result is not { Canceled: false } result) {
+                return;
+            }
+            reason = result.Data as string;
+        }
+        if (await RunAsync(new SetServerScanMode(server.ServerId, server.Server, mode, reason, await ActorAsync()),
+                mode is null ? $"{server.Server} follows the gateway mode." : $"{server.Server} set to {mode}.")) {
+            await LoadSettingsAsync();
+        }
+    }
+
+    private async Task OpenAtAsync(int index) {
+        while (index >= 0 && index < _groups.Count) {
+            var group = _groups[index];
+            var dialog = await Dialogs.ShowAsync<DetectionDialog>(group.First.Rule, new DialogParameters<DetectionDialog> {
+                { d => d.Detection, group.First }, { d => d.Count, group.Count }, { d => d.Position, index + 1 }, { d => d.Total, _groups.Count },
+            }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true, DefaultFocus = DefaultFocus.LastChild });
+            var result = await dialog.Result;
+            switch (result?.Data) {
+                case Navigate move:
+                    index += move.Delta;
+                    continue;
+                case DetectionStatus status:
+                    var stays = _status is null || _status == status;
+                    await SetStatusAsync([.. group.Items], status);
+                    if (stays) {
+                        index++;
+                    }
+                    if (index < _groups.Count) {
+                        continue;
+                    }
+                    break;
+                case CreateException:
+                    await CreateAllowanceAsync(group.First);
+                    break;
+                case ShowRule show:
+                    _highlight = show.RuleId;
+                    _tab = 1;
+                    return;
+            }
+            break;
+        }
+        await FocusRowAsync(Math.Min(index, _groups.Count - 1));
+    }
+
+    private async Task FocusRowAsync(int index) {
+        if (index < 0) {
+            return;
+        }
+        try {
+            await Js.InvokeVoidAsync("netiRows.focusAt", _list, index);
+        } catch (JSDisconnectedException) {
+        }
+    }
+
+    private async Task CreateAllowanceAsync(DetectionInfo detection) {
+        var dialog = await Dialogs.ShowAsync<ExceptionDialog>("Create an exception",
+            new DialogParameters<ExceptionDialog> { { d => d.Detection, detection } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false, Data: AllowanceRequest request }
+            && await RunAsync(new CreateScanAllowance(detection.Id, request.Days, request.Reason, await ActorAsync()),
+                $"Exception created for {detection.Rule} on {detection.Server}.")) {
+            await LoadSettingsAsync();
+            await LoadDetectionsAsync();
+        }
+    }
+
+    private async Task SetStatusAsync(IReadOnlyList<DetectionInfo> detections, DetectionStatus status) {
+        var before = detections.Where(d => d.Status != status && d.Status != DetectionStatus.Excepted).GroupBy(d => d.Status)
+            .ToDictionary(g => g.Key, g => g.Select(d => d.Id).ToList());
+        var ids = before.Values.SelectMany(i => i).ToList();
+        if (ids.Count == 0) {
+            return;
+        }
+        var actor = await ActorAsync();
+        var result = await Bus.InvokeAsync<PromptSecurityResult>(new SetDetectionStatus(ids, status, actor));
+        if (!result.Succeeded) {
+            Snackbar.Add(result.Error ?? "The change was refused.", Severity.Error);
+            return;
+        }
+        Snackbar.Add($"{ids.Count} {(ids.Count == 1 ? "detection" : "detections")} marked {PromptSecurityView.Label(status).ToLowerInvariant()}.",
+            Severity.Success, config => {
+                config.Action = "Undo";
+                config.ActionColor = Color.Inherit;
+                config.OnClick = _ => InvokeAsync(() => UndoAsync(before, actor));
+            });
+        _selected.Clear();
+        await LoadDetectionsAsync();
+    }
+
+    private async Task UndoAsync(Dictionary<DetectionStatus, List<Guid>> before, ScanActor actor) {
+        foreach (var (status, ids) in before) {
+            await Bus.InvokeAsync<PromptSecurityResult>(new SetDetectionStatus(ids, status, actor));
+        }
+        Snackbar.Add("Undone.", Severity.Info);
+        await LoadDetectionsAsync();
+        StateHasChanged();
+    }
+
+    private async Task ListKeyAsync(KeyboardEventArgs e) {
+        if (_focused is not { } focused) {
+            return;
+        }
+        switch (e.Key) {
+            case "x":
+                Select(focused, !_selected.Contains(focused.Key));
+                break;
+            case "r":
+                var index = _groups.IndexOf(focused);
+                await SetStatusAsync([.. focused.Items], DetectionStatus.Reviewed);
+                await FocusRowAsync(Math.Min(index, _groups.Count - 1));
+                break;
+        }
+    }
+
+    private int RuleChanges => _rules.Count(r => r.Changed);
+
+    private string? Impact(RuleEdit rule) {
+        var weaker = (rule.Info.Enabled && !rule.Enabled) || rule.Action < rule.Info.Action;
+        var hits = Hits(rule.Info.Id);
+        if (!weaker || hits == 0) {
+            return null;
+        }
+        var verb = !rule.Enabled ? "gone unrecorded" : rule.Action == ScanAction.Log ? "reached the model unchanged" : "been redacted instead of blocked";
+        return $"{hits} {(hits == 1 ? "match" : "matches")} {RangeText} would have {verb}.";
+    }
+
+    private void DiscardRules() {
+        _rules = [.. _settings!.Rules.Select(r => new RuleEdit(r))];
+        _saveError = null;
+    }
+
+    private async Task SaveRulesAsync() {
+        var weakened = _rules.Where(r => r.Changed && ((r.Info.Enabled && !r.Enabled) || r.Action < r.Info.Action)).Select(r => r.Info.Name).ToList();
+        if (weakened.Count > 0) {
+            var ok = await Dialogs.ShowMessageBoxAsync("Weaken rules?",
+                $"{string.Join(" and ", weakened)} will catch or stop less than before. This is recorded in the audit log.",
+                yesText: "Save rules", cancelText: "Keep editing");
+            if (ok != true) {
+                return;
+            }
+        }
+        var result = await Bus.InvokeAsync<PromptSecurityResult>(new SaveScanRules(
+            [.. _rules.Select(r => new ScanRuleSetting(r.Info.Id, r.Enabled, r.Severity, r.Action))], await ActorAsync()));
+        if (!result.Succeeded) {
+            _saveError = result.Error ?? "The rules were not saved.";
+            return;
+        }
+        _saveError = null;
+        Snackbar.Add("Rules saved. Every node uses them within seconds.", Severity.Success);
+        await LoadSettingsAsync();
+    }
+
+    private async Task RemoveAllowanceAsync(ScanAllowanceInfo allowance) {
+        var ok = await Dialogs.ShowMessageBoxAsync("Remove exception?",
+            $"{allowance.Rule} acts on this text from {allowance.Server} again.", yesText: "Remove", cancelText: "Cancel");
+        if (ok == true && await RunAsync(new RemoveScanAllowance(allowance.Id, await ActorAsync()), $"Exception for {allowance.Rule} on {allowance.Server} removed.")) {
+            await LoadSettingsAsync();
+        }
+    }
+
+    private string GroupRowClass(DetectionGroup group, int _) =>
+        (group.First.Status == DetectionStatus.Open ? "" : "neti-row-done ") + (_selected.Contains(group.Key) ? "neti-row-selected" : "");
+
+    private string RuleRowClass(RuleEdit rule, int _) => rule.Info.Id == _highlight ? "neti-row-highlight" : "";
+}

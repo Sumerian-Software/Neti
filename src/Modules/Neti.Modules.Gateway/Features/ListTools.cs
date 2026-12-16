@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
-using Neti.Abstractions.Security;
+using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
 
@@ -10,10 +10,13 @@ namespace Neti.Modules.Gateway;
 /// <summary>tools/list: every enabled server's tools as <c>&lt;server&gt;__&lt;tool&gt;</c>, as the calling user sees them.</summary>
 internal static partial class ListTools {
     public static async ValueTask<ListToolsResult> HandleAsync(
-        BackendSessions sessions, IUserConnections connections, ClaimsPrincipal? user, CancellationToken cancellationToken) {
+        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, ClaimsPrincipal? user, string? clientName,
+        CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var subject = user?.FindFirst(NetiClaims.Subject)?.Value;
-        var lists = await Task.WhenAll(servers.Values.Select(s => ListOneAsync(sessions, connections, s, subject, cancellationToken))).ConfigureAwait(false);
+        var caller = ContentScanning.Caller.From(user, clientName);
+        var lists = await Task.WhenAll(servers.Values.Select(async s => await ContentScanning.ScanToolsAsync(
+            scanner, s.Info, await ListOneAsync(sessions, connections, s, caller.Subject, cancellationToken).ConfigureAwait(false), caller,
+            cancellationToken).ConfigureAwait(false))).ConfigureAwait(false);
         return new ListToolsResult { Tools = [.. lists.SelectMany(l => l)] };
     }
 

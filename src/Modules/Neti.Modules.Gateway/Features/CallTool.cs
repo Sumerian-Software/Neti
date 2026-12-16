@@ -8,6 +8,7 @@ using ModelContextProtocol.Server;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
 using Neti.Modules.Connections.Contracts;
+using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Gateway;
@@ -15,7 +16,8 @@ namespace Neti.Modules.Gateway;
 /// <summary>tools/call: routes <c>&lt;server&gt;__&lt;tool&gt;</c> to the server, as the calling user where the server acts as them.</summary>
 internal static partial class CallTool {
     public static async ValueTask<CallToolResult> HandleAsync(
-        BackendSessions sessions, IUserConnections connections, ClaimsPrincipal? user, CallToolRequestParams request, bool urlElicitation, CancellationToken cancellationToken) {
+        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, ClaimsPrincipal? user, string? clientName,
+        CallToolRequestParams request, bool urlElicitation, CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var separator = request.Name.IndexOf(McpServerNames.ToolSeparator, StringComparison.Ordinal);
         if (separator <= 0 || !servers.TryGetValue(request.Name[..separator], out var server)) {
@@ -53,8 +55,17 @@ internal static partial class CallTool {
             }
         }
 
+        var caller = ContentScanning.Caller.From(user, clientName);
+        var (arguments, refused) = await ContentScanning.ScanArgumentsAsync(scanner, info, forwarded.Name, forwarded.Arguments, caller, cancellationToken)
+            .ConfigureAwait(false);
+        if (refused is not null) {
+            return refused;
+        }
+        forwarded.Arguments = arguments;
+
+        CallToolResult result;
         try {
-            return await backend.CallToolAsync(forwarded, cancellationToken).ConfigureAwait(false);
+            result = await backend.CallToolAsync(forwarded, cancellationToken).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException and not McpException) {
             if (subject is not null) {
                 var access = await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false);
@@ -65,6 +76,7 @@ internal static partial class CallTool {
             LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);
             return ConnectTools.Error($"Backend \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
         }
+        return await ContentScanning.ScanResultAsync(scanner, info, forwarded.Name, result, caller, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<bool> HasToolAsync(Backend backend, string name, CancellationToken cancellationToken) {

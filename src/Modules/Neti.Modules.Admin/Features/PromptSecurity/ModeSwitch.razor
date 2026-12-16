@@ -1,0 +1,39 @@
+@using Neti.Modules.PromptSecurity.Contracts
+
+<div role="radiogroup" aria-label="@Label" class="neti-segmented" @onkeydown="KeyAsync">
+    @for (var i = 0; i < Modes.Length; i++) {
+        var mode = Modes[i];
+        var index = i;
+        var selected = mode == Value;
+        <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)"
+                class="@($"neti-segment neti-segment-{mode.ToString().ToLowerInvariant()}{(selected ? " selected" : "")}")"
+                @ref="_refs[index]" @onclick="() => ValueChanged.InvokeAsync(mode)">
+            @mode
+        </button>
+    }
+</div>
+
+@code {
+    private static readonly ScanMode[] Modes = [ScanMode.Off, ScanMode.Monitor, ScanMode.Enforce];
+    private readonly ElementReference[] _refs = new ElementReference[3];
+    private int _focus = -1;
+
+    [Parameter]
+    public ScanMode Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ScanMode> ValueChanged { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Scan mode";
+
+    private async Task KeyAsync(KeyboardEventArgs e) {
+        var step = e.Key switch { "ArrowRight" or "ArrowDown" => 1, "ArrowLeft" or "ArrowUp" => -1, _ => 0 };
+        if (step == 0) {
+            return;
+        }
+        var from = _focus < 0 ? (int)Value : _focus;
+        _focus = Math.Clamp(from + step, 0, Modes.Length - 1);
+        await _refs[_focus].FocusAsync();
+    }
+}

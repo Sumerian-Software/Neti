@@ -17,6 +17,7 @@ src/
     Neti.Modules.Auth/            OAuth 2.1 authorization server, upstream sign-in, admin and account sign-in
     Neti.Modules.Connections/     users' own accounts on backend servers: OAuth client, encrypted token vault (+ .Contracts)
     Neti.Modules.Gateway/         the /mcp endpoint; routes to registered servers, audits every call
+    Neti.Modules.PromptSecurity/  scans tool arguments, results and descriptions for prompt injection (+ .Contracts)
     Neti.Modules.Registry/        MCP servers in Postgres, changed by audited commands (+ .Contracts)
 ```
 
@@ -114,6 +115,19 @@ A server whose authentication is **OAuth, per user** runs every call as the pers
 Registering a server is trusting it with the calls it receives. Without the allowlist, a server that is itself hostile could still bounce a user to another authorization server they use, unless that one returns `iss`; set the allowlist to rule that out. Connects, refusals, registrations, failed refreshes and disconnects are all audited. Clients that support URL elicitation (MCP 2025-11-25) receive the link as an elicitation; others get it in the tool result.
 
 Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, which includes Claude Desktop) keep a session with the gateway, and when the user connects or disconnects a server, or an administrator changes the server list, the gateway sends their sessions `notifications/tools/list_changed` so the new tools appear without restarting the client. Clients on the stateless 2026-07-28 revision are served without a session. With Redis configured, a session can continue on another node, but only for the user who opened it.
+
+## Prompt security
+
+The gateway scans what passes through it for prompt injection: tool arguments on the way to a server, tool results on the way back, and the tool descriptions servers publish. Administrators run it from **Prompt security** in the admin UI.
+
+- **Modes.** Off scans nothing. Monitor records detections and changes nothing (the default on a new install, so you can see what the rules catch first); the admin UI shows them as "would block" or "would redact", and switching to Enforce shows how many recent detections that would have acted on. Enforce applies each rule's action. Each server can have its own mode, which wins over the gateway's. Weakening a mode needs a reason, recorded with the person's name.
+- **Rules.** Six built-in rules: instruction override, hidden text (zero-width, bidirectional and tag characters, terminal escapes, HTML comments addressed to the model), cross-tool instructions, exfiltration links, secrets in arguments, and role-play jailbreaks. Each can be switched off, and its severity and action (Log, Redact or Block) changed. Redact replaces the match with `[redacted by Neti: <rule>]` before the model or server sees it; Block refuses the call and tells the client why, and a tool whose description is blocked is left out of the tool list.
+- **Fail mode.** If the scanner itself fails on a call under Enforce, the call is refused unless the fail mode is set to let calls through, which needs a reason. Each failure is audited (`promptsecurity.scan.failed`).
+- **Detections.** Every match is recorded with who made the call, through which client (the name the MCP client gave when it opened its session, and its OAuth client id) and tool, what the rule said and what actually happened, in the `prompt_security` schema. Credential matches are masked before they are stored. Detections are triaged (open, reviewed, false positive) and kept for `Neti:PromptSecurity:DetectionRetention` (90 days). A changed tool description is recorded once a day, not on every listing.
+- **Exceptions.** An administrator can let one rule ignore one exact text on one server for up to a year, with a reason. Credentials can't be excepted.
+- **Performance.** The policy lives in memory on every node and is reloaded on every node when it changes, so a scan never reads the database. Detections and scan counts are written in the background. The admin page shows each node's p95 scan time.
+
+Settings changes, exceptions and triage are audited (`promptsecurity.*`), and every detection is also an audit event (`promptsecurity.detection`), so they reach the audit export too.
 
 ## Messaging and Redis
 

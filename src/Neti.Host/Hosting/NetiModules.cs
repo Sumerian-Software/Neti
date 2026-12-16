@@ -4,6 +4,7 @@ using Neti.Modules.Audit;
 using Neti.Modules.Auth;
 using Neti.Modules.Connections;
 using Neti.Modules.Gateway;
+using Neti.Modules.PromptSecurity;
 using Neti.Modules.Registry;
 
 namespace Neti.Host.Hosting;
@@ -14,6 +15,7 @@ internal static class NetiModules {
         new AuthModule(),
         new RegistryModule(),
         new ConnectionsModule(),
+        new PromptSecurityModule(),
         new GatewayModule(),
         new AdminModule(),
     ];

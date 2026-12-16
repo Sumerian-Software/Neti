@@ -135,6 +135,12 @@
           "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )"
         }
       },
+      "neti.modules.promptsecurity.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
       "neti.modules.registry.contracts": {
         "type": "Project",
         "dependencies": {

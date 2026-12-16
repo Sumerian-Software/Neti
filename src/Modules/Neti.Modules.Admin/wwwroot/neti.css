@@ -1,0 +1,615 @@
+@font-face {
+  font-family: "FiraCode Nerd Font";
+  src: url("fonts/FiraCodeNerdFont-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "FiraCode Nerd Font";
+  src: url("fonts/FiraCodeNerdFont-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "FiraCode Nerd Font";
+  src: url("fonts/FiraCodeNerdFont-SemiBold.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+}
+
+.mud-appbar {
+  border-bottom: 0;
+}
+
+.mud-appbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 4px;
+  background: linear-gradient(to right,
+    var(--mud-palette-primary) 0 25%,
+    var(--mud-palette-tertiary) 25% 50%,
+    var(--mud-palette-secondary) 50% 75%,
+    var(--mud-palette-error) 75% 100%);
+}
+
+.neti-brand {
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.neti-brand .neti-prompt {
+  color: var(--mud-palette-tertiary);
+  margin-right: .5ch;
+}
+
+.mud-drawer .mud-navmenu {
+  padding-top: .5rem;
+}
+
+.mud-drawer {
+  border-right: 1px solid var(--mud-palette-lines-default);
+}
+
+.mud-paper.mud-elevation-1,
+.mud-table.mud-elevation-1 {
+  box-shadow: none;
+  border: 1px solid var(--mud-palette-lines-default);
+}
+
+.mud-table-root .mud-table-head .mud-table-cell {
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--mud-palette-text-secondary);
+}
+
+.mud-button-root .mud-button-label {
+  letter-spacing: .04em;
+}
+
+.mud-chip,
+.mud-chip.mud-chip-size-small {
+  border-radius: 2px;
+}
+
+code {
+  font-family: inherit;
+  color: var(--mud-palette-primary);
+}
+
+.mud-nav-link.active {
+  border-left: 3px solid var(--mud-palette-secondary);
+}
+
+#blazor-error-ui {
+  background: var(--mud-palette-warning);
+  color: var(--mud-palette-warning-text);
+  bottom: 0;
+  display: none;
+  left: 0;
+  padding: .6rem 1.25rem .7rem;
+  position: fixed;
+  width: 100%;
+  z-index: 2000;
+}
+
+.neti-tabs .mud-tabs-tabbar {
+  border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.neti-excerpt {
+  font-family: inherit;
+  font-size: .8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  padding: .75rem 1rem;
+  background: var(--mud-palette-background-gray);
+  border-left: 3px solid var(--mud-palette-secondary);
+}
+
+.neti-excerpt mark {
+  background: color-mix(in srgb, var(--mud-palette-error) 22%, transparent);
+  color: inherit;
+  outline: 1px solid var(--mud-palette-error);
+}
+
+.neti-facts th {
+  width: 7rem;
+  text-align: left;
+  color: var(--mud-palette-text-secondary);
+  font-weight: 500;
+}
+
+
+:focus-visible,
+.mud-button-root:focus-visible,
+.mud-chip:focus-visible,
+.mud-nav-link:focus-visible {
+  outline: 2px solid var(--mud-palette-primary);
+  outline-offset: 2px;
+}
+
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
+.mud-select:focus-within .mud-input,
+.mud-input-control:focus-within .mud-input {
+  outline: 2px solid var(--mud-palette-primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--mud-palette-primary) 28%, transparent);
+}
+
+.mud-typography-caption {
+  color: var(--mud-palette-text-secondary);
+}
+
+.mud-snackbar {
+  border-radius: 2px;
+  font-family: inherit;
+}
+
+kbd {
+  font-family: inherit;
+  font-size: .7rem;
+  padding: 0 .3rem;
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 2px;
+}
+
+.neti-measure {
+  max-width: 75ch;
+  text-wrap: pretty;
+}
+
+.neti-small {
+  font-size: .82rem;
+}
+
+.neti-break {
+  word-break: break-all;
+}
+
+.neti-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.neti-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--mud-palette-lines-inputs);
+  border-radius: 2px;
+}
+
+.neti-segment {
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 500;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  padding: 6px 1.1rem;
+  background: transparent;
+  color: var(--mud-palette-text-secondary);
+  border: 0;
+  cursor: pointer;
+}
+
+.neti-segment + .neti-segment {
+  border-left: 1px solid var(--mud-palette-lines-inputs);
+}
+
+.neti-segment:hover {
+  background: var(--mud-palette-action-default-hover);
+}
+
+.neti-segment.selected {
+  color: var(--mud-palette-primary-text);
+  background: var(--mud-palette-primary);
+}
+
+.neti-segment-monitor.selected {
+  background: var(--mud-palette-warning);
+  color: var(--mud-palette-warning-text);
+}
+
+.neti-segment-off.selected {
+  background: var(--mud-palette-error);
+  color: var(--mud-palette-error-text);
+}
+
+.neti-banner {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .6rem 1rem;
+  margin: .25rem 0 1rem;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: .85rem;
+}
+
+.neti-banner > div {
+  flex: 1;
+}
+
+.neti-banner-monitor {
+  color: var(--mud-palette-warning-darken);
+  background: color-mix(in srgb, var(--mud-palette-warning) 12%, var(--mud-palette-surface));
+}
+
+.neti-banner-off {
+  color: var(--mud-palette-error-darken);
+  background: color-mix(in srgb, var(--mud-palette-error) 12%, var(--mud-palette-surface));
+}
+
+.mud-theme-dark .neti-banner-monitor,
+.mud-theme-dark .neti-banner-off {
+  color: var(--mud-palette-text-primary);
+}
+
+.neti-help {
+  margin: .5rem 0 0;
+  padding-left: 1.25rem;
+  font-size: .82rem;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-help li + li {
+  margin-top: .35rem;
+}
+
+.neti-health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1.5rem;
+  margin: 1rem 0 .5rem;
+  font-size: .82rem;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-health > span {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+
+.neti-inline-select {
+  flex: 0 0 auto;
+  min-width: 9rem;
+  margin: 0 !important;
+}
+
+.neti-inline-select .mud-input,
+.neti-compact-select .mud-input {
+  font-size: .82rem;
+}
+
+.neti-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  margin-bottom: 1rem;
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 2px;
+  background: var(--mud-palette-surface);
+}
+
+.neti-summary-scanned,
+.neti-summary-item {
+  padding: .7rem 1.1rem;
+  font-size: .82rem;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-summary-scanned {
+  border-right: 1px solid var(--mud-palette-lines-default);
+  display: flex;
+  align-items: center;
+}
+
+.neti-summary-item {
+  font-family: inherit;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--mud-palette-table-lines);
+  cursor: pointer;
+  text-align: left;
+}
+
+.neti-summary-item:hover {
+  background: var(--mud-palette-table-hover);
+}
+
+.neti-summary-item.active {
+  color: var(--mud-palette-text-primary);
+  box-shadow: inset 0 -2px 0 var(--mud-palette-primary);
+}
+
+.neti-summary-count {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-right: .35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mud-default-text {
+  color: var(--mud-palette-text-primary);
+}
+
+.neti-filter-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.neti-filter-chips .mud-chip-outlined {
+  color: var(--mud-palette-text-secondary);
+  border-color: var(--mud-palette-lines-inputs);
+}
+
+.neti-search {
+  max-width: 18rem;
+}
+
+.neti-critical {
+  font-weight: 600;
+}
+
+.neti-row-open {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--mud-palette-lines-inputs);
+  text-underline-offset: 3px;
+}
+
+.neti-row-open:hover {
+  color: var(--mud-palette-primary);
+}
+
+.neti-row-done td {
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-row-highlight td {
+  background: color-mix(in srgb, var(--mud-palette-primary) 10%, transparent);
+}
+
+.neti-bulkbar,
+.neti-savebar {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .5rem 1rem;
+  font-size: .82rem;
+  background: var(--mud-palette-background-gray);
+  border-top: 1px solid var(--mud-palette-lines-default);
+  border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.neti-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  border-bottom: 0;
+  border-top: 2px solid var(--mud-palette-primary);
+}
+
+.neti-empty {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+
+.neti-hint {
+  vertical-align: middle;
+  font-size: 1rem !important;
+  margin-left: .15rem;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-hidden-char {
+  font-size: .7rem;
+  padding: 0 .2rem;
+  margin: 0 .1rem;
+  color: var(--mud-palette-error);
+  border: 1px dashed var(--mud-palette-error);
+  border-radius: 2px;
+}
+
+.neti-diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.neti-diff ins {
+  text-decoration: none;
+  background: color-mix(in srgb, var(--mud-palette-error) 22%, transparent);
+  outline: 1px solid var(--mud-palette-error);
+}
+
+.neti-narrow {
+  display: none !important;
+}
+
+@media (max-width: 1279px) {
+  .mud-table .neti-wide {
+    display: none;
+  }
+
+  .neti-narrow {
+    display: block !important;
+  }
+}
+
+.neti-segmented button.neti-segment:focus-visible,
+button.neti-summary-item:focus-visible,
+button.neti-row-open:focus-visible,
+.neti-linkbtn:focus-visible {
+  outline: 2px solid var(--mud-palette-primary) !important;
+  outline-offset: 2px;
+}
+
+.neti-detections tr:has(.neti-row-open:focus-visible) td {
+  background: color-mix(in srgb, var(--mud-palette-primary) 12%, transparent);
+}
+
+.neti-detections tr.neti-row-selected td {
+  background: color-mix(in srgb, var(--mud-palette-primary) 6%, transparent);
+}
+
+.mud-button-root.neti-linkbtn {
+  color: var(--mud-palette-primary);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  min-width: 0;
+  padding: 0 .25rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mud-button-root.neti-linkbtn.neti-inline {
+  font-size: inherit;
+  vertical-align: baseline;
+}
+
+.neti-policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 1.5rem;
+}
+
+.neti-policy > div {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+}
+
+.neti-policy-label {
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-policy-select {
+  min-width: 11rem;
+  margin: 0 !important;
+}
+
+.neti-policy-select .mud-input {
+  font-size: .82rem;
+}
+
+.mud-chip.neti-would {
+  border-style: dashed;
+}
+
+.mud-chip.neti-severity {
+  color: var(--mud-palette-text-primary);
+  border-color: var(--mud-palette-lines-inputs);
+}
+
+.neti-filter-chips .mud-chip.neti-filter-off {
+  color: var(--mud-palette-text-secondary);
+  border-color: var(--mud-palette-lines-inputs);
+}
+
+.neti-filter-chips .mud-chip.neti-filter-on {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--mud-palette-primary) 10%, transparent);
+}
+
+.neti-count {
+  font-size: .72rem;
+  font-weight: 600;
+  margin-left: .4rem;
+  padding: 0 .3rem;
+  border: 1px solid var(--mud-palette-lines-inputs);
+  border-radius: 2px;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-ellipsis {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.neti-empty {
+  padding: 1rem;
+}
+
+.neti-left-empty .mud-table-empty-row td,
+.neti-left-empty .mud-table-empty-row div {
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.neti-left-empty .mud-table-empty-row .mud-typography {
+  padding: .75rem 1rem;
+}
+
+.neti-server-mode {
+  width: 14rem;
+  flex: 0 0 auto;
+}
+
+.neti-summary-range {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  padding: 0 1rem;
+}
+
+.neti-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: 1.25rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+@media (max-width: 1279px) {
+  .neti-detections.mud-table-dense * .mud-table-row .mud-table-cell {
+    padding-inline-start: 8px;
+    padding-inline-end: 8px;
+  }
+
+  .neti-detections .neti-ellipsis {
+    max-width: 9rem;
+  }
+
+  .neti-detections .mud-table-body .mud-table-cell {
+    font-size: .8rem;
+  }
+}

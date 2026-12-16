@@ -11,6 +11,8 @@
     <Project Path="src/Modules/Neti.Modules.Auth/Neti.Modules.Auth.csproj" />
     <Project Path="src/Modules/Neti.Modules.Connections/Neti.Modules.Connections.csproj" />
     <Project Path="src/Modules/Neti.Modules.Connections.Contracts/Neti.Modules.Connections.Contracts.csproj" />
+    <Project Path="src/Modules/Neti.Modules.PromptSecurity/Neti.Modules.PromptSecurity.csproj" />
+    <Project Path="src/Modules/Neti.Modules.PromptSecurity.Contracts/Neti.Modules.PromptSecurity.Contracts.csproj" />
     <Project Path="src/Modules/Neti.Modules.Gateway/Neti.Modules.Gateway.csproj" />
     <Project Path="src/Modules/Neti.Modules.Registry/Neti.Modules.Registry.csproj" />
     <Project Path="src/Modules/Neti.Modules.Registry.Contracts/Neti.Modules.Registry.Contracts.csproj" />

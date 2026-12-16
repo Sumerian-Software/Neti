@@ -46,7 +46,7 @@
         <MudTd DataLabel="Who">
             @(context.ActorName ?? context.Actor)
             @if (context.ActorName is not null && context.Actor is not null) {
-                <MudText Typo="Typo.caption">@context.Actor</MudText>
+                <MudText Typo="Typo.caption" Class="d-block">@context.Actor</MudText>
             }
         </MudTd>
         <MudTd DataLabel="Client">@context.ClientId</MudTd>
@@ -64,6 +64,17 @@
     private string? _actor;
     private string? _target;
     private AuditOutcome? _outcome;
+
+    [SupplyParameterFromQuery(Name = "action")]
+    public string? InitialAction { get; set; }
+
+    [SupplyParameterFromQuery(Name = "target")]
+    public string? InitialTarget { get; set; }
+
+    protected override void OnInitialized() {
+        _action = InitialAction;
+        _target = InitialTarget;
+    }
 
     private async Task<TableData<AuditEntry>> LoadAsync(TableState state, CancellationToken cancellationToken) {
         var page = await AuditLog.QueryAsync(new AuditQuery(

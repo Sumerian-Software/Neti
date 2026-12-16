@@ -1,0 +1,56 @@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Review <code>@Change.Tool</code></MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3 neti-measure">
+            <code>@Server</code> now publishes a different description for this tool. Until you decide, the gateway keeps offering the pinned
+            version and the new one never reaches a model.
+        </MudText>
+        @if (Change.Finding is not null) {
+            <div class="neti-banner neti-banner-off mt-0" role="status">
+                <MudIcon Icon="@Icons.Material.Filled.GppBad" Size="Size.Small" />
+                <div>Prompt security flagged the new description: <b>@Change.Finding</b>.</div>
+            </div>
+        }
+        <div class="neti-diff">
+            <div>
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Pinned</MudText>
+                <pre class="neti-excerpt">@Change.Pinned</pre>
+            </div>
+            <div>
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Published @Ago</MudText>
+                <pre class="neti-excerpt">@Common<ins>@Added</ins></pre>
+            </div>
+        </div>
+        @if (Change.Finding is not null) {
+            <MudCheckBox @bind-Value="_understood" Color="Color.Error" Class="mt-3"
+                         Label="I've read the new description and want models to see it despite the finding." />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Error" OnClick="() => Dialog.Close(DialogResult.Ok(ToolDecision.Disable))">Disable tool</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="() => Dialog.Close(DialogResult.Ok(ToolDecision.Keep))">Keep pinned version</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="Change.Finding is not null && !_understood"
+                   OnClick="() => Dialog.Close(DialogResult.Ok(ToolDecision.Accept))">Accept new description</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private bool _understood;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public string Server { get; set; } = "";
+
+    [Parameter]
+    public ToolChange Change { get; set; } = default!;
+
+    private string Common => Change.Published.StartsWith(Change.Pinned, StringComparison.Ordinal) ? Change.Pinned : "";
+
+    private string Added => Change.Published[Common.Length..];
+
+    private string Ago => Neti.Modules.Admin.Features.PromptSecurity.PromptSecurityView.Ago(Change.Seen);
+}

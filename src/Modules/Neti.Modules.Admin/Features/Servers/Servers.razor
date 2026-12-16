@@ -25,6 +25,7 @@
         <MudTh>Display name</MudTh>
         <MudTh>URL</MudTh>
         <MudTh>Authentication</MudTh>
+        <MudTh>Tool descriptions</MudTh>
         <MudTh>Enabled</MudTh>
         <MudTh>Last changed</MudTh>
         <MudTh></MudTh>
@@ -42,6 +43,26 @@
                 <MudText Typo="Typo.body2">None</MudText>
             }
         </MudTd>
+        <MudTd DataLabel="Tool descriptions">
+            @{ var pin = Pin(context); }
+            @switch (pin.State) {
+                case PinState.PendingReview:
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.GppMaybe"
+                               OnClick="() => ReviewAsync(context, pin)">Review change · @Neti.Modules.Admin.Features.PromptSecurity.PromptSecurityView.Ago(pin.Change!.Seen)</MudButton>
+                    break;
+                case PinState.Pinned:
+                    <span>Pinned · @pin.Tools tools</span>
+                    <MudText Typo="Typo.caption" Class="d-block">
+                        since @pin.PinnedAt.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ·
+                        <MudLink Typo="Typo.caption" OnClick="() => UnpinAsync(context, pin)">Unpin</MudLink>
+                    </MudText>
+                    break;
+                default:
+                    <span class="mud-warning-text">Not pinned · changes aren't tracked</span>
+                    <MudText Typo="Typo.caption" Class="d-block"><MudLink Typo="Typo.caption" OnClick="() => PinAsync(context, pin)">Pin now</MudLink></MudText>
+                    break;
+            }
+        </MudTd>
         <MudTd DataLabel="Enabled">
             <MudSwitch T="bool" Value="context.Enabled" ValueChanged="enabled => SetEnabledAsync(context, enabled)"
                        Color="Color.Success" aria-label="@($"Enable {context.Name}")" />
@@ -50,7 +71,7 @@
             @context.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
             <MudText Typo="Typo.caption">@context.UpdatedBy</MudText>
         </MudTd>
-        <MudTd>
+        <MudTd Style="white-space: nowrap">
             <MudIconButton Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {context.Name}")" OnClick="() => EditAsync(context)" />
             <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="@($"Delete {context.Name}")"
                            OnClick="() => DeleteAsync(context)" />
@@ -60,8 +81,58 @@
         <MudText>No servers yet. Add one to offer its tools through Neti.</MudText>
     </NoRecordsContent>
 </MudTable>
+<MudText Typo="Typo.caption" Class="d-block mt-2">
+    Pinning keeps the tool descriptions a server had when it was approved; a changed description waits for review before any model sees it.
+    The Tool descriptions column is a preview with sample data.
+</MudText>
 
 @code {
+    private readonly Dictionary<Guid, ToolDescriptionState> _pins = [];
+
+    private ToolDescriptionState Pin(McpServerInfo server) {
+        if (!_pins.TryGetValue(server.Id, out var state)) {
+            state = ToolDescriptionSamples.For(server.Name, _pins.Count);
+            _pins[server.Id] = state;
+        }
+        return state;
+    }
+
+    private async Task ReviewAsync(McpServerInfo server, ToolDescriptionState pin) {
+        var dialog = await Dialogs.ShowAsync<ToolChangeDialog>($"Review {pin.Change!.Tool}",
+            new DialogParameters<ToolChangeDialog> { { d => d.Server, server.Name }, { d => d.Change, pin.Change } },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false, Data: ToolDecision decision }) {
+            var tool = pin.Change.Tool;
+            pin.State = PinState.Pinned;
+            pin.PinnedAt = decision == ToolDecision.Accept ? DateTimeOffset.Now : pin.PinnedAt;
+            pin.Change = null;
+            Snackbar.Add(decision switch {
+                ToolDecision.Accept => $"Accepted the new description of {tool}.",
+                ToolDecision.Disable => $"Disabled {tool}; the gateway no longer offers it.",
+                _ => $"Kept the pinned description of {tool}.",
+            } + " (Preview: not saved.)", Severity.Info);
+        }
+    }
+
+    private async Task UnpinAsync(McpServerInfo server, ToolDescriptionState pin) {
+        var ok = await Dialogs.ShowMessageBoxAsync($"Unpin {server.Name}'s tool descriptions?",
+            $"Whatever {server.Name} publishes from now on reaches models without review, and changed descriptions are no longer flagged.",
+            yesText: "Unpin", cancelText: "Cancel");
+        if (ok == true) {
+            pin.State = PinState.NotPinned;
+        }
+    }
+
+    private async Task PinAsync(McpServerInfo server, ToolDescriptionState pin) {
+        var ok = await Dialogs.ShowMessageBoxAsync($"Pin {server.Name}'s tool descriptions?",
+            $"The descriptions {server.Name} publishes now become the approved baseline. Later changes wait for review before any model sees them.",
+            yesText: "Pin now", cancelText: "Cancel");
+        if (ok == true) {
+            pin.State = PinState.Pinned;
+            pin.PinnedAt = DateTimeOffset.Now;
+        }
+    }
+
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 

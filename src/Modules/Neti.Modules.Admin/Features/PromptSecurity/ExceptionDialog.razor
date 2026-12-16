@@ -1,0 +1,46 @@
+@using Neti.Modules.PromptSecurity.Contracts
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Create an exception</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Stops <b>@Detection.Rule</b> from acting on this exact text from <code>@Detection.Server</code>. Every other match of the rule,
+            and this text on any other server, is still scanned.
+        </MudText>
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Allowed text</MudText>
+        <ExcerptView Excerpt="@Detection.Match" Match="@Detection.Match" />
+        <MudSelect T="int" @bind-Value="_days" Label="Expires after" Class="mt-4" Variant="Variant.Outlined" Dense="true">
+            <MudSelectItem Value="7">7 days</MudSelectItem>
+            <MudSelectItem Value="30">30 days</MudSelectItem>
+            <MudSelectItem Value="90">90 days</MudSelectItem>
+        </MudSelect>
+        <MudTextField @bind-Value="_reason" Label="Reason" Required="true" Immediate="true" Lines="2" Variant="Variant.Outlined" Class="mt-3"
+                      MaxLength="500" HelperText="Shown on the Rules tab and recorded in the audit log." />
+        @if (Detection.Severity >= Risk.High) {
+            <MudCheckBox @bind-Value="_understood" Color="Color.Error" Class="mt-2"
+                         Label="@($"I understand this lets a {Detection.Severity.ToString().ToLowerInvariant()}-severity match through.")" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="!Ready" OnClick="Create">Create exception</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private int _days = 30;
+    private string? _reason;
+    private bool _understood;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public DetectionInfo Detection { get; set; } = default!;
+
+    private bool Ready => !string.IsNullOrWhiteSpace(_reason) && (Detection.Severity < Risk.High || _understood);
+
+    private void Create() => Dialog.Close(DialogResult.Ok(new AllowanceRequest(_days, _reason!.Trim())));
+}
