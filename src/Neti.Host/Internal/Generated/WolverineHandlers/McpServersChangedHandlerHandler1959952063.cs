@@ -9,13 +9,15 @@ namespace Internal.Generated.WolverineHandlers
     public sealed class McpServersChangedHandlerHandler1959952063 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Gateway.BackendSessions _backendSessions;
+        private readonly Neti.Modules.Gateway.ClientSessions _clientSessions;
 
-        public McpServersChangedHandlerHandler1959952063(Neti.Modules.Gateway.BackendSessions backendSessions)
+        public McpServersChangedHandlerHandler1959952063(Neti.Modules.Gateway.BackendSessions backendSessions, Neti.Modules.Gateway.ClientSessions clientSessions)
         {
             _backendSessions = backendSessions;
+            _clientSessions = clientSessions;
         }
 
-        public override System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
+        public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
         {
             // The actual message body
             var mcpServersChanged = (Neti.Modules.Registry.Contracts.McpServersChanged)context.Envelope.Message;
@@ -24,9 +26,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Gateway.McpServersChangedHandler");
             
             // The actual message execution
-            Neti.Modules.Gateway.McpServersChangedHandler.Handle(mcpServersChanged, _backendSessions);
-
-            return System.Threading.Tasks.Task.CompletedTask;
+            await Neti.Modules.Gateway.McpServersChangedHandler.Handle(mcpServersChanged, _backendSessions, _clientSessions).ConfigureAwait(false);
         }
     }
 

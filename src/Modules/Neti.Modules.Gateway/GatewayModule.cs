@@ -1,9 +1,11 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using Neti.Abstractions.Modules;
 using Neti.Abstractions.Security;
@@ -39,8 +41,24 @@ public sealed class GatewayModule : INetiModule {
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
-        services.AddMcpServer(o => o.ServerInfo = new Implementation { Name = "neti", Version = version })
-            .WithHttpTransport()
+        services.AddSingleton(sp => new ClientSessions(sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ClientSessions>>()));
+        // Clients on protocol 2025-11-25 and earlier (Claude Desktop among them) only learn of new tools through a session.
+#pragma warning disable MCP9006, MCPEXP002
+        services.AddOptions<HttpServerTransportOptions>().Configure<IServiceProvider>((o, sp) => {
+            if (sp.GetService<IDistributedCache>() is { } cache) {
+                o.SessionMigrationHandler = new SessionMigration(cache, o.IdleTimeout);
+            }
+        });
+
+        services.AddMcpServer(o => {
+                o.ServerInfo = new Implementation { Name = "neti", Version = version };
+                o.Capabilities = new ServerCapabilities { Tools = new ToolsCapability { ListChanged = true } };
+            })
+            .WithHttpTransport(o => {
+                o.SessionMode = HttpServerSessionMode.StatefulForInitializeClients;
+                o.RunSessionHandler = (http, server, ct) => http.RequestServices.GetRequiredService<ClientSessions>().RunAsync(http, server, ct);
+            })
+#pragma warning restore MCP9006, MCPEXP002
             .WithListToolsHandler((context, ct) => ListTools.HandleAsync(
                 Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), context.User, ct))
             .WithCallToolHandler((context, ct) => CallTool.HandleAsync(

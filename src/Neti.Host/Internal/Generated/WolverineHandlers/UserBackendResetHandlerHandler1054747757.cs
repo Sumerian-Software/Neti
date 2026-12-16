@@ -9,10 +9,12 @@ namespace Internal.Generated.WolverineHandlers
     public sealed class UserBackendResetHandlerHandler1054747757 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Gateway.BackendSessions _backendSessions;
+        private readonly Neti.Modules.Gateway.ClientSessions _clientSessions;
 
-        public UserBackendResetHandlerHandler1054747757(Neti.Modules.Gateway.BackendSessions backendSessions)
+        public UserBackendResetHandlerHandler1054747757(Neti.Modules.Gateway.BackendSessions backendSessions, Neti.Modules.Gateway.ClientSessions clientSessions)
         {
             _backendSessions = backendSessions;
+            _clientSessions = clientSessions;
         }
 
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
@@ -24,7 +26,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Gateway.UserBackendResetHandler");
             
             // The actual message execution
-            await Neti.Modules.Gateway.UserBackendResetHandler.Handle(userConnectionChanged, _backendSessions);
+            await Neti.Modules.Gateway.UserBackendResetHandler.Handle(userConnectionChanged, _backendSessions, _clientSessions).ConfigureAwait(false);
         }
     }
 
