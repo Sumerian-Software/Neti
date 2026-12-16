@@ -44,6 +44,8 @@ internal sealed class Policy {
             .Where(r => r.Item2)
             .Select(r => new ActiveRule(r.d, r.Item3, r.Item4))
             .ToList();
+        var custom = await db.CustomRules.AsNoTracking().Where(r => r.Enabled).ToListAsync(ct).ConfigureAwait(false);
+        rules.AddRange(custom.Select(CustomRules.ToDefinition).OfType<RuleDefinition>().Select(d => new ActiveRule(d, d.Severity, d.Action)));
         return new Policy(settings.Mode, settings.FailMode, rules, serverModes,
             [.. allowed.Select(a => (a.RuleId, a.ServerId, a.Match))], now);
     }

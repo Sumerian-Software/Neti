@@ -100,9 +100,27 @@ public interface IPromptScanner {
 /// <summary>Who made a change, for the audit trail.</summary>
 public sealed record ScanActor(string Subject, string? Name);
 
-/// <summary>A built-in rule and its current settings.</summary>
+/// <summary>How a custom rule matches.</summary>
+public enum CustomRuleKind {
+    /// <summary>Any of a list of phrases, one per line, ignoring case.</summary>
+    Phrases,
+
+    /// <summary>A regular expression, ignoring case, run in linear time (no lookarounds or backreferences).</summary>
+    Pattern,
+}
+
+/// <summary>A rule and its current settings. Kind and Pattern are set only for custom rules.</summary>
 public sealed record ScanRuleInfo(
-    string Id, string Name, string Description, IReadOnlyList<ScanPoint> Points, bool Enabled, Risk Severity, ScanAction Action, bool Secret);
+    string Id, string Name, string Description, IReadOnlyList<ScanPoint> Points, bool Enabled, Risk Severity, ScanAction Action, bool Secret,
+    bool Custom = false, CustomRuleKind? Kind = null, string? Pattern = null);
+
+/// <summary>A custom rule as an administrator defines it. Pattern holds the phrases, one per line, or the expression.</summary>
+public sealed record CustomRuleDraft(
+    string Name, string? Description, CustomRuleKind Kind, string Pattern, IReadOnlyList<ScanPoint> Points, Risk Severity, ScanAction Action,
+    bool Secret);
+
+/// <summary>What a custom rule would match in sample text, or why it can't be used.</summary>
+public sealed record RuleTestResult(string? Error, IReadOnlyList<string> Matches);
 
 /// <summary>A scoped allowance: one rule ignores one exact text on one server until it expires.</summary>
 public sealed record ScanAllowanceInfo(
@@ -166,6 +184,9 @@ public interface IPromptSecurityQueries {
 
     /// <summary>This node's scanner health.</summary>
     ScannerHealth Health { get; }
+
+    /// <summary>Checks a custom rule and runs it over sample text, without saving anything.</summary>
+    RuleTestResult TestCustomRule(CustomRuleDraft rule, string sample);
 }
 
 /// <summary>Set the gateway mode. A reason is required when it weakens scanning.</summary>
@@ -182,6 +203,15 @@ public sealed record ScanRuleSetting(string Id, bool Enabled, Risk Severity, Sca
 
 /// <summary>Save rule settings.</summary>
 public sealed record SaveScanRules(IReadOnlyList<ScanRuleSetting> Rules, ScanActor Actor);
+
+/// <summary>Add a custom rule.</summary>
+public sealed record CreateCustomRule(CustomRuleDraft Rule, ScanActor Actor);
+
+/// <summary>Change a custom rule.</summary>
+public sealed record UpdateCustomRule(string Id, CustomRuleDraft Rule, ScanActor Actor);
+
+/// <summary>Remove a custom rule and its exceptions. Its detections are kept.</summary>
+public sealed record DeleteCustomRule(string Id, ScanActor Actor);
 
 /// <summary>Move detections to a triage status.</summary>
 public sealed record SetDetectionStatus(IReadOnlyList<Guid> Ids, DetectionStatus Status, ScanActor Actor);

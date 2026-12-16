@@ -782,3 +782,16 @@ main:focus {
     transition: none !important;
   }
 }
+
+.neti-mono-input textarea,
+.neti-mono-input input {
+  font-family: inherit;
+}
+
+mark.neti-test-match {
+  background: color-mix(in srgb, var(--mud-palette-error) 18%, transparent);
+  color: inherit;
+  outline: 1px solid var(--mud-palette-error);
+  margin-right: .4rem;
+  padding: 0 .2rem;
+}

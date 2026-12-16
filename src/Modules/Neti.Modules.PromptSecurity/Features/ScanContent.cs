@@ -110,6 +110,7 @@ internal sealed partial class PromptScanner(
                 Tool = request.Tool,
                 Point = request.Point,
                 RuleId = definition.Id,
+                RuleName = definition.Name,
                 Severity = finding.Rule.Severity,
                 RuleAction = finding.Rule.Action,
                 Mode = mode,

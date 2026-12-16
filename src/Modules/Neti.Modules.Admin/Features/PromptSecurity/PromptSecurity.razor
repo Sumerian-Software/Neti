@@ -249,7 +249,11 @@
                 <div>The gateway is in @_settings.Mode. Actions below are @(_settings.Mode == ScanMode.Off ? "not applied, and nothing is scanned." : "recorded as “would block” or “would redact”, not applied.") Servers set to Enforce still apply them.</div>
             </div>
         }
-        <MudText Typo="Typo.body2" Class="pa-3 neti-measure">Rule actions apply where the effective mode is Enforce. Changes reach every node when you save them.</MudText>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Wrap="Wrap.Wrap">
+            <MudText Typo="Typo.body2" Class="neti-measure">Rule actions apply where the effective mode is Enforce. Changes reach every node when you save them.</MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditCustomRuleAsync(null)">Add custom rule</MudButton>
+        </MudStack>
         <MudTable Items="_rules" Dense="true" Elevation="0" RowClassFunc="RuleRowClass" Loading="_settings is null">
             <HeaderContent>
                 <MudTh>On</MudTh>
@@ -264,11 +268,17 @@
                     <MudTooltip Text="@ActionHelp" ShowOnFocus="true"><MudIconButton Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Class="neti-hint-btn" aria-label="@($"About actions: {ActionHelp}")" /></MudTooltip>
                 </MudTh>
                 <MudTh Style="white-space: nowrap">Hits (@PromptSecurityView.Range(_rangeDays))</MudTh>
+                <MudTh><span class="neti-visually-hidden">Edit</span></MudTh>
             </HeaderContent>
             <RowTemplate>
                 <MudTd DataLabel="On"><MudSwitch T="bool" @bind-Value="context.Enabled" Color="Color.Primary" aria-label="@($"Enable {context.Info.Name}")" /></MudTd>
                 <MudTd DataLabel="Rule">
-                    <MudText Typo="Typo.body1">@context.Info.Name</MudText>
+                    <MudText Typo="Typo.body1">
+                        @context.Info.Name
+                        @if (context.Info.Custom) {
+                            <span class="neti-count" title="@(context.Info.Kind == CustomRuleKind.Pattern ? "Custom rule: regular expression" : "Custom rule: phrases")">custom</span>
+                        }
+                    </MudText>
                     <MudText Typo="Typo.caption" Class="d-block">@context.Info.Description</MudText>
                     @if (Impact(context) is { } impact) {
                         <MudText Typo="Typo.caption" Class="d-block mud-warning-text">@impact</MudText>
@@ -292,6 +302,12 @@
                 <MudTd DataLabel="Hits">
                     <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn" OnClick="() => ShowRuleHitsAsync(context.Info.Id)"
                                aria-label="@($"Show {Hits(context.Info.Id)} {context.Info.Name} detections")">@Hits(context.Info.Id)</MudButton>
+                </MudTd>
+                <MudTd Style="white-space: nowrap">
+                    @if (context.Info.Custom) {
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Edit {context.Info.Name}")" OnClick="() => EditCustomRuleAsync(context.Info)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="@($"Delete {context.Info.Name}")" OnClick="() => DeleteCustomRuleAsync(context.Info)" />
+                    }
                 </MudTd>
             </RowTemplate>
         </MudTable>
@@ -468,9 +484,31 @@
     private string RangeText => _rangeDays == 1 ? "in the last 24 hours" : $"in the last {_rangeDays} days";
 
     private async Task LoadSettingsAsync() {
+        var pending = _rules.Where(r => r.Changed).ToDictionary(r => r.Info.Id);
         _settings = await Queries.GetSettingsAsync(CancellationToken.None);
-        _rules = [.. _settings.Rules.Select(r => new RuleEdit(r))];
+        _rules = [.. _settings.Rules.Select(r => pending.GetValueOrDefault(r.Id) is { } edit && edit.Info == r
+            ? new RuleEdit(r) { Enabled = edit.Enabled, Severity = edit.Severity, Action = edit.Action }
+            : new RuleEdit(r))];
         _health = Queries.Health;
+    }
+
+    private async Task EditCustomRuleAsync(ScanRuleInfo? rule) {
+        var dialog = await Dialogs.ShowAsync<CustomRuleDialog>(rule is null ? "Add a custom rule" : $"Edit {rule.Name}",
+            new DialogParameters<CustomRuleDialog> { { d => d.Rule, rule }, { d => d.Actor, await ActorAsync() } },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true });
+        if (await dialog.Result is { Canceled: false, Data: string name }) {
+            Snackbar.Add(rule is null ? $"Added {name}. Every node uses it within seconds." : $"Saved {name}.", Severity.Success);
+            await LoadSettingsAsync();
+        }
+    }
+
+    private async Task DeleteCustomRuleAsync(ScanRuleInfo rule) {
+        var ok = await Dialogs.ShowMessageBoxAsync($"Delete {rule.Name}?",
+            "It stops matching on every node and its exceptions are removed. Detections it already recorded are kept.",
+            yesText: "Delete rule", cancelText: "Cancel");
+        if (ok == true && await RunAsync(new DeleteCustomRule(rule.Id, await ActorAsync()), $"Deleted {rule.Name}.")) {
+            await LoadSettingsAsync();
+        }
     }
 
     /// <summary>What a reload needs: filters change only the list, triage also changes the totals, the range changes everything.</summary>

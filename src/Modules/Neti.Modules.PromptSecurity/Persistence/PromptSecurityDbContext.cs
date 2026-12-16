@@ -92,6 +92,9 @@ internal sealed class DetectionRecord {
 
     public string RuleId { get; set; } = "";
 
+    /// <summary>The rule's name when this was recorded, so history survives a custom rule being renamed or deleted.</summary>
+    public string? RuleName { get; set; }
+
     public Risk Severity { get; set; }
 
     public ScanAction RuleAction { get; set; }
@@ -111,6 +114,42 @@ internal sealed class DetectionRecord {
     public DetectionStatus Status { get; set; }
 
     public List<string> History { get; set; } = [];
+}
+
+internal sealed class CustomRuleRecord {
+    public string Id { get; set; } = "";
+
+    public string Name { get; set; } = "";
+
+    public string? Description { get; set; }
+
+    public CustomRuleKind Kind { get; set; }
+
+    public string Pattern { get; set; } = "";
+
+    public bool CheckArguments { get; set; }
+
+    public bool CheckResults { get; set; }
+
+    public bool CheckDescriptions { get; set; }
+
+    public bool Enabled { get; set; } = true;
+
+    public Risk Severity { get; set; }
+
+    public ScanAction Action { get; set; }
+
+    public bool Secret { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+
+    public uint Version { get; set; }
 }
 
 internal sealed class ScanCountRecord {
@@ -133,6 +172,8 @@ internal sealed class PromptSecurityDbContext(DbContextOptions<PromptSecurityDbC
     public DbSet<DetectionRecord> Detections => Set<DetectionRecord>();
 
     public DbSet<ScanCountRecord> ScanCounts => Set<ScanCountRecord>();
+
+    public DbSet<CustomRuleRecord> CustomRules => Set<CustomRuleRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
         modelBuilder.HasDefaultSchema(Schema);
@@ -194,6 +235,7 @@ internal sealed class PromptSecurityDbContext(DbContextOptions<PromptSecurityDbC
             e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(256);
             e.Property(x => x.Point).HasColumnName("point").HasConversion<string>().HasMaxLength(24);
             e.Property(x => x.RuleId).HasColumnName("rule_id").HasMaxLength(64);
+            e.Property(x => x.RuleName).HasColumnName("rule_name").HasMaxLength(60);
             e.Property(x => x.Severity).HasColumnName("severity").HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.RuleAction).HasColumnName("rule_action").HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.Mode).HasColumnName("mode").HasConversion<string>().HasMaxLength(16);
@@ -207,6 +249,28 @@ internal sealed class PromptSecurityDbContext(DbContextOptions<PromptSecurityDbC
             e.HasIndex(x => new { x.Status, x.At });
             e.HasIndex(x => new { x.RuleId, x.At });
             e.HasIndex(x => new { x.ServerId, x.At });
+        });
+        modelBuilder.Entity<CustomRuleRecord>(e => {
+            e.ToTable("custom_rules");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").HasMaxLength(64);
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(60);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(300);
+            e.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Pattern).HasColumnName("pattern").HasMaxLength(Neti.Modules.PromptSecurity.CustomRules.MaxPattern);
+            e.Property(x => x.CheckArguments).HasColumnName("check_arguments");
+            e.Property(x => x.CheckResults).HasColumnName("check_results");
+            e.Property(x => x.CheckDescriptions).HasColumnName("check_descriptions");
+            e.Property(x => x.Enabled).HasColumnName("enabled");
+            e.Property(x => x.Severity).HasColumnName("severity").HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Action).HasColumnName("action").HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Secret).HasColumnName("secret");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(256);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.Property(x => x.Version).IsRowVersion();
         });
         modelBuilder.Entity<ScanCountRecord>(e => {
             e.ToTable("scan_counts");

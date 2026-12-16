@@ -17,7 +17,7 @@ partial class PromptSecurityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216214629_DetectionClientName";
+    public override string LastMigrationId => "20261216223846_CustomRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -83,6 +83,102 @@ partial class PromptSecurityDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("RuleId", "ServerId");
 
                 b.ToTable("allowances", "prompt_security");
+            });
+
+        modelBuilder.Entity("Neti.Modules.PromptSecurity.CustomRuleRecord", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("id");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("action");
+
+                b.Property<bool>("CheckArguments")
+                    .HasColumnType("boolean")
+                    .HasColumnName("check_arguments");
+
+                b.Property<bool>("CheckDescriptions")
+                    .HasColumnType("boolean")
+                    .HasColumnName("check_descriptions");
+
+                b.Property<bool>("CheckResults")
+                    .HasColumnType("boolean")
+                    .HasColumnName("check_results");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("created_by");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("description");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("enabled");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Pattern")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("pattern");
+
+                b.Property<bool>("Secret")
+                    .HasColumnType("boolean")
+                    .HasColumnName("secret");
+
+                b.Property<string>("Severity")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("severity");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UpdatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("updated_by");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("custom_rules", "prompt_security");
             });
 
         modelBuilder.Entity("Neti.Modules.PromptSecurity.DetectionRecord", b =>
@@ -152,6 +248,11 @@ partial class PromptSecurityDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("rule_id");
+
+                b.Property<string>("RuleName")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("rule_name");
 
                 b.Property<bool>("Secret")
                     .HasColumnType("boolean")

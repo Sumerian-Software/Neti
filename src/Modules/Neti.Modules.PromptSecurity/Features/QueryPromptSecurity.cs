@@ -9,6 +9,13 @@ internal sealed class PromptSecurityQueries(
     PromptSecurityStore store, IMcpServerDirectory directory, ScanStats stats, TimeProvider time) : IPromptSecurityQueries {
     public ScannerHealth Health => stats.Health;
 
+    public RuleTestResult TestCustomRule(CustomRuleDraft rule, string sample) {
+        ArgumentNullException.ThrowIfNull(rule);
+        return CustomRules.Invalid(rule) is { } error && !error.StartsWith("A built-in rule", StringComparison.Ordinal)
+            ? new RuleTestResult(error, [])
+            : CustomRules.Test(rule, sample ?? "");
+    }
+
     public async ValueTask<PromptSecuritySettings> GetSettingsAsync(CancellationToken cancellationToken) {
         var now = time.GetUtcNow();
         var servers = await directory.ListAsync(cancellationToken).ConfigureAwait(false);
@@ -19,15 +26,21 @@ internal sealed class PromptSecurityQueries(
             var modes = await db.ServerModes.AsNoTracking().ToDictionaryAsync(s => s.ServerId, s => s.Mode, cancellationToken).ConfigureAwait(false);
             var allowances = await db.Allowances.AsNoTracking().Where(a => a.ExpiresAt > now).OrderBy(a => a.ExpiresAt)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var custom = await db.CustomRules.AsNoTracking().OrderBy(r => r.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
 
             var rules = RuleCatalog.All.Select(d => {
                 var s = ruleSettings.GetValueOrDefault(d.Id);
                 return new ScanRuleInfo(d.Id, d.Name, d.Description, d.Points, s?.Enabled ?? true, s?.Severity ?? d.Severity,
                     s?.Action ?? d.Action, d.Secret);
             }).ToList();
+            rules.AddRange(custom.Select(r => {
+                var draft = CustomRules.ToDraft(r);
+                return new ScanRuleInfo(r.Id, r.Name, r.Description ?? "", draft.Points, r.Enabled, r.Severity, r.Action, r.Secret, true, r.Kind, r.Pattern);
+            }));
+            var names = rules.ToDictionary(r => r.Id, r => r.Name);
             return new PromptSecuritySettings(
                 settings.Mode, settings.FailMode, settings.ModeChangedAt, settings.ModeChangedBy, settings.ModeReason, rules,
-                allowances.Select(a => new ScanAllowanceInfo(a.Id, a.RuleId, RuleCatalog.Find(a.RuleId)?.Name ?? a.RuleId, a.ServerId,
+                allowances.Select(a => new ScanAllowanceInfo(a.Id, a.RuleId, names.GetValueOrDefault(a.RuleId) ?? a.RuleId, a.ServerId,
                     a.ServerName, a.Match, a.ExpiresAt, a.Reason, a.CreatedBy)).ToList(),
                 servers.Select(s => new ServerScanModeInfo(s.Id, s.Name, modes.TryGetValue(s.Id, out var m) ? m : null)).ToList());
         }
@@ -66,7 +79,7 @@ internal sealed class PromptSecurityQueries(
                 var pattern = "%" + search.Replace("\\", "\\\\", StringComparison.Ordinal)
                     .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
                 detections = detections.Where(d =>
-                    rules.Contains(d.RuleId) || EF.Functions.ILike(d.ServerName + "__" + d.Tool, pattern)
+                    rules.Contains(d.RuleId) || EF.Functions.ILike(d.RuleName ?? "", pattern) || EF.Functions.ILike(d.ServerName + "__" + d.Tool, pattern)
                     || EF.Functions.ILike(d.UserName ?? "", pattern) || EF.Functions.ILike(d.Subject ?? "", pattern)
                     || EF.Functions.ILike(d.ClientName ?? "", pattern) || EF.Functions.ILike(d.ClientId ?? "", pattern));
             }
@@ -116,6 +129,6 @@ internal sealed class PromptSecurityQueries(
 
     internal static DetectionInfo ToInfo(DetectionRecord d) =>
         new(d.Id, d.At, d.Subject, d.UserName, d.ClientId, d.ClientName, d.ServerId, d.ServerName, d.Tool, d.Point, d.RuleId,
-            RuleCatalog.Find(d.RuleId)?.Name ?? d.RuleId, d.Severity, d.RuleAction, d.Mode, d.Outcome, d.Excerpt, d.Match, d.Secret,
+            d.RuleName ?? RuleCatalog.Find(d.RuleId)?.Name ?? d.RuleId, d.Severity, d.RuleAction, d.Mode, d.Outcome, d.Excerpt, d.Match, d.Secret,
             d.Status, d.History);
 }
