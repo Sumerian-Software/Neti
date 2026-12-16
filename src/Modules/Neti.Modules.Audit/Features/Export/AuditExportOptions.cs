@@ -51,6 +51,9 @@ internal sealed class OtlpExportOptions {
     public string? ClientCertificatePath { get; set; }
 
     public string? ClientKeyPath { get; set; }
+
+    /// <summary>Fall back to the OTEL_EXPORTER_OTLP_* variables; off for destinations added in the admin UI.</summary>
+    internal bool UseEnvironment { get; init; } = true;
 }
 
 internal sealed class FileExportOptions {

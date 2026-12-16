@@ -1,0 +1,146 @@
+@using System.Security.Cryptography
+@inject IMessageBus Bus
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(Destination is null ? "Add a destination" : $"Edit {Destination.Name}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      HelperText="For example: SIEM webhook. Renaming keeps its place in the trail." />
+        <MudSelect T="AuditDestinationType" @bind-Value="_type" Label="Sends" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+            <MudSelectItem Value="AuditDestinationType.Webhook">JSON batches to a webhook</MudSelectItem>
+            <MudSelectItem Value="AuditDestinationType.Otlp">OpenTelemetry logs (OTLP/HTTP)</MudSelectItem>
+        </MudSelect>
+        <MudTextField @bind-Value="_url" Label="URL" Required="true" Variant="Variant.Outlined" Immediate="true" Class="mb-3 neti-mono-input"
+                      HelperText="@(_type == AuditDestinationType.Webhook ? "Each batch is POSTed here as JSON; any 2xx answer counts as delivered." : "The collector's base URL, e.g. https://otel.example.com:4318; logs go to /v1/logs.")" />
+
+        @if (_type == AuditDestinationType.Webhook) {
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Signing secret</MudText>
+            @if (Destination?.HasSecret == true && _secret is null && !_removeSecret) {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudText Typo="Typo.body2">A secret is stored. Requests carry an X-Neti-Signature header.</MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" OnClick="Generate">Replace</MudButton>
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => _removeSecret = true">Remove</MudButton>
+                </MudStack>
+            } else if (_secret is not null) {
+                <MudTextField @bind-Value="_secret" Label="Secret" Variant="Variant.Outlined" Class="mb-1 neti-mono-input" ReadOnly="true"
+                              HelperText="Copy this into the receiver now: it won't be shown again." />
+                <MudStack Row="true" Class="mb-2">
+                    <MudButton Size="Size.Small" OnClick="Generate">Generate another</MudButton>
+                    <MudButton Size="Size.Small" OnClick="() => _secret = null">Don't sign</MudButton>
+                </MudStack>
+            } else {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudText Typo="Typo.body2">@(_removeSecret ? "The secret will be removed; requests won't be signed." : "Requests won't be signed.")</MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="Generate">Generate a secret</MudButton>
+                </MudStack>
+            }
+        }
+
+        <MudText Typo="Typo.subtitle2" Class="mt-2">Request headers</MudText>
+        @if (Destination is { HeaderNames.Count: > 0 } && !_replaceHeaders) {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudText Typo="Typo.body2">Stored: <code>@string.Join(", ", Destination.HeaderNames)</code></MudText>
+                <MudSpacer />
+                <MudButton Size="Size.Small" OnClick="() => _replaceHeaders = true">Replace</MudButton>
+            </MudStack>
+        } else {
+            <MudTextField @bind-Value="_headers" Label="Headers, one per line" Lines="3" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                          Placeholder="Authorization: Bearer …" HelperText="Name: value. Stored encrypted and never shown again. Leave empty for none." />
+        }
+
+        <MudTextField @bind-Value="_actions" Label="Only these actions" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      HelperText="Comma-separated prefixes, e.g. promptsecurity, admin. Empty sends every event." />
+        <MudCheckBox @bind-Value="_enabled" Label="Sending" Color="Color.Primary" />
+        @if (Destination is null) {
+            <MudCheckBox @bind-Value="_sendHistory" Label="Also send every event already recorded" Color="Color.Primary" />
+        }
+
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Destination is null ? "Add destination" : "Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public AuditDestinationInfo? Destination { get; set; }
+
+    [Parameter, EditorRequired]
+    public AuditActor Actor { get; set; } = null!;
+
+    private string _name = "";
+    private AuditDestinationType _type;
+    private string _url = "";
+    private string? _secret;
+    private bool _removeSecret;
+    private string? _headers;
+    private bool _replaceHeaders;
+    private string? _actions;
+    private bool _enabled = true;
+    private bool _sendHistory;
+    private string? _error;
+    private bool _saving;
+
+    protected override void OnInitialized() {
+        if (Destination is { } d) {
+            _name = d.Name;
+            _type = d.Type;
+            _url = d.Url.OriginalString;
+            _actions = string.Join(", ", d.Actions);
+            _enabled = d.Enabled;
+        }
+    }
+
+    private void Generate() {
+        _secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        _removeSecret = false;
+    }
+
+    private async Task SaveAsync() {
+        _error = null;
+        if (!Uri.TryCreate(_url.Trim(), UriKind.Absolute, out var url)) {
+            _error = "Enter the full URL, starting with https://.";
+            return;
+        }
+        Dictionary<string, string>? headers = null;
+        if (Destination is not { HeaderNames.Count: > 0 } || _replaceHeaders) {
+            headers = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in (_headers ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                var colon = line.IndexOf(':');
+                if (colon <= 0) {
+                    _error = $"\"{line}\" isn't a header: write it as Name: value.";
+                    return;
+                }
+                headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+            }
+        }
+        var secret = _type != AuditDestinationType.Webhook ? "" : _secret ?? (_removeSecret || Destination is null ? "" : null);
+        var actions = (_actions ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var settings = new AuditDestinationSettings(_name, _type, url, _enabled, secret, headers, actions, _sendHistory);
+
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<AuditDestinationResult>(Destination is null
+                ? new CreateAuditDestination(settings, Actor)
+                : (object)new UpdateAuditDestination(Destination.Id, settings, Actor));
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            MudDialog.Close(DialogResult.Ok(_name.Trim()));
+        } finally {
+            _saving = false;
+        }
+    }
+}

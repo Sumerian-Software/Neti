@@ -206,6 +206,9 @@ internal static class OtlpEndpoint {
         if (!string.IsNullOrWhiteSpace(options.Endpoint)) {
             return Logs(options.Endpoint);
         }
+        if (!options.UseEnvironment) {
+            return null;
+        }
         if (Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") is { Length: > 0 } logs) {
             return Uri.TryCreate(logs, UriKind.Absolute, out var full) ? full : null;
         }
@@ -213,7 +216,7 @@ internal static class OtlpEndpoint {
     }
 
     public static IReadOnlyDictionary<string, string> Headers(OtlpExportOptions options) {
-        if (options.Headers.Count > 0) {
+        if (options.Headers.Count > 0 || !options.UseEnvironment) {
             return new Dictionary<string, string>(options.Headers, StringComparer.OrdinalIgnoreCase);
         }
         var raw = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_LOGS_HEADERS")

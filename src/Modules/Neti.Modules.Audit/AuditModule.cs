@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Modules;
+using Neti.Abstractions.Security;
 using Neti.Modules.Audit.Contracts;
 using Neti.Persistence;
 
@@ -14,7 +16,7 @@ namespace Neti.Modules.Audit;
 
 /// <summary>
 /// Audit trail: every module writes through <see cref="IAuditWriter"/>; events are kept in Postgres and shipped from
-/// there to the configured exporters (OTLP, file, stdout).
+/// there to the configured exporters (OTLP, file, stdout) and to webhook or OTLP destinations added in the admin UI.
 /// </summary>
 public sealed class AuditModule : INetiModule {
     /// <inheritdoc />
@@ -39,6 +41,14 @@ public sealed class AuditModule : INetiModule {
         var connectionString = ModuleDatabases.ConnectionString(configuration);
         services.AddSingleton(_ => new AuditExportDatabase(connectionString));
         services.AddSingleton<IAuditExportStatus, AuditExportStatus>();
+        services.AddSingleton<IAuditDestinations, AuditDestinations>();
+        services.AddSingleton(sp => new AuditDestinationStore(
+            sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new AuditDestinationSupervisor(
+            sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<AuditExportDatabase>(),
+            sp.GetRequiredService<AuditMetrics>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<AuditExportWorker>>(), sp.GetRequiredService<ILogger<AuditDestinationSupervisor>>()));
+        services.AddHostedService(sp => sp.GetRequiredService<AuditDestinationSupervisor>());
         var exports = configuration.GetSection(AuditOptions.Section).Get<AuditOptions>()?.Exports ?? [];
         foreach (var export in exports.Where(e => e.Enabled)) {
             services.AddSingleton<IHostedService>(sp => new AuditExportWorker(

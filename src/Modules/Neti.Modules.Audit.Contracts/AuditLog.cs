@@ -34,6 +34,9 @@ public sealed record AuditPage(IReadOnlyList<AuditEntry> Entries, int Total);
 public interface IAuditLog {
     /// <summary>Events matching the query, newest first.</summary>
     ValueTask<AuditPage> QueryAsync(AuditQuery query, CancellationToken cancellationToken);
+
+    /// <summary>Every event matching the query's filters, oldest first, ignoring Skip and Take; for downloads.</summary>
+    IAsyncEnumerable<AuditEntry> StreamAsync(AuditQuery query, CancellationToken cancellationToken);
 }
 
 /// <summary>Where one audit exporter is: what it shipped, what is waiting, and its last error.</summary>
@@ -49,10 +52,11 @@ public sealed record AuditExportState(
     string? LastError,
     DateTimeOffset? LastErrorAt,
     int ConsecutiveFailures,
-    string? Node);
+    string? Node,
+    Guid? DestinationId = null);
 
-/// <summary>Reads the state of the configured audit exporters.</summary>
+/// <summary>Reads the state of the audit exporters: configured ones, then destinations added in the admin UI.</summary>
 public interface IAuditExportStatus {
-    /// <summary>Every configured exporter, in configuration order.</summary>
+    /// <summary>Every exporter. DestinationId is set for destinations added in the admin UI.</summary>
     ValueTask<IReadOnlyList<AuditExportState>> ListAsync(CancellationToken cancellationToken);
 }

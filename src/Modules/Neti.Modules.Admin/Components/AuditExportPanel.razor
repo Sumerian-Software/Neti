@@ -1,53 +1,144 @@
+@using Neti.Modules.Admin.Features.AuditLog
 @inject IAuditExportStatus ExportStatus
+@inject IAuditDestinations Destinations
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 
-@if (_exports is { Count: > 0 }) {
-    <MudPaper Class="pa-4 mb-4" Elevation="1">
-        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-            <MudText Typo="Typo.h6">Export</MudText>
-            <MudSpacer />
-            <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh export status" OnClick="LoadAsync" />
-        </MudStack>
-        <MudTable Items="_exports" Dense="true" Elevation="0">
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h6" id="destinations-heading">Destinations</MudText>
+        <MudSpacer />
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh destination status" OnClick="LoadAsync" />
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">Add destination</MudButton>
+    </MudStack>
+    @if (_exports is null) {
+        <MudProgressLinear Indeterminate="true" />
+    } else if (_exports.Count == 0) {
+        <MudText Typo="Typo.body2">
+            Nothing leaves Neti yet. Add a webhook or an OpenTelemetry collector to stream every audit event to your SIEM or log platform as it happens.
+        </MudText>
+    } else {
+        <MudTable Items="_exports" Dense="true" Elevation="0" aria-labelledby="destinations-heading">
             <HeaderContent>
-                <MudTh>Exporter</MudTh>
-                <MudTh>Destination</MudTh>
+                <MudTh>Name</MudTh>
+                <MudTh>Sends to</MudTh>
                 <MudTh>Status</MudTh>
-                <MudTh>Waiting</MudTh>
-                <MudTh>Shipped</MudTh>
-                <MudTh>Last success</MudTh>
-                <MudTh>Exporting node</MudTh>
+                <MudTh Style="text-align:right">Waiting</MudTh>
+                <MudTh Style="text-align:right">Processed</MudTh>
+                <MudTh>Last delivery</MudTh>
+                <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Exporter"><code>@context.Name</code> <MudText Typo="Typo.caption">@context.Type</MudText></MudTd>
-                <MudTd DataLabel="Destination">@context.Destination</MudTd>
+                <MudTd DataLabel="Name">
+                    @context.Name
+                    <MudText Typo="Typo.caption" Class="d-block">
+                        @TypeLabel(context.Type)@(context.DestinationId is null ? " · from configuration" : "")
+                        @if (Find(context) is { Actions.Count: > 0 } d) {
+                            <span> · only @string.Join(", ", d.Actions)</span>
+                        }
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Sends to"><code>@context.Destination</code></MudTd>
                 <MudTd DataLabel="Status">
                     @if (!context.Enabled) {
-                        <MudChip T="string" Size="Size.Small">Disabled</MudChip>
+                        <MudChip T="string" Size="Size.Small">Paused</MudChip>
                     } else if (context.ConsecutiveFailures > 0) {
-                        <MudTooltip Text="@context.LastError">
-                            <MudChip T="string" Size="Size.Small" Color="Color.Error">Failing (@context.ConsecutiveFailures)</MudChip>
-                        </MudTooltip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error">Failing (@context.ConsecutiveFailures)</MudChip>
+                        <MudText Typo="Typo.caption" Class="d-block" Style="max-width:28ch; overflow-wrap:anywhere">@context.LastError</MudText>
                     } else if (context.LastSuccessAt is null) {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Info">Starting</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">Waiting for events</MudChip>
                     } else {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Success">Healthy</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success">Delivering</MudChip>
                     }
                 </MudTd>
-                <MudTd DataLabel="Waiting">@context.Pending</MudTd>
-                <MudTd DataLabel="Shipped">@context.Exported</MudTd>
-                <MudTd DataLabel="Last success">@Format(context.LastSuccessAt)</MudTd>
-                <MudTd DataLabel="Exporting node">@context.Node</MudTd>
+                <MudTd DataLabel="Waiting" Style="text-align:right">@context.Pending.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)</MudTd>
+                <MudTd DataLabel="Processed" Style="text-align:right">@context.Exported.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)</MudTd>
+                <MudTd DataLabel="Last delivery">
+                    @Format(context.LastSuccessAt)
+                    @if (context.Node is not null) {
+                        <MudText Typo="Typo.caption" Class="d-block">from @context.Node</MudText>
+                    }
+                </MudTd>
+                <MudTd Style="white-space:nowrap; text-align:right">
+                    @if (Find(context) is { } destination) {
+                        <MudButton Size="Size.Small" Disabled="_testing == destination.Id" OnClick="() => TestAsync(destination)" aria-label="@($"Send a test event to {destination.Name}")">Test</MudButton>
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {destination.Name}")" OnClick="() => EditAsync(destination)" />
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" aria-label="@($"Delete {destination.Name}")" OnClick="() => DeleteAsync(destination)" />
+                    }
+                </MudTd>
             </RowTemplate>
         </MudTable>
-    </MudPaper>
-}
+        <MudText Typo="Typo.caption" Class="d-block mt-2">
+            Events are delivered in order, at least once: a destination that is down catches up when it returns, so receivers should ignore repeated ids.
+        </MudText>
+    }
+</MudPaper>
 
 @code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
     private IReadOnlyList<AuditExportState>? _exports;
+    private Dictionary<Guid, AuditDestinationInfo> _destinations = [];
+    private Guid? _testing;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
-    private async Task LoadAsync() => _exports = await ExportStatus.ListAsync(CancellationToken.None);
+    private async Task LoadAsync() {
+        var destinations = await Destinations.ListAsync(CancellationToken.None);
+        _destinations = destinations.ToDictionary(d => d.Id);
+        _exports = await ExportStatus.ListAsync(CancellationToken.None);
+    }
+
+    private AuditDestinationInfo? Find(AuditExportState state) =>
+        state.DestinationId is { } id && _destinations.TryGetValue(id, out var d) ? d : null;
+
+    private async Task<AuditActor> ActorAsync() {
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        return new AuditActor(actor.Subject, actor.Name);
+    }
+
+    private async Task EditAsync(AuditDestinationInfo? destination) {
+        var dialog = await Dialogs.ShowAsync<DestinationDialog>(destination is null ? "Add a destination" : $"Edit {destination.Name}",
+            new DialogParameters<DestinationDialog> { { d => d.Destination, destination }, { d => d.Actor, await ActorAsync() } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true, DefaultFocus = DefaultFocus.None });
+        if (await dialog.Result is { Canceled: false, Data: string name }) {
+            Snackbar.Add(destination is null ? $"Added {name}. Use Test to check the receiver." : $"Saved {name}.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(AuditDestinationInfo destination) {
+        var ok = await Dialogs.ShowMessageBoxAsync($"Delete {destination.Name}?",
+            "Neti stops sending to it and forgets how far it got. Events already delivered stay where they are.",
+            yesText: "Delete destination", cancelText: "Cancel");
+        if (ok != true) {
+            return;
+        }
+        var result = await Bus.InvokeAsync<AuditDestinationResult>(new DeleteAuditDestination(destination.Id, await ActorAsync()));
+        Snackbar.Add(result.Succeeded ? $"Deleted {destination.Name}." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+
+    private async Task TestAsync(AuditDestinationInfo destination) {
+        _testing = destination.Id;
+        try {
+            var result = await Bus.InvokeAsync<AuditDestinationResult>(new TestAuditDestination(destination.Id, await ActorAsync()), timeout: TimeSpan.FromSeconds(30));
+            Snackbar.Add(result.Succeeded ? $"{destination.Name} accepted the test event." : $"{destination.Name}: {result.Error}",
+                result.Succeeded ? Severity.Success : Severity.Error);
+        } finally {
+            _testing = null;
+        }
+    }
+
+    private static string TypeLabel(string type) => type switch {
+        "webhook" => "Webhook",
+        "otlp" => "OpenTelemetry",
+        "file" => "File",
+        "stdout" => "Console",
+        _ => type,
+    };
 
     private static string Format(DateTimeOffset? value) =>
         value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) ?? "never";

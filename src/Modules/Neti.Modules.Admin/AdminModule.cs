@@ -36,6 +36,7 @@ public sealed class AdminModule : INetiModule {
         if (!_enabled) {
             return;
         }
+        AuditDownload.Map(endpoints);
         endpoints.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode()
             .RequireAuthorization(NetiAuthorization.AdminPolicy);

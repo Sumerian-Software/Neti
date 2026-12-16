@@ -364,7 +364,8 @@
         "dependencies": {
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Neti.Modules.Audit.Contracts": "[0.0.0-dev, )",
-          "Neti.Persistence": "[0.0.0-dev, )"
+          "Neti.Persistence": "[0.0.0-dev, )",
+          "WolverineFx": "[7.0.2, )"
         }
       },
       "neti.modules.audit.contracts": {

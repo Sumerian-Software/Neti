@@ -13,7 +13,7 @@ src/
   Neti.Host/                      composition root: logging, caching, Redis, Wolverine, module wiring
   Modules/
     Neti.Modules.Admin/           admin interface: Blazor Interactive Server + MudBlazor at /admin
-    Neti.Modules.Audit/           audit queue, pump and Postgres store (+ .Contracts: IAuditLog)
+    Neti.Modules.Audit/           audit queue, pump, Postgres store, exporters and destinations (+ .Contracts)
     Neti.Modules.Auth/            OAuth 2.1 authorization server, upstream sign-in, admin and account sign-in
     Neti.Modules.Connections/     users' own accounts on backend servers: OAuth client, encrypted token vault (+ .Contracts)
     Neti.Modules.Gateway/         the /mcp endpoint; routes to registered servers, audits every call
@@ -35,13 +35,26 @@ Administrators sign in at `/admin/signin` through the configured providers. Neti
 
 Every MCP tool call, sign-in, token decision and admin change is written to the `audit` schema in Postgres, the system of record, and browsable on the admin Audit log page.
 
+The Audit log page downloads the events matching its filters (action, who, target, outcome, date range) as CSV or JSON Lines, oldest first. CSV cells that a spreadsheet would run as a formula are prefixed with `'`. Each download is itself audited (`audit.downloaded`).
+
+### Destinations
+
+Administrators add destinations on the Audit log page, with no restart:
+
+- **Webhook:** each batch (up to 100 events) is POSTed as `{"source":"neti","delivery":"<id>","events":[...]}`. With a signing secret, generated in the page and shown once, every request carries `X-Neti-Timestamp` and `X-Neti-Signature: sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<body>`. Receivers should check it and reject old timestamps. Redirects are not followed.
+- **OpenTelemetry:** OTLP/HTTP to a collector, the same format as the `otlp` exporter below. Through a collector this reaches Elastic, Splunk, Sentinel, Datadog, Grafana and most SIEMs.
+
+Each destination can add request headers (for example `Authorization`), be limited to action prefixes (for example `promptsecurity`), be paused, and on creation also send the history already recorded. Secrets and headers are stored encrypted (`Neti:Secrets:Keys`) and never shown again. **Test** sends one `audit.destination.test` event. Changes are audited (`audit.destination.*`) and reach every node within seconds. The page shows each destination's backlog, last delivery and last error. Delivery works like the configured exporters: in order, at least once, and resumed after outages. Receivers should ignore repeated event ids.
+
+### Configured exporters
+
 Exporters under `Neti:Audit:Exports` ship it onward:
 
 - `otlp`: OpenTelemetry logs over OTLP/HTTP (JSON, gzip) to a collector or any OTLP endpoint. The endpoint and headers default to the standard `OTEL_EXPORTER_OTLP_*` variables; a custom CA and mutual TLS are supported. Each event is one log record: the JSON event is the body, and the fields are attributes (`event.name=neti.audit`, `user.id`, `user.name`, `neti.audit.*`).
 - `file`: JSON Lines, rotated by size, fsynced per batch.
 - `stdout`: JSON Lines with `"log_type":"neti.audit"`, for container log pipelines.
 
-Delivery is at least once and in commit order. Each exporter keeps a checkpoint in Postgres and advances it only when a batch is accepted (a 2xx answer for OTLP), so destination outages and restarts lose nothing. With several nodes, one node per exporter does the shipping (a Postgres advisory lock) and another takes over if it stops; a file exporter therefore writes on whichever node leads. The Audit log page shows each exporter's backlog, last success and last error. Requires Postgres 13 or later.
+Delivery is at least once and in commit order. Each exporter keeps a checkpoint in Postgres and advances it only when a batch is accepted (a 2xx answer for OTLP), so destination outages and restarts lose nothing. With several nodes, one node per exporter does the shipping (a Postgres advisory lock) and another takes over if it stops; a file exporter therefore writes on whichever node leads. The Audit log page lists them next to the destinations added there. Requires Postgres 13 or later.
 
 ## Database
 

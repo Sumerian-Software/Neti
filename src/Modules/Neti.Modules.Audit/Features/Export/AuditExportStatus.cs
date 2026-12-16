@@ -3,10 +3,12 @@ using Neti.Modules.Audit.Contracts;
 
 namespace Neti.Modules.Audit;
 
-internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<AuditOptions> options) : IAuditExportStatus {
+internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<AuditOptions> options, IAuditDestinations destinations)
+    : IAuditExportStatus {
     public async ValueTask<IReadOnlyList<AuditExportState>> ListAsync(CancellationToken cancellationToken) {
         var configured = options.Value.Exports;
-        if (configured.Count == 0) {
+        var added = await destinations.ListAsync(cancellationToken).ConfigureAwait(false);
+        if (configured.Count == 0 && added.Count == 0) {
             return [];
         }
         var ct = cancellationToken;
@@ -39,9 +41,16 @@ internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<A
                 }
             }
         }
-        return configured.Select(o => saved.TryGetValue(o.Name, out var state)
-                ? state with { Type = o.Type, Enabled = o.Enabled }
-                : new AuditExportState(o.Name, o.Type, "", o.Enabled, null, 0, 0, null, null, null, 0, null))
-            .ToList();
+        var fromConfig = configured.Select(o => saved.TryGetValue(o.Name, out var state)
+            ? state with { Type = o.Type, Enabled = o.Enabled }
+            : new AuditExportState(o.Name, o.Type, "", o.Enabled, null, 0, 0, null, null, null, 0, null));
+        var fromUi = added.Select(d => {
+            var type = d.Type == AuditDestinationType.Webhook ? "webhook" : ExportTypes.Otlp;
+            var url = d.Url.GetLeftPart(UriPartial.Path);
+            return saved.TryGetValue(DestinationRules.ExporterName(d.Id), out var state)
+                ? state with { Name = d.Name, Type = type, Enabled = d.Enabled, DestinationId = d.Id, Destination = url }
+                : new AuditExportState(d.Name, type, url, d.Enabled, null, 0, 0, null, null, null, 0, null, d.Id);
+        });
+        return [.. fromConfig, .. fromUi];
     }
 }

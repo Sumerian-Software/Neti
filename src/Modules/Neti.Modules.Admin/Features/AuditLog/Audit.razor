@@ -3,7 +3,15 @@
 
 <PageTitle>Audit log · Neti admin</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Audit log</MudText>
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+    <MudText Typo="Typo.h4">Audit log</MudText>
+    <MudSpacer />
+    <MudMenu Label="Download" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+             aria-label="Download the events matching the filters">
+        <MudMenuItem Href="@AuditDownload.Url("csv", Query())" download="">CSV, for spreadsheets</MudMenuItem>
+        <MudMenuItem Href="@AuditDownload.Url("jsonl", Query())" download="">JSON Lines, for tools</MudMenuItem>
+    </MudMenu>
+</MudStack>
 
 <AuditExportPanel />
 
@@ -24,6 +32,15 @@
                 <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Failure">Failure</MudSelectItem>
                 <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Denied">Denied</MudSelectItem>
             </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudDatePicker Date="_from" DateChanged="FromChangedAsync" Label="From" Clearable="true" MaxDate="_to" DateFormat="yyyy-MM-dd" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudDatePicker Date="_to" DateChanged="ToChangedAsync" Label="To (inclusive)" Clearable="true" MinDate="_from" DateFormat="yyyy-MM-dd" />
+        </MudItem>
+        <MudItem xs="12" sm="6" Class="d-flex align-end">
+            <MudText Typo="Typo.caption">Downloads include every event matching these filters, oldest first. Each download is itself recorded here.</MudText>
         </MudItem>
     </MudGrid>
 </MudPaper>
@@ -64,6 +81,8 @@
     private string? _actor;
     private string? _target;
     private AuditOutcome? _outcome;
+    private DateTime? _from;
+    private DateTime? _to;
 
     [SupplyParameterFromQuery(Name = "action")]
     public string? InitialAction { get; set; }
@@ -77,9 +96,22 @@
     }
 
     private async Task<TableData<AuditEntry>> LoadAsync(TableState state, CancellationToken cancellationToken) {
-        var page = await AuditLog.QueryAsync(new AuditQuery(
-            _action, _actor, _target, _outcome, Skip: state.Page * state.PageSize, Take: state.PageSize), cancellationToken);
+        var page = await AuditLog.QueryAsync(Query() with { Skip = state.Page * state.PageSize, Take = state.PageSize }, cancellationToken);
         return new TableData<AuditEntry> { Items = page.Entries, TotalItems = page.Total };
+    }
+
+    private AuditQuery Query() => new(_action, _actor, _target, _outcome,
+        _from is { } from ? new DateTimeOffset(from.Date, TimeZoneInfo.Local.GetUtcOffset(from.Date)) : null,
+        _to is { } to ? new DateTimeOffset(to.Date.AddDays(1), TimeZoneInfo.Local.GetUtcOffset(to.Date.AddDays(1))) : null);
+
+    private Task FromChangedAsync(DateTime? date) {
+        _from = date;
+        return ReloadAsync();
+    }
+
+    private Task ToChangedAsync(DateTime? date) {
+        _to = date;
+        return ReloadAsync();
     }
 
     private Task ReloadAsync() => _table?.ReloadServerData() ?? Task.CompletedTask;

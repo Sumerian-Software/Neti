@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Neti.Modules.Audit.Contracts;
 using Microsoft.EntityFrameworkCore.Design;
 using Neti.Persistence;
 
@@ -28,10 +29,46 @@ internal sealed class AuditRecord {
     public string? TraceId { get; set; }
 }
 
+internal sealed class AuditDestinationRecord {
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public AuditDestinationType Type { get; set; }
+
+    public string Url { get; set; } = "";
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The webhook signing secret, encrypted with <see cref="Neti.Abstractions.Security.ISecretProtector"/>.</summary>
+    public string? Secret { get; set; }
+
+    /// <summary>Extra request headers as JSON, encrypted with <see cref="Neti.Abstractions.Security.ISecretProtector"/>.</summary>
+    public string? Headers { get; set; }
+
+    public List<string> HeaderNames { get; set; } = [];
+
+    public List<string> Actions { get; set; } = [];
+
+    public bool SendHistory { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+
+    public uint Version { get; set; }
+}
+
 internal sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : DbContext(options) {
     public const string Schema = "audit";
 
     public DbSet<AuditRecord> Events => Set<AuditRecord>();
+
+    public DbSet<AuditDestinationRecord> Destinations => Set<AuditDestinationRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
         modelBuilder.HasDefaultSchema(Schema);
@@ -52,6 +89,26 @@ internal sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) :
             e.HasIndex(x => x.OccurredAt).IsDescending();
             e.HasIndex(x => new { x.Action, x.OccurredAt }).IsDescending(false, true);
             e.HasIndex(x => new { x.Actor, x.OccurredAt }).IsDescending(false, true);
+        });
+        modelBuilder.Entity<AuditDestinationRecord>(e => {
+            e.ToTable("destinations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(60);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Url).HasColumnName("url").HasMaxLength(2048);
+            e.Property(x => x.Enabled).HasColumnName("enabled");
+            e.Property(x => x.Secret).HasColumnName("secret");
+            e.Property(x => x.Headers).HasColumnName("headers");
+            e.Property(x => x.HeaderNames).HasColumnName("header_names");
+            e.Property(x => x.Actions).HasColumnName("actions");
+            e.Property(x => x.SendHistory).HasColumnName("send_history");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(256);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.Property(x => x.Version).IsRowVersion();
         });
     }
 }
