@@ -19,6 +19,7 @@ public static class DeleteCustomRuleHandler {
         await db.Allowances.Where(a => a.RuleId == record.Id).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         audit.Changed(record.Name);
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

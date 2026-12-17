@@ -1,4 +1,7 @@
+@implements IDisposable
 @inject IDialogService Dialogs
+@inject LiveUpdates Live
+@inject ApprovalsClient Queries
 @inject IJSRuntime Js
 
 <MudDialog>
@@ -13,6 +16,18 @@
     </TitleContent>
     <DialogContent>
         <div tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"Approval request for {ApprovalView.Tool(Approval)}")">
+            @if (Covering is { } covering && Approval.State == ApprovalState.Pending) {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this tool for @(covering.Subject is null ? "everyone" : "this person"),
+                    so running it again won't ask. This request was made before it.
+                </MudAlert>
+            }
+            @if (_changed is { } now) {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" role="status">
+                    This request changed while it was open: it's now <b>@ApprovalView.Label(now)</b>@(now.DecidedByName is { } by ? $", by {by}" : "").
+                    What's shown below is up to date.
+                </MudAlert>
+            }
             <dl class="neti-decision-facts">
                 @if (Approval.Client is not null) {
                     <dt>Client</dt>
@@ -92,12 +107,12 @@
                     </ol>
                     <details class="neti-raw mt-1">
                         <summary>Show the raw arguments</summary>
-                        <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
+                        <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments"><Wrapped Text="@ApprovalView.Pretty(Approval.ArgumentsJson)" /></pre>
                     </details>
                 } else {
-                    <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
+                    <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments"><Wrapped Text="@ApprovalView.Pretty(Approval.ArgumentsJson)" /></pre>
                 }
-                <MudText Typo="Typo.caption" Class="d-block mt-1">An approval covers exactly these arguments, once.</MudText>
+                <MudText Typo="Typo.caption" Class="d-block mt-1">Approve once covers exactly these arguments, once. Always allow covers this tool whatever its arguments.</MudText>
             } else {
                 <MudText Typo="Typo.subtitle2" Class="mb-1 mt-3">Arguments</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -145,13 +160,28 @@
         </div>
     </DialogContent>
     <DialogActions>
-        @if (Deciding && !Own && CanDecide) {
+        @if (_changed is not null) {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+        } else if (Deciding && !Own && CanDecide) {
             <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
             <MudButton Variant="@(Intent == "deny" ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="Deny"
                        Class="@(Intent == "deny" ? "neti-intent" : null)">Deny</MudButton>
-            <MudButton Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="ApproveAsync" Class="@(Intent == "approve" ? "neti-intent" : null)">
-                @(Approval.Risk == RiskLevel.High ? "Approve…" : "Approve")
-            </MudButton>
+            <MudButtonGroup Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OverrideStyles="false">
+                <MudButton Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="ApproveAsync" Class="@(Intent == "approve" ? "neti-intent" : null)">
+                    @(Approval.Risk == RiskLevel.High ? "Approve once…" : "Approve once")
+                </MudButton>
+                <MudMenu @ref="_alwaysMenu" Icon="@Icons.Material.Filled.ArrowDropDown" Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary"
+                         AriaLabel="More ways to approve" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.BottomRight" Dense="true">
+                    <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForPerson)">Always allow for @ApprovalView.Person(Approval)…</MudMenuItem>
+                    @if (Approval.Risk == RiskLevel.High) {
+                        <MudMenuItem Disabled="true">Not for everyone: high-risk tools need a tool rule under Policy</MudMenuItem>
+                    } else if (CanManage) {
+                        <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForEveryone)">Always allow for everyone…</MudMenuItem>
+                    } else {
+                        <MudMenuItem Disabled="true">Always allow for everyone (needs @NetiPermissions.Display(NetiPermissions.ApprovalsManage))</MudMenuItem>
+                    }
+                </MudMenu>
+            </MudButtonGroup>
         } else if (Revocable) {
             <MudButton OnClick="() => Dialog.Cancel()">Close</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="RevokeAsync">Revoke approval</MudButton>
@@ -214,6 +244,21 @@
         }
     }
 
+    private ApprovalInfo? _changed;
+    private LiveSubscription? _updates;
+
+    protected override void OnInitialized() =>
+        _updates = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
+            if (await Queries.GetAsync(Approval.Id, CancellationToken.None) is { } latest
+                && (latest.State != Approval.State || latest.ExpiresAt != Approval.ExpiresAt || latest.RevokedAt != Approval.RevokedAt)) {
+                _changed = latest;
+                Approval = latest;
+                StateHasChanged();
+            }
+        }), TimeSpan.FromMilliseconds(200));
+
+    public void Dispose() => _updates?.Dispose();
+
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (firstRender) {
             try {
@@ -236,6 +281,28 @@
             return;
         }
         Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Approve, Trimmed())));
+    }
+
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    [Parameter]
+    public StandingApprovalInfo? Covering { get; set; }
+
+    private MudMenu? _alwaysMenu;
+
+    private async Task AlwaysAsync(ApprovalScope scope) {
+        _needReason = false;
+        if (_alwaysMenu is not null) {
+            await _alwaysMenu.CloseMenuAsync();
+        }
+        var dialog = await Dialogs.ShowAsync<AlwaysAllowDialog>("Always allow", new DialogParameters<AlwaysAllowDialog> {
+            { d => d.Approval, Approval }, { d => d.Everyone, scope == ApprovalScope.AlwaysForEveryone },
+        }, NetiDialogs.Options(MaxWidth.Small));
+        if (await dialog.Result is not { Canceled: false } result) {
+            return;
+        }
+        Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Approve, Trimmed(), scope, result.Data as int?)));
     }
 
     private async Task Deny() {

@@ -18,6 +18,7 @@ public static class RemoveScanAllowanceHandler {
         db.Allowances.Remove(record);
         audit.Changed($"{record.RuleId} on {record.ServerName}", record.Reason);
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

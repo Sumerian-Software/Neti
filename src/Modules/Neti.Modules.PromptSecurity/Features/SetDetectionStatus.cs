@@ -10,7 +10,8 @@ public static class SetDetectionStatusHandler {
 
     /// <summary>Wolverine handler.</summary>
     public static async Task<PromptSecurityResult> Handle(
-        SetDetectionStatus command, PromptSecurityDbContext db, AuditScope audit, TimeProvider time, CancellationToken cancellationToken) {
+        SetDetectionStatus command, PromptSecurityDbContext db, AuditScope audit, TimeProvider time, Wolverine.IMessageContext messaging,
+        CancellationToken cancellationToken) {
         if (command.Status == DetectionStatus.Excepted) {
             return audit.Refuse("Create an exception to except a detection.");
         }
@@ -25,6 +26,7 @@ public static class SetDetectionStatusHandler {
             detection.History = [.. detection.History, line];
         }
         audit.Changed($"{detections.Count} detections", SettingsChanges.Label(command.Status));
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

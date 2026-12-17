@@ -36,6 +36,7 @@ public static class SetScanModeHandler {
         }
         audit.Changed("gateway", $"{previous} -> {command.Mode}" + (reason is null ? "" : $": {reason}"));
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

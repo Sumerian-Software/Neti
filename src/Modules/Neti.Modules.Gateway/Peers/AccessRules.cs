@@ -12,7 +12,7 @@ namespace Neti.Modules.Gateway;
 public sealed class AccessRules(IWolverineRuntime runtime, TimeProvider time) : IDisposable {
     private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(1);
     private readonly SemaphoreSlim _refresh = new(1, 1);
-    private readonly ConcurrentDictionary<(Guid, string), string?> _reported = new();
+    private readonly ConcurrentDictionary<(Guid, string), SeenTool> _reported = new();
     private volatile Rules? _rules;
     private volatile bool _stale = true;
 
@@ -54,17 +54,16 @@ public sealed class AccessRules(IWolverineRuntime runtime, TimeProvider time) : 
         return rules.Tools.TryGetValue((serverId, tool), out var rule) ? rule.Override ?? ToolOverride.None : ToolOverride.None;
     }
 
-    /// <summary>Tells the Access module about tools it hasn't heard of from this node, or whose descriptions changed.</summary>
-    public async ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<(string Name, string? Description)> tools, CancellationToken cancellationToken) {
+    /// <summary>Tells the Access module about tools it hasn't heard of from this node, or whose description, title or hints changed.</summary>
+    public async ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<SeenTool> tools, CancellationToken cancellationToken) {
         var changed = tools.DistinctBy(t => t.Name)
-            .Where(t => !_reported.TryGetValue((serverId, t.Name), out var known) || known != t.Description).ToList();
+            .Where(t => !_reported.TryGetValue((serverId, t.Name), out var known) || known != t).ToList();
         if (changed.Count == 0) {
             return;
         }
-        await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new ServerToolsSeen(serverId, [.. changed.Select(t => new SeenTool(t.Name, t.Description))]))
-            .ConfigureAwait(false);
-        foreach (var (name, description) in changed) {
-            _reported[(serverId, name)] = description;
+        await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new ServerToolsSeen(serverId, changed)).ConfigureAwait(false);
+        foreach (var tool in changed) {
+            _reported[(serverId, tool.Name)] = tool;
         }
     }
 

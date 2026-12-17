@@ -22,7 +22,7 @@
     }
 </ul>
 <MudTable T="ApprovalInfo" Items="Items" Dense="true" Hover="true" Elevation="0" Loading="Loading" RowStyle="cursor: pointer" Breakpoint="Breakpoint.None"
-          OnRowClick="(TableRowClickEventArgs<ApprovalInfo> e) => OnOpen.InvokeAsync(e.Item!)" RowClass="neti-clickable" Class="neti-left-empty neti-approvals-table neti-approvals-wide" aria-label="@Label">
+          OnRowClick="(TableRowClickEventArgs<ApprovalInfo> e) => OnOpen.InvokeAsync(e.Item!)" RowClass="neti-clickable" Class="@($"neti-left-empty neti-approvals-table neti-approvals-wide {(History ? "neti-history-table" : "neti-pending-table")}")" aria-label="@Label">
     <HeaderContent>
         @if (Selectable) {
             <MudTh Class="neti-col-select">
@@ -32,19 +32,18 @@
                 </span>
             </MudTh>
         }
-        <MudTh Style="white-space: nowrap">Requested</MudTh>
-        <MudTh>Person</MudTh>
-        <MudTh>Tool</MudTh>
-        <MudTh>Risk</MudTh>
+        <MudTh Class="neti-col-when" Style="white-space: nowrap">Requested</MudTh>
+        <MudTh Class="neti-col-person">Person</MudTh>
+        <MudTh Class="neti-col-tool">Tool and risk</MudTh>
         <MudTh Class="@(History || CanRevoke ? "neti-col-why" : null)">Why</MudTh>
         @if (History) {
-            <MudTh>State</MudTh>
+            <MudTh Class="neti-col-state">State</MudTh>
             <MudTh Class="neti-col-decided">Decided by</MudTh>
         } else {
-            <MudTh>Expires</MudTh>
+            <MudTh Class="neti-col-expires">Expires</MudTh>
         }
         @if (CanRevoke) {
-            <MudTh><span class="d-sr-only">Actions</span></MudTh>
+            <MudTh Class="neti-col-actions"><span class="d-sr-only">Actions</span></MudTh>
         }
     </HeaderContent>
     <RowTemplate>
@@ -71,20 +70,25 @@
                 <MudText Typo="Typo.caption" Class="d-block neti-ellipsis">@context.ClientName</MudText>
             }
         </MudTd>
-        <MudTd DataLabel="Tool"><code>@ApprovalView.Tool(context)</code></MudTd>
-        <MudTd DataLabel="Risk"><RiskChip Risk="context.Risk" /></MudTd>
+        <MudTd DataLabel="Tool and risk" Class="neti-col-tool">
+            <code>@context.Server&#95;&#95;<wbr />@context.Tool</code>
+            <span class="d-block mt-1"><RiskChip Risk="context.Risk" /></span>
+        </MudTd>
         <MudTd DataLabel="Why" Class="@(History || CanRevoke ? "neti-col-why" : null)"><span class="neti-preview neti-reasons" title="@ApprovalView.Reasons(context)">@ApprovalView.Reasons(context)</span></MudTd>
         @if (History) {
             <MudTd DataLabel="State">
                 <MudChip T="string" Size="Size.Small" Color="ApprovalView.Color(context.State)">@ApprovalView.Label(context)</MudChip>
             </MudTd>
             <MudTd DataLabel="Decided by" Class="neti-col-decided">
-                @if (context.DecidedAt is { } at) {
+                @if (context.StandingId is not null && context.DecidedAt is { } granted) {
+                    <span class="neti-ellipsis" title="@($"Standing approval from {context.DecidedByName ?? context.DecidedBy}")">Standing approval from @(context.DecidedByName ?? context.DecidedBy)</span>
+                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(granted)">granted @ApprovalView.Ago(granted)</MudText>
+                } else if (context.DecidedAt is { } at) {
                     <span class="neti-ellipsis" title="@(context.DecidedByName ?? context.DecidedBy)">@(context.DecidedByName ?? context.DecidedBy ?? "the requester")</span>
                     <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(at)">@ApprovalView.Ago(at)</MudText>
                 } else if (context.State == ApprovalState.Expired) {
                     <span class="mud-text-secondary">Nobody decided in time</span>
-                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(context.ExpiresAt)">expired @ApprovalView.Exact(context.ExpiresAt)</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(context.ExpiresAt)">@(context.ExpiresAt <= DateTimeOffset.UtcNow ? $"expired {ApprovalView.Ago(context.ExpiresAt)}" : "ended before its deadline")</MudText>
                 }
             </MudTd>
         } else {

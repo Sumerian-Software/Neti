@@ -3,10 +3,13 @@
         <MudText Typo="Typo.h6">@(Approve ? "Approve" : "Deny") @Items.Count @(Items.Count == 1 ? "request" : "requests")?</MudText>
     </TitleContent>
     <DialogContent>
-        @if (Approve && Items.Count(a => a.Risk == RiskLevel.High) is > 0 and var high) {
+        @if (Excluded.Count > 0) {
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
-                @high of them @(high == 1 ? "is" : "are") high risk. Each runs once, with exactly its own arguments; open any you haven't read.
+                @Excluded.Count high-risk @(Excluded.Count == 1 ? "request is" : "requests are") left out: open each one to approve it.
             </MudAlert>
+        }
+        @if (Items.Count == 0) {
+            <MudText Typo="Typo.body2">Nothing left to approve together.</MudText>
         }
         <ul class="neti-bulk-items">
             @foreach (var item in Items) {
@@ -15,6 +18,11 @@
                     <code>@ApprovalView.Tool(item)</code>
                     <span>for @ApprovalView.Person(item)@(item.Client is null ? "" : $" on {item.Client}")</span>
                     <span class="d-block mud-text-secondary neti-small">@ApprovalView.Gist(item)</span>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn" OnClick="() => Toggle(item.Id)"
+                               aria-expanded="@(_open.Contains(item.Id) ? "true" : "false")">@(_open.Contains(item.Id) ? "Hide the arguments" : "Show the arguments")</MudButton>
+                    @if (_open.Contains(item.Id)) {
+                        <pre class="neti-excerpt neti-arguments"><Wrapped Text="@ApprovalView.Pretty(item.ArgumentsJson)" /></pre>
+                    }
                 </li>
             }
         </ul>
@@ -24,7 +32,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="@(Approve ? Color.Primary : Color.Error)" OnClick="Submit">
+        <MudButton Variant="Variant.Filled" Color="@(Approve ? Color.Primary : Color.Error)" OnClick="Submit" Disabled="Items.Count == 0">
             @(Approve ? $"Approve {Items.Count}" : $"Deny {Items.Count}")
         </MudButton>
     </DialogActions>
@@ -39,6 +47,17 @@
 
     [Parameter]
     public bool Approve { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ApprovalInfo> Excluded { get; set; } = [];
+
+    private readonly HashSet<Guid> _open = [];
+
+    private void Toggle(Guid id) {
+        if (!_open.Remove(id)) {
+            _open.Add(id);
+        }
+    }
 
     private string? _comment;
     private bool _needReason;

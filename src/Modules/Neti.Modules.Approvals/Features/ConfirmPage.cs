@@ -19,6 +19,15 @@ internal static class ConfirmPage {
     // Polls the request's state while it waits, so the page keeps the reader's focus and selection, and reloads once it changes.
     private const string StatusScript = """
         (() => {
+          const walker = document.createTreeWalker(document.querySelector('main') ?? document.body, NodeFilter.SHOW_TEXT);
+          const utc = /(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) UTC/g;
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement?.closest('pre, input, script')) continue;
+            node.nodeValue = node.nodeValue.replace(utc, (all, y, mo, d, h, mi) => {
+              const local = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi));
+              return `${all} (${local.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} your time)`;
+            });
+          }
           const root = document.querySelector('[data-state-url]');
           if (!root) return;
           const live = document.getElementById('approval-live');
@@ -28,6 +37,7 @@ internal static class ConfirmPage {
             try { await navigator.clipboard.writeText(input.value); } catch { document.execCommand('copy'); }
             button.textContent = 'Copied';
           }));
+          if (root.dataset.state !== 'Pending') return;
           const poll = async () => {
             try {
               const response = await fetch(root.dataset.stateUrl, { credentials: 'same-origin', cache: 'no-store' });
@@ -37,9 +47,9 @@ internal static class ConfirmPage {
                 live.textContent = 'Still waiting for an approver. Checked at ' + new Date().toLocaleTimeString() + '.';
               }
             } catch { }
-            setTimeout(poll, 20000);
+            setTimeout(poll, 10000);
           };
-          setTimeout(poll, 20000);
+          setTimeout(poll, 10000);
         })();
         """;
 
@@ -72,7 +82,7 @@ internal static class ConfirmPage {
             <p class="warn notice">{{WarningIcon}}<span>{{e.Encode(Capitalize(string.Join("; ", approval.Reasons)))}}.</span></p>
             {{(approval.Client is null ? "" : $"<p>Client: <b>{e.Encode(approval.Client)}</b></p>")}}
             <p>Requested {{approval.RequestedAt.UtcDateTime:yyyy-MM-dd HH:mm}} UTC{{(approval.ClientName is null ? "" : $" from {e.Encode(approval.ClientName)}")}}. Confirm it before {{Utc(approval.ExpiresAt)}}; it runs once, with exactly these arguments:</p>
-            <pre class="copy">{{e.Encode(Pretty(approval.ArgumentsJson))}}</pre>
+            <pre class="copy">{{TextBreaks.Html(Pretty(approval.ArgumentsJson), e)}}</pre>
             <form method="post">
               <input type="hidden" name="{{e.Encode(tokens.FormFieldName)}}" value="{{e.Encode(tokens.RequestToken ?? "")}}">
               <button class="button" type="submit" name="decision" value="confirm">Confirm and allow this call</button>
@@ -126,7 +136,7 @@ internal static class ConfirmPage {
         var (title, line) = approval.State switch {
             ApprovalState.Pending when !waiting => ("Expired", "Nobody decided in time. Run the call again to ask again."),
             ApprovalState.Pending => ("Waiting for an approver",
-                $"Someone with approval rights has to approve it. Waiting since {Utc(approval.RequestedAt)}; the request stays open until {Utc(approval.ExpiresAt)}."),
+                $"Someone else with the Approvals: Approve or deny permission has to approve it. Waiting since {Utc(approval.RequestedAt)}; the request stays open until {Utc(approval.ExpiresAt)}."),
             ApprovalState.Approved => ("Approved",
                 $"{decider} approved it at {Utc(approval.DecidedAt)}. Ask your AI to run the same request again before {Utc(approval.ExpiresAt)}; it runs once."),
             ApprovalState.Used => ("Done", "It was approved and has run. Running it again asks again."),
@@ -150,11 +160,15 @@ internal static class ConfirmPage {
             action = $"""
                 <p>{(notified ? "Approvers were notified." : "Nobody was notified automatically. Send an approver this link to review it:")}</p>
                 {(notified ? "" : $"<input id=\"review-link\" class=\"copy\" type=\"text\" readonly aria-label=\"Review link for an approver\" value=\"{e.Encode(review.ToString())}\"><div class=\"links\"><button type=\"button\" class=\"link tall\" data-copy=\"review-link\">Copy the link</button></div>")}
-                <p class="hint" id="approval-live" role="status" aria-live="polite">This page checks for a decision every 20 seconds.</p>
-                <form method="post">
-                  <input type="hidden" name="{e.Encode(tokens.FormFieldName)}" value="{e.Encode(tokens.RequestToken ?? "")}">
-                  <div class="links"><button class="link tall" type="submit" name="decision" value="withdraw">Withdraw the request</button></div>
-                </form>
+                <p class="hint" id="approval-live" role="status" aria-live="polite">This page checks for a decision every 10 seconds.</p>
+                <details class="withdraw">
+                  <summary>Withdraw the request…</summary>
+                  <form method="post">
+                    <p>Nobody will be asked to approve it any more, and the call won't run. You can ask your AI to run it again later, which asks again.</p>
+                    <input type="hidden" name="{e.Encode(tokens.FormFieldName)}" value="{e.Encode(tokens.RequestToken ?? "")}">
+                    <div class="links"><button class="link tall" type="submit" name="decision" value="withdraw">Withdraw it</button></div>
+                  </form>
+                </details>
                 """;
         }
         return HtmlPage.Render(http, title, $"""
@@ -165,10 +179,10 @@ internal static class ConfirmPage {
             {note}
             <p class="hint">{e.Encode(Capitalize(string.Join("; ", approval.Reasons)))}.</p>
             {(approval.RequesterReason is { } given ? $"<p>Your reason: <b>{e.Encode(given)}</b></p>" : "")}
-            <details><summary>What you asked to run</summary><pre class="copy" tabindex="0">{e.Encode(Pretty(approval.ArgumentsJson))}</pre></details>
+            <details><summary>What you asked to run</summary><pre class="copy" tabindex="0">{TextBreaks.Html(Pretty(approval.ArgumentsJson), e)}</pre></details>
             {action}
             </div>
-            """, wide: true, refreshSeconds: waiting ? 20 : null, script: waiting ? ScriptPath : null);
+            """, wide: true, refreshSeconds: waiting ? 20 : null, script: ScriptPath);
     }
 
     private static string Utc(DateTimeOffset? at) => at is { } value ? $"{value.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : "";

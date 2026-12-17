@@ -8,7 +8,7 @@ namespace Neti.Modules.PromptSecurity;
 /// <summary>Writes queued detections in batches, flushes scan counts, and deletes detections past retention.</summary>
 internal sealed partial class DetectionWriter(
     DetectionQueue queue, ScanStats stats, PromptSecurityStore store, TimeProvider time, IOptions<PromptSecurityOptions> options,
-    ILogger<DetectionWriter> logger) : BackgroundService {
+    Wolverine.Runtime.IWolverineRuntime runtime, ILogger<DetectionWriter> logger) : BackgroundService {
     private const int BatchSize = 200;
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CountFlushInterval = TimeSpan.FromSeconds(30);
@@ -76,6 +76,7 @@ internal sealed partial class DetectionWriter(
             db.Detections.AddRange(batch);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
+        await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new Neti.Modules.PromptSecurity.Contracts.DetectionsChanged()).ConfigureAwait(false);
     }
 
     private async Task FlushCountsAsync(DateTimeOffset now, CancellationToken ct) {

@@ -17,7 +17,7 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217195456_ChannelProtectedUrl";
+    public override string LastMigrationId => "20261217224110_StandingExpiry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -138,6 +138,10 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ServerId")
                     .HasColumnType("uuid")
                     .HasColumnName("server_id");
+
+                b.Property<Guid?>("StandingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("standing_id");
 
                 b.Property<string>("State")
                     .IsRequired()
@@ -302,6 +306,91 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("settings", "approvals");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Approvals.StandingApprovalRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Comment")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("comment");
+
+                b.Property<DateTimeOffset?>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("FromRequest")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_request");
+
+                b.Property<DateTimeOffset>("GrantedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("granted_at");
+
+                b.Property<string>("GrantedBy")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("granted_by");
+
+                b.Property<string>("GrantedByName")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("granted_by_name");
+
+                b.Property<DateTimeOffset?>("LastUsedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_used_at");
+
+                b.Property<string>("PersonName")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("person_name");
+
+                b.Property<DateTimeOffset?>("RevokedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("revoked_at");
+
+                b.Property<string>("RevokedBy")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("revoked_by");
+
+                b.Property<string>("Server")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("server");
+
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("server_id");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Tool")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("tool");
+
+                b.Property<int>("Uses")
+                    .HasColumnType("integer")
+                    .HasColumnName("uses");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ServerId", "Tool", "Subject")
+                    .HasFilter("revoked_at IS NULL");
+
+                b.ToTable("standing", "approvals");
             });
 
         modelBuilder.Entity("Neti.Modules.Approvals.ToolRuleRecord", b =>

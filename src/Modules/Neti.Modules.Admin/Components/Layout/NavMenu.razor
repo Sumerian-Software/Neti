@@ -1,4 +1,5 @@
 @implements IDisposable
+@inject LiveUpdates Live
 @inject AdminSession Admin
 @inject ApprovalsClient Approvals
 @inject NavigationManager Navigation
@@ -52,12 +53,21 @@
 
     private bool People => Can(NetiPermissions.SignInManage) || Can(NetiPermissions.AccessRead) || Can(NetiPermissions.RolesRead) || Can(NetiPermissions.RolesManage);
 
+    private LiveSubscription? _live;
+
     protected override async Task OnInitializedAsync() {
         Navigation.LocationChanged += Navigated;
         await RefreshAsync();
+        _live = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
+            await RefreshAsync();
+            StateHasChanged();
+        }));
     }
 
-    public void Dispose() => Navigation.LocationChanged -= Navigated;
+    public void Dispose() {
+        Navigation.LocationChanged -= Navigated;
+        _live?.Dispose();
+    }
 
     private void Navigated(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () => {
         await RefreshAsync();

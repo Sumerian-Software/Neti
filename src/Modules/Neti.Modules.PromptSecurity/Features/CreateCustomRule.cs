@@ -28,6 +28,7 @@ public static class CreateCustomRuleHandler {
         db.CustomRules.Add(record);
         audit.Changed(record.Name, Describe(record));
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 

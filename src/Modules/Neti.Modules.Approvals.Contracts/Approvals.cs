@@ -141,16 +141,62 @@ public sealed record ApprovalResult(bool Succeeded, string? Error) {
 public sealed record ApprovalActor(string Subject, string? Name) : IAuditActor;
 
 /// <summary>An approver approves or denies a request. Nobody can decide their own request, and a denial needs a reason for the requester.</summary>
-public sealed record DecideApproval(Guid Id, bool Approve, string? Comment, ApprovalActor Actor) : IAuditedCommand {
+public sealed record DecideApproval(
+    Guid Id, bool Approve, string? Comment, ApprovalActor Actor, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null) : IAuditedCommand {
     string IAuditedCommand.AuditAction => Approve ? "approval.approved" : "approval.denied";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission =>
+        Approve && Scope == ApprovalScope.AlwaysForEveryone ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
+}
+
+/// <summary>How far an approval reaches.</summary>
+public enum ApprovalScope {
+    /// <summary>This call, with exactly these arguments, once.</summary>
+    Once,
+
+    /// <summary>Every call of this tool on this server by this person, whatever the arguments, until revoked.</summary>
+    AlwaysForPerson,
+
+    /// <summary>Every call of this tool on this server by anyone, whatever the arguments, until revoked.</summary>
+    AlwaysForEveryone,
+}
+
+/// <summary>A standing approval: a tool on a server that runs without asking, for one person or everyone.</summary>
+public sealed record StandingApprovalInfo(
+    Guid Id, Guid ServerId, string Server, string Tool, string? Subject, string? PersonName, string GrantedBy, string? GrantedByName,
+    DateTimeOffset GrantedAt, Guid? FromRequest, string? Comment, DateTimeOffset? LastUsedAt, int Uses, DateTimeOffset? ExpiresAt = null);
+
+/// <summary>Every standing approval in force. Replies <see cref="StandingApprovals"/>.</summary>
+public sealed record ListStandingApprovals;
+
+/// <summary>The standing approvals in force, newest first.</summary>
+public sealed record StandingApprovals(IReadOnlyList<StandingApprovalInfo> Items);
+
+/// <summary>The approver who just denied a request takes it back within a short window; it waits for a decision again.</summary>
+public sealed record ReopenApproval(Guid Id, ApprovalActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "approval.reopened";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
 
     string? IAuditedCommand.RequiredPermission => NetiPermissions.ApprovalsDecide;
 }
 
+/// <summary>Ends a standing approval. Revoking one for everyone needs the same permission as granting it.</summary>
+public sealed record RevokeStandingApproval(Guid Id, bool ForEveryone, ApprovalActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "approval.standing.revoked";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => ForEveryone ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
+}
+
 /// <summary>A request was decided, confirmed, cancelled or expired; every node wakes calls waiting on it.</summary>
 public sealed record ApprovalDecided(Guid Id, ApprovalState State) : IBroadcastMessage;
+
+/// <summary>A request was created, used, or given a reason; open admin pages refresh what they show.</summary>
+public sealed record ApprovalChanged(Guid Id) : IBroadcastMessage;
 
 /// <summary>A request needs a second person; the Approvals module notifies approvers.</summary>
 public sealed record ApprovalRequested(Guid Id);
@@ -160,11 +206,11 @@ public sealed record ApprovalInfo(
     Guid Id, DateTimeOffset RequestedAt, string? Subject, string? PersonName, string? ClientName, Guid ServerId, string Server, string Tool,
     string ArgumentsJson, RiskLevel Risk, ApprovalTier Tier, IReadOnlyList<string> Reasons, ApprovalState State, DateTimeOffset ExpiresAt,
     string? DecidedBy, string? DecidedByName, DateTimeOffset? DecidedAt, string? Comment, string? Client = null,
-    string? RevokedByName = null, DateTimeOffset? RevokedAt = null, string? RevokeComment = null, string? RequesterReason = null);
+    string? RevokedByName = null, DateTimeOffset? RevokedAt = null, string? RevokeComment = null, string? RequesterReason = null, Guid? StandingId = null);
 
 /// <summary>A page of requests, newest first. Replies <see cref="ApprovalPage"/>.</summary>
 public sealed record ListApprovals(
-    IReadOnlyList<ApprovalState>? States = null, int Skip = 0, int Take = 50, string? Search = null, DateTimeOffset? Since = null);
+    IReadOnlyList<ApprovalState>? States = null, int Skip = 0, int Take = 50, string? Search = null, DateTimeOffset? Since = null, bool StandingOnly = false);
 
 /// <summary>A page of requests and how many match.</summary>
 public sealed record ApprovalPage(IReadOnlyList<ApprovalInfo> Items, int Total);

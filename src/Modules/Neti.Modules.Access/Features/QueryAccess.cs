@@ -41,7 +41,7 @@ internal sealed class AccessDirectory(IDbContextFactory<AccessDbContext> databas
             var allowlist = await db.Servers.AnyAsync(s => s.ServerId == serverId && s.ToolMode == ToolModes.Allowlist, cancellationToken).ConfigureAwait(false);
             var tools = await db.Tools.AsNoTracking().Where(t => t.ServerId == serverId).OrderBy(t => t.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
             return tools.Select(t => new ToolInfo(t.Name, t.Description, t.RetiredAt is null && (t.Enabled ?? !allowlist), t.Enabled, t.FirstSeenAt,
-                ToolOverrides.From(t))).ToList();
+                ToolOverrides.From(t), t.ServerTitle, t.ServerReadOnlyHint, t.ServerDestructiveHint)).ToList();
         }
     }
 }

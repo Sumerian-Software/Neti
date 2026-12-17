@@ -58,6 +58,8 @@ internal sealed class ApprovalRecord {
 
     public string? RequesterReason { get; set; }
 
+    public Guid? StandingId { get; set; }
+
     public DateTimeOffset? NotifiedAt { get; set; }
 }
 
@@ -99,6 +101,40 @@ internal sealed class ToolRuleRecord {
     public string UpdatedBy { get; set; } = "";
 }
 
+internal sealed class StandingApprovalRecord {
+    public Guid Id { get; set; }
+
+    public Guid ServerId { get; set; }
+
+    public string Server { get; set; } = "";
+
+    public string Tool { get; set; } = "";
+
+    public string? Subject { get; set; }
+
+    public string? PersonName { get; set; }
+
+    public string GrantedBy { get; set; } = "";
+
+    public string? GrantedByName { get; set; }
+
+    public DateTimeOffset GrantedAt { get; set; }
+
+    public Guid? FromRequest { get; set; }
+
+    public string? Comment { get; set; }
+
+    public DateTimeOffset? LastUsedAt { get; set; }
+
+    public int Uses { get; set; }
+
+    public DateTimeOffset? RevokedAt { get; set; }
+
+    public string? RevokedBy { get; set; }
+
+    public DateTimeOffset? ExpiresAt { get; set; }
+}
+
 internal sealed class ChannelRecord {
     public Guid Id { get; set; }
 
@@ -137,6 +173,8 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
 
     internal DbSet<ChannelRecord> Channels => Set<ChannelRecord>();
 
+    internal DbSet<StandingApprovalRecord> Standing => Set<StandingApprovalRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
@@ -165,10 +203,12 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Comment).HasColumnName("comment").HasMaxLength(1000);
             e.Property(x => x.UsedAt).HasColumnName("used_at");
             e.Property(x => x.RevokedBy).HasColumnName("revoked_by").HasMaxLength(300);
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             e.Property(x => x.RevokedByName).HasColumnName("revoked_by_name").HasMaxLength(256);
             e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
             e.Property(x => x.RevokeComment).HasColumnName("revoke_comment").HasMaxLength(1000);
             e.Property(x => x.RequesterReason).HasColumnName("requester_reason").HasMaxLength(500);
+            e.Property(x => x.StandingId).HasColumnName("standing_id");
             e.Property(x => x.NotifiedAt).HasColumnName("notified_at");
             e.HasIndex(x => new { x.ArgumentsHash, x.State });
             e.HasIndex(x => new { x.State, x.ExpiresAt });
@@ -198,6 +238,26 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Rule).HasColumnName("rule").HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+        });
+        modelBuilder.Entity<StandingApprovalRecord>(e => {
+            e.ToTable("standing");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.ServerId).HasColumnName("server_id");
+            e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
+            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(300);
+            e.Property(x => x.PersonName).HasColumnName("person_name").HasMaxLength(256);
+            e.Property(x => x.GrantedBy).HasColumnName("granted_by").HasMaxLength(300);
+            e.Property(x => x.GrantedByName).HasColumnName("granted_by_name").HasMaxLength(256);
+            e.Property(x => x.GrantedAt).HasColumnName("granted_at");
+            e.Property(x => x.FromRequest).HasColumnName("from_request");
+            e.Property(x => x.Comment).HasColumnName("comment").HasMaxLength(1000);
+            e.Property(x => x.LastUsedAt).HasColumnName("last_used_at");
+            e.Property(x => x.Uses).HasColumnName("uses");
+            e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+            e.Property(x => x.RevokedBy).HasColumnName("revoked_by").HasMaxLength(300);
+            e.HasIndex(x => new { x.ServerId, x.Tool, x.Subject }).HasFilter("revoked_at IS NULL");
         });
         modelBuilder.Entity<ChannelRecord>(e => {
             e.ToTable("channels");

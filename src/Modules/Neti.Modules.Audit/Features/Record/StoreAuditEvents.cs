@@ -5,9 +5,11 @@ namespace Neti.Modules.Audit;
 /// <summary>Stores audit events in batches, in the order they were published; a failed batch is retried by Wolverine.</summary>
 public static class AuditRecordedHandler {
     /// <summary>Wolverine handler.</summary>
-    public static async Task Handle(AuditRecorded[] batch, AuditBatchWriter writer, CancellationToken cancellationToken) {
+    public static async Task Handle(AuditRecorded[] batch, AuditBatchWriter writer, Wolverine.IMessageContext messaging, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(batch);
+        ArgumentNullException.ThrowIfNull(messaging);
         await writer.WriteAsync([.. batch.Select(b => b.Event)], cancellationToken).ConfigureAwait(false);
+        await messaging.PublishAsync(new Neti.Modules.Audit.Contracts.AuditAppended(batch.Length)).ConfigureAwait(false);
     }
 }
 

@@ -38,6 +38,7 @@ public sealed class AdminModule : INetiModule {
         services.AddSingleton<AuditDestinationsClient>();
         services.AddSingleton<PromptSecurityClient>();
         services.AddSingleton<ApprovalsClient>();
+        services.AddSingleton<LiveUpdates>();
         services.AddSingleton<SignInProvidersClient>();
         services.AddSingleton<SignInStoreClient>();
         services.AddMudServices(o => o.SnackbarConfiguration.PositionClass = Defaults.Classes.Position.TopCenter);

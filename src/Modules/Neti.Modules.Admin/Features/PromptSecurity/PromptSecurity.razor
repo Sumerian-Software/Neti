@@ -1,4 +1,6 @@
 @page "/admin/prompt-security"
+@implements IDisposable
+@inject LiveUpdates Live
 @using Neti.Modules.PromptSecurity.Contracts
 @inject PromptSecurityClient Queries
 @inject IMessageBus Bus
@@ -124,6 +126,12 @@
 <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs neti-tabs-collapsible" KeepPanelsAlive="true">
     <MudTabPanel Text="Detections">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Detections</MudText>
+        @if (_newDetections) {
+            <div class="neti-newbar ma-3" role="status">
+                <span>New detections came in, or others were triaged, since this list loaded.</span>
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="ShowNewDetectionsAsync">Show them</MudButton>
+            </div>
+        }
         <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Spacing="2" Wrap="Wrap.Wrap">
             <MudSelect T="DetectionStatus?" Value="_status" ValueChanged="StatusChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Status">
                 <MudSelectItem T="DetectionStatus?" Value="null">All statuses</MudSelectItem>
@@ -538,6 +546,15 @@
         }
         await LoadSettingsAsync();
         await LoadDetectionsAsync(Refresh.All);
+        _updates = Live.Subscribe([LiveTopic.Detections], () => InvokeAsync(async () => {
+            if (RuleChanges == 0) {
+                await LoadSettingsAsync();
+            }
+            _summary = await Queries.GetSummaryAsync(Since, CancellationToken.None);
+            _health = await Queries.HealthAsync(CancellationToken.None);
+            _newDetections = true;
+            StateHasChanged();
+        }), TimeSpan.FromSeconds(2));
     }
 
     private bool _rowsAttached;
@@ -593,6 +610,16 @@
 
     /// <summary>What a reload needs: filters change only the list, triage also changes the totals, the range changes everything.</summary>
     private enum Refresh { List, Totals, All }
+
+    private LiveSubscription? _updates;
+    private bool _newDetections;
+
+    public void Dispose() => _updates?.Dispose();
+
+    private async Task ShowNewDetectionsAsync() {
+        _newDetections = false;
+        await LoadDetectionsAsync(Refresh.All);
+    }
 
     private async Task LoadDetectionsAsync(Refresh refresh = Refresh.List) {
         _loading = true;

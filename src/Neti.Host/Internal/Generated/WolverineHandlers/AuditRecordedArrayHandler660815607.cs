@@ -24,7 +24,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Audit.AuditRecordedHandler");
             
             // The actual message execution
-            await Neti.Modules.Audit.AuditRecordedHandler.Handle(auditRecordedArray, _auditBatchWriter, cancellation).ConfigureAwait(false);
+            await Neti.Modules.Audit.AuditRecordedHandler.Handle(auditRecordedArray, _auditBatchWriter, context, cancellation).ConfigureAwait(false);
         }
     }
 

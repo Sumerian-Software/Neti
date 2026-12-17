@@ -1,4 +1,6 @@
 @page "/admin"
+@implements IDisposable
+@inject LiveUpdates Live
 @using Neti.Modules.PromptSecurity.Contracts
 @inject ServerDirectoryClient Directory
 @inject AuditLogClient AuditLog
@@ -66,7 +68,19 @@
     private List<Item> _items = [];
     private IReadOnlyList<AuditEntry> _attention = [];
 
+    private LiveSubscription? _live;
+
     protected override async Task OnInitializedAsync() {
+        await LoadAsync();
+        _live = Live.Subscribe([LiveTopic.Approvals, LiveTopic.Audit, LiveTopic.Detections], () => InvokeAsync(async () => {
+            await LoadAsync();
+            StateHasChanged();
+        }), TimeSpan.FromSeconds(2));
+    }
+
+    public void Dispose() => _live?.Dispose();
+
+    private async Task LoadAsync() {
         _can = await Admin.CurrentAsync();
         _devSignIn = (await Providers.AllAsync(CancellationToken.None)).Any(p => p.IsDev && p.Configured);
         var since = DateTimeOffset.UtcNow.AddDays(-1);

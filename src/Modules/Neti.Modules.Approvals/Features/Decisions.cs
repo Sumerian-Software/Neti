@@ -36,9 +36,8 @@ public static class ConfirmApprovalHandler {
             if (changed != 1) {
                 return ApprovalResult.Fail("That request is no longer waiting.");
             }
-            record.State = state;
-            db.Entry(record).State = EntityState.Unchanged;
-            await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, new ApprovalDecided(record.Id, record.State), new AuditRecorded(new AuditEvent {
+            db.Entry(record).State = EntityState.Detached;
+            await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, new ApprovalDecided(record.Id, state), new ApprovalChanged(record.Id), new AuditRecorded(new AuditEvent {
                 Action = command.Confirm ? "approval.confirmed" : "approval.cancelled",
                 Outcome = AuditOutcome.Success,
                 Actor = record.Subject,
@@ -70,7 +69,7 @@ public static class UseApprovalHandler {
                 ActorName = record.PersonName,
                 Target = $"{record.Server}__{record.Tool}",
                 Reason = $"request {record.Id}",
-            })).ConfigureAwait(false);
+            }), new ApprovalChanged(record.Id)).ConfigureAwait(false);
             return ApprovalResult.Ok();
         }
     }
@@ -101,6 +100,12 @@ public static class DecideApprovalHandler {
         if (command.Comment is { Length: > 1000 }) {
             return Refuse(audit, "Keep the comment to 1000 characters.", target);
         }
+        if (command.Approve && command.Scope == ApprovalScope.AlwaysForEveryone && record.Risk == RiskLevel.High) {
+            return Refuse(audit, "A high-risk tool can't be allowed for everyone from a request. Use a tool rule under Policy instead.", target);
+        }
+        if (command.StandingDays is < 1 or > 365) {
+            return Refuse(audit, "A standing approval lasts 1 to 365 days, or until revoked.", target);
+        }
         if (!command.Approve && string.IsNullOrWhiteSpace(command.Comment)) {
             return Refuse(audit, "Say why you're denying it; the requester is shown your reason.", target);
         }
@@ -115,11 +120,34 @@ public static class DecideApprovalHandler {
         if (changed != 1) {
             return Refuse(audit, "Someone else decided it, or it expired, while you were deciding.", target);
         }
-        record.State = state;
-        record.Comment = comment;
-        db.Entry(record).State = EntityState.Unchanged;
-        audit.Changed(target, $"request {record.Id}; requester {record.Subject}, approver {command.Actor.Subject}" + (comment is null ? "" : $": {comment}"));
-        await messaging.PublishAsync(new ApprovalDecided(record.Id, record.State)).ConfigureAwait(false);
+        db.Entry(record).State = EntityState.Detached;
+        var reach = "";
+        if (command.Approve && command.Scope != ApprovalScope.Once) {
+            var subject = command.Scope == ApprovalScope.AlwaysForPerson ? record.Subject : null;
+            if (!await db.Standing.AnyAsync(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now) && x.ServerId == record.ServerId && x.Tool == record.Tool
+                    && x.Subject == subject,
+                    cancellationToken).ConfigureAwait(false)) {
+                db.Standing.Add(new StandingApprovalRecord {
+                    Id = Guid.CreateVersion7(),
+                    ServerId = record.ServerId,
+                    Server = record.Server,
+                    Tool = record.Tool,
+                    Subject = subject,
+                    PersonName = subject is null ? null : record.PersonName,
+                    GrantedBy = command.Actor.Subject,
+                    GrantedByName = command.Actor.Name,
+                    GrantedAt = now,
+                    FromRequest = record.Id,
+                    Comment = comment,
+                    ExpiresAt = command.StandingDays is { } days ? now.AddDays(days) : null,
+                });
+            }
+            reach = (subject is null ? "; always, for everyone" : $"; always, for {record.PersonName ?? record.Subject}")
+                + (command.StandingDays is { } d ? $", for {d} days" : ", until revoked");
+        }
+        audit.Changed(target, $"request {record.Id}; requester {record.Subject}, approver {command.Actor.Subject}{reach}" + (comment is null ? "" : $": {comment}"));
+        await messaging.PublishAsync(new ApprovalDecided(record.Id, state)).ConfigureAwait(false);
+        await messaging.PublishAsync(new ApprovalChanged(record.Id)).ConfigureAwait(false);
         return ApprovalResult.Ok();
     }
 
@@ -141,7 +169,7 @@ public static class SubmitApprovalReasonHandler {
             if (record is null || record.Subject != command.Subject || record.State != ApprovalState.Pending) {
                 return ApprovalResult.Fail("That request is no longer waiting.");
             }
-            List<object> messages = [new ApprovalRequested(record.Id)];
+            List<object> messages = [new ApprovalRequested(record.Id), new ApprovalChanged(record.Id)];
             if (CheckToolCallHandler.Plain(command.Reason)?.Trim() is { Length: > 0 } reason && record.RequesterReason is null) {
                 record.RequesterReason = reason.Length > 500 ? reason[..500] : reason;
                 messages.Add(new AuditRecorded(new AuditEvent {
@@ -180,9 +208,8 @@ public static class WithdrawApprovalHandler {
             if (changed != 1) {
                 return ApprovalResult.Fail("That request is no longer waiting, so there's nothing to withdraw.");
             }
-            record.State = ApprovalState.Withdrawn;
-            db.Entry(record).State = EntityState.Unchanged;
-            await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, new ApprovalDecided(record.Id, record.State), new AuditRecorded(new AuditEvent {
+            db.Entry(record).State = EntityState.Detached;
+            await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, new ApprovalDecided(record.Id, ApprovalState.Withdrawn), new ApprovalChanged(record.Id), new AuditRecorded(new AuditEvent {
                 Action = "approval.withdrawn",
                 Outcome = AuditOutcome.Success,
                 Actor = record.Subject,
@@ -227,10 +254,69 @@ public static class RevokeApprovalHandler {
             audit.Refused("it was used or expired while being revoked", target);
             return ApprovalResult.Fail("It ran or expired just before you revoked it, so it can no longer be revoked.");
         }
-        record.State = ApprovalState.Revoked;
-        db.Entry(record).State = EntityState.Unchanged;
+        db.Entry(record).State = EntityState.Detached;
         audit.Changed(target, $"request {record.Id}" + (comment is null ? "" : $": {comment}"));
-        await messaging.PublishAsync(new ApprovalDecided(record.Id, record.State)).ConfigureAwait(false);
+        await messaging.PublishAsync(new ApprovalDecided(record.Id, ApprovalState.Revoked)).ConfigureAwait(false);
+        await messaging.PublishAsync(new ApprovalChanged(record.Id)).ConfigureAwait(false);
+        return ApprovalResult.Ok();
+    }
+}
+
+/// <summary>An approver ends a standing approval.</summary>
+public static class RevokeStandingApprovalHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<ApprovalResult> Handle(
+        RevokeStandingApproval command, ApprovalsDbContext db, ApprovalsStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(messaging);
+        var record = await db.Standing.FirstOrDefaultAsync(s => s.Id == command.Id && s.RevokedAt == null, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Refused("That standing approval was already revoked.");
+            return ApprovalResult.Fail("That standing approval was already revoked.");
+        }
+        var target = $"{record.Server}__{record.Tool} for {(record.Subject is null ? "everyone" : record.PersonName ?? record.Subject)}";
+        if ((record.Subject is null) != command.ForEveryone) {
+            audit.Refused("the standing approval changed", target);
+            return ApprovalResult.Fail("That standing approval changed. Reload and try again.");
+        }
+        record.RevokedAt = store.Time.GetUtcNow();
+        record.RevokedBy = command.Actor.Subject;
+        audit.Changed(target, $"standing {record.Id}, granted {record.GrantedAt:yyyy-MM-dd} by {record.GrantedByName ?? record.GrantedBy}, used {record.Uses} times");
+        await messaging.PublishAsync(new ApprovalChanged(Guid.Empty)).ConfigureAwait(false);
+        return ApprovalResult.Ok();
+    }
+}
+
+/// <summary>Takes back a denial its approver made moments ago, so the request waits for a decision again.</summary>
+public static class ReopenApprovalHandler {
+    private static readonly TimeSpan Window = TimeSpan.FromSeconds(30);
+
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<ApprovalResult> Handle(
+        ReopenApproval command, ApprovalsDbContext db, ApprovalsStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(messaging);
+        var now = store.Time.GetUtcNow();
+        var record = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        var target = record is null ? null : $"{record.Server}__{record.Tool} for {record.PersonName ?? record.Subject}";
+        var since = now - Window;
+        var changed = await db.Approvals.Where(a => a.Id == command.Id && a.State == ApprovalState.Denied && a.DecidedBy == command.Actor.Subject
+                && a.DecidedAt > since && a.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Pending).SetProperty(a => a.DecidedBy, (string?)null)
+                .SetProperty(a => a.DecidedByName, (string?)null).SetProperty(a => a.DecidedAt, (DateTimeOffset?)null).SetProperty(a => a.Comment, (string?)null),
+                cancellationToken).ConfigureAwait(false);
+        if (changed != 1) {
+            audit.Refused("too late to undo the denial", target);
+            return ApprovalResult.Fail("It's too late to undo that denial.");
+        }
+        audit.Changed(target ?? command.Id.ToString(), $"request {command.Id}: denial undone");
+        await messaging.PublishAsync(new ApprovalChanged(command.Id)).ConfigureAwait(false);
         return ApprovalResult.Ok();
     }
 }

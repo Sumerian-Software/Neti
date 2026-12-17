@@ -55,7 +55,7 @@ namespace Internal.Generated.WolverineHandlers
                 Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.PromptSecurity.SetDetectionStatusHandler");
                 
                 // The actual message execution
-                var outgoing1 = await Neti.Modules.PromptSecurity.SetDetectionStatusHandler.Handle(setDetectionStatus, promptSecurityDbContext, auditScope, _timeProvider, cancellation).ConfigureAwait(false);
+                var outgoing1 = await Neti.Modules.PromptSecurity.SetDetectionStatusHandler.Handle(setDetectionStatus, promptSecurityDbContext, auditScope, _timeProvider, context, cancellation).ConfigureAwait(false);
 
                 
                 // Outgoing, cascaded message

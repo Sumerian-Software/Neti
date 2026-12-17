@@ -169,9 +169,10 @@ internal sealed class WebSignIn {
 ;
         if (AdministratorsOnly && !administrator) {
             await Denied(audit, user.Subject, user.Name, "not_administrator", ct).ConfigureAwait(false);
+            await Account.IssueAsync(http, user, provider.Name, audit, time, options).ConfigureAwait(false);
             return HtmlPage.Message(http, "No admin role",
                 $"{user.Name ?? user.Subject} signed in, but holds no role in Neti's admin interface. Ask an owner to give you one on the Roles page.",
-                StatusCodes.Status403Forbidden, (SignInPath, "Sign in with another account"), ($"/account/signin?idp={Uri.EscapeDataString(provider.Name)}&ReturnUrl=%2Faccount%2Fconnections", "Go to your connections"));
+                StatusCodes.Status403Forbidden, (SignInPath, "Sign in with another account"), ("/account/connections", "Go to your connections"));
         }
 
         await IssueAsync(http, user, provider.Name, audit, time, options).ConfigureAwait(false);

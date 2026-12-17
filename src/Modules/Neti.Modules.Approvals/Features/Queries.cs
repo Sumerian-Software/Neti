@@ -22,6 +22,9 @@ public static class ApprovalQueryHandler {
                     || EF.Functions.ILike(a.Client!, text, "\\") || EF.Functions.ILike(a.Server, text, "\\") || EF.Functions.ILike(a.Tool, text, "\\")
                     || EF.Functions.ILike(a.DecidedByName!, text, "\\"));
             }
+            if (query.StandingOnly) {
+                rows = rows.Where(a => a.StandingId != null);
+            }
             if (query.Since is { } since) {
                 rows = rows.Where(a => a.RequestedAt >= since);
             }
@@ -74,7 +77,22 @@ public static class ApprovalQueryHandler {
         }
     }
 
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<StandingApprovals> Handle(ListStandingApprovals query, ApprovalsStore store, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(store);
+        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false)) {
+            var now = store.Time.GetUtcNow();
+            var rows = await db.Standing.AsNoTracking().Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now)).OrderByDescending(s => s.GrantedAt)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            return new StandingApprovals([.. rows.Select(s => new StandingApprovalInfo(
+                s.Id, s.ServerId, s.Server, s.Tool, s.Subject, s.PersonName, s.GrantedBy, s.GrantedByName, s.GrantedAt, s.FromRequest, s.Comment, s.LastUsedAt, s.Uses,
+                s.ExpiresAt))]);
+        }
+    }
+
     internal static ApprovalInfo Info(ApprovalRecord a) => new(
         a.Id, a.RequestedAt, a.Subject, a.PersonName, a.ClientName, a.ServerId, a.Server, a.Tool, a.ArgumentsJson, a.Risk, a.Tier, a.Reasons, a.State,
-        a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason);
+        a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason, a.StandingId);
 }

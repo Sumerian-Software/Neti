@@ -51,6 +51,7 @@ public static class CreateScanAllowanceHandler {
         }
         audit.Changed($"{detection.RuleId} on {detection.ServerName}", $"{command.Days} days: {reason}");
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

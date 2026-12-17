@@ -42,6 +42,7 @@ public static class SetServerScanModeHandler {
         audit.Changed(server.Name,
             $"{before} -> {(command.Mode is null ? $"gateway ({after})" : after.ToString())}" + (reason is null ? "" : $": {reason}"));
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

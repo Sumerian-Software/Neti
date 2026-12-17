@@ -17,7 +17,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217053450_ServerAudience";
+    public override string LastMigrationId => "20261217232856_ServerToolHints";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -346,6 +346,19 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
                     .HasColumnName("retired_hint");
+
+                b.Property<bool?>("ServerDestructiveHint")
+                    .HasColumnType("boolean")
+                    .HasColumnName("server_destructive_hint");
+
+                b.Property<bool?>("ServerReadOnlyHint")
+                    .HasColumnType("boolean")
+                    .HasColumnName("server_read_only_hint");
+
+                b.Property<string>("ServerTitle")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("server_title");
 
                 b.Property<string>("TitleOverride")
                     .HasMaxLength(100)

@@ -76,11 +76,11 @@ public sealed record MemberGroups(string Subject, IReadOnlyList<Guid> GroupIds);
 /// <summary>A tool's on/off choice and its override.</summary>
 public sealed record ToolRule(Guid ServerId, string Tool, bool? Choice, ToolOverride? Override);
 
-/// <summary>Published by the gateway when a server lists tools Neti hasn't recorded, or whose descriptions changed.</summary>
+/// <summary>Published by the gateway when a server lists tools Neti hasn't recorded, or whose description, title or hints changed.</summary>
 public sealed record ServerToolsSeen(Guid ServerId, IReadOnlyList<SeenTool> Tools);
 
-/// <summary>A tool a server listed.</summary>
-public sealed record SeenTool(string Name, string? Description);
+/// <summary>A tool a server listed, with the title and hints the server publishes for it.</summary>
+public sealed record SeenTool(string Name, string? Description, string? Title = null, bool? ReadOnlyHint = null, bool? DestructiveHint = null);
 
 /// <summary>
 /// Published on each node once its Access module has dropped access rules a change made stale, so a copy fetched from

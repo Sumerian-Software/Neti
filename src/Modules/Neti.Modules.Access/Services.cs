@@ -29,7 +29,7 @@ public interface IAccessPolicy {
     ValueTask<ToolOverride> OverrideAsync(Guid serverId, string tool, CancellationToken cancellationToken);
 
     /// <summary>Records the tools a server publishes, so administrators can choose among them. Cheap when nothing is new.</summary>
-    ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<(string Name, string? Description)> tools, CancellationToken cancellationToken);
+    ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<SeenTool> tools, CancellationToken cancellationToken);
 }
 
 /// <summary>Resolves permissions from roles and the configured owners, live, so a change applies to open sessions.</summary>

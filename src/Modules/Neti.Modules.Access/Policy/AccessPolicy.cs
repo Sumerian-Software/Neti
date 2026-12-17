@@ -59,9 +59,9 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
         return snapshot.Overrides.GetValueOrDefault((serverId, tool)) ?? ToolOverride.None;
     }
 
-    public async ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<(string Name, string? Description)> tools, CancellationToken cancellationToken) {
+    public async ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<SeenTool> tools, CancellationToken cancellationToken) {
         var snapshot = await CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var changed = tools.Where(t => !snapshot.Known.TryGetValue((serverId, t.Name), out var known) || known != Trim(t.Description))
+        var changed = tools.Select(Trimmed).Where(t => !snapshot.Known.TryGetValue((serverId, t.Name), out var known) || known != t)
             .DistinctBy(t => t.Name).ToList();
         if (changed.Count == 0) {
             return;
@@ -73,18 +73,18 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
         }
     }
 
-    private async Task WriteToolsAsync(Snapshot snapshot, Guid serverId, List<(string Name, string? Description)> changed, CancellationToken cancellationToken) {
+    private async Task WriteToolsAsync(Snapshot snapshot, Guid serverId, List<SeenTool> changed, CancellationToken cancellationToken) {
         var db = await _databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             var now = _time.GetUtcNow();
-            foreach (var (name, description) in changed.Where(t => t.Name.Length <= 128)) {
-                var text = Trim(description);
+            foreach (var tool in changed.Where(t => t.Name.Length <= 128)) {
                 await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO access.tools (server_id, name, description, enabled, first_seen_at)
-                    VALUES ({serverId}, {name}, {text}, NULL, {now})
-                    ON CONFLICT (server_id, name) DO UPDATE SET description = EXCLUDED.description
+                    INSERT INTO access.tools (server_id, name, description, server_title, server_read_only_hint, server_destructive_hint, enabled, first_seen_at)
+                    VALUES ({serverId}, {tool.Name}, {tool.Description}, {tool.Title}, {tool.ReadOnlyHint}, {tool.DestructiveHint}, NULL, {now})
+                    ON CONFLICT (server_id, name) DO UPDATE SET description = EXCLUDED.description, server_title = EXCLUDED.server_title,
+                        server_read_only_hint = EXCLUDED.server_read_only_hint, server_destructive_hint = EXCLUDED.server_destructive_hint
                     """, cancellationToken).ConfigureAwait(false);
-                snapshot.Known[(serverId, name)] = text;
+                snapshot.Known[(serverId, tool.Name)] = tool;
             }
         }
     }
@@ -131,7 +131,10 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record the tools of server {ServerId}; retrying on the next listing")]
     private static partial void LogRecordToolsFailed(ILogger logger, Exception ex, Guid serverId);
 
-    private static string? Trim(string? description) => description is { Length: > 4000 } ? description[..4000] : description;
+    private static SeenTool Trimmed(SeenTool tool) => tool with {
+        Description = tool.Description is { Length: > 4000 } d ? d[..4000] : tool.Description,
+        Title = tool.Title is { Length: > 200 } t ? t[..200] : tool.Title,
+    };
 
     private async ValueTask<Snapshot> CurrentAsync(CancellationToken cancellationToken) {
         var snapshot = _snapshot;
@@ -173,7 +176,8 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
                 tools.Where(t => t.Enabled is not null).ToFrozenDictionary(t => (t.ServerId, t.Name), t => t.Enabled!.Value),
                 tools.Select(t => (Key: (t.ServerId, t.Name), Override: ToolOverrides.From(t))).Where(t => t.Override.IsSet)
                     .ToFrozenDictionary(t => t.Key, t => t.Override),
-                new ConcurrentDictionary<(Guid, string), string?>(tools.Select(t => KeyValuePair.Create((t.ServerId, t.Name), t.Description))),
+                new ConcurrentDictionary<(Guid, string), SeenTool>(tools.Select(t => KeyValuePair.Create((t.ServerId, t.Name),
+                    new SeenTool(t.Name, t.Description, t.ServerTitle, t.ServerReadOnlyHint, t.ServerDestructiveHint)))),
                 groups.Select(g => new GroupRule(g.Id, g.Subjects.ToFrozenSet(StringComparer.Ordinal), AccessJson.Matches(g.Claims))).ToList(),
                 people.ToFrozenDictionary(p => p.Subject, p => AccessJson.Claims(p.Claims), StringComparer.Ordinal),
                 roles.Select(r => new RoleRule(r.Name, r.Permissions.ToFrozenSet(StringComparer.Ordinal), r.Subjects.ToFrozenSet(StringComparer.Ordinal),
@@ -192,7 +196,7 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
         FrozenSet<Guid> Allowlist,
         FrozenDictionary<(Guid, string), bool> Choices,
         FrozenDictionary<(Guid, string), ToolOverride> Overrides,
-        ConcurrentDictionary<(Guid, string), string?> Known,
+        ConcurrentDictionary<(Guid, string), SeenTool> Known,
         IReadOnlyList<GroupRule> Groups,
         FrozenDictionary<string, IReadOnlyList<PersonClaim>> PeopleClaims,
         IReadOnlyList<RoleRule> Roles,

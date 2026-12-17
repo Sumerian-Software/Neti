@@ -56,7 +56,9 @@ internal static partial class ListTools {
 
     private static async Task<IEnumerable<Tool>> OfferedAsync(
         AccessRules policy, McpServerInfo info, IReadOnlyList<Tool> tools, CancellationToken cancellationToken) {
-        await policy.RecordToolsAsync(info.Id, [.. tools.Select(t => (t.Name, t.Description))], cancellationToken).ConfigureAwait(false);
+        await policy.RecordToolsAsync(info.Id,
+            [.. tools.Select(t => new SeenTool(t.Name, t.Description, t.Title ?? t.Annotations?.Title, t.Annotations?.ReadOnlyHint, t.Annotations?.DestructiveHint))],
+            cancellationToken).ConfigureAwait(false);
         var offered = new List<Tool>(tools.Count);
         foreach (var tool in tools) {
             if (await policy.IsOfferedAsync(info.Id, tool.Name, cancellationToken).ConfigureAwait(false)) {

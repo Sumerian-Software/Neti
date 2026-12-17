@@ -118,6 +118,12 @@ internal sealed class ToolRecord {
 
     public string? Description { get; set; }
 
+    public string? ServerTitle { get; set; }
+
+    public bool? ServerReadOnlyHint { get; set; }
+
+    public bool? ServerDestructiveHint { get; set; }
+
     /// <summary>An administrator's choice; null follows the server's mode.</summary>
     public bool? Enabled { get; set; }
 
@@ -239,6 +245,9 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(128);
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(4000);
+            e.Property(x => x.ServerTitle).HasColumnName("server_title").HasMaxLength(200);
+            e.Property(x => x.ServerReadOnlyHint).HasColumnName("server_read_only_hint");
+            e.Property(x => x.ServerDestructiveHint).HasColumnName("server_destructive_hint");
             e.Property(x => x.Enabled).HasColumnName("enabled");
             e.Property(x => x.FirstSeenAt).HasColumnName("first_seen_at");
             e.Property(x => x.TitleOverride).HasColumnName("title_override").HasMaxLength(100);

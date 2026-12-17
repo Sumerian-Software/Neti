@@ -1,5 +1,7 @@
 @page "/admin/approvals"
 @page "/admin/approvals/{Id:guid}"
+@implements IDisposable
+@inject LiveUpdates Live
 @inject ApprovalsClient Queries
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -22,14 +24,10 @@
 <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-3">Approvals</MudText>
 
 @if (_settings is { } current) {
-    <div class="neti-policy-strip mb-3">
-        <div class="neti-policy" role="group" aria-label="Approval mode">
-            <div>
-                <span class="neti-policy-label" id="approval-mode-label">Approval mode</span>
-                <ApprovalModeSwitch Value="current.Mode" ValueChanged="ChangeModeAsync" Disabled="!CanManage" />
-            </div>
-        </div>
-    </div>
+    <MudText Typo="Typo.body2" Class="neti-mode-line mb-3">
+        Approval mode: <b>@current.Mode</b>@(current.ChangedAt is { } changed ? $" · since {ApprovalView.Ago(changed)}" : "")@(current.ChangedBy is { } by ? $" by {by}" : "")
+        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = PolicyTab">@(CanManage ? "Change" : "Details")</MudButton>
+    </MudText>
 }
 
 @if (_settings is { Mode: not ApprovalMode.Enforce } settings) {
@@ -75,6 +73,10 @@
         <span class="neti-summary-count">@_awaitingRequester.Count</span>
         <span>waiting for the requester</span>
     </button>
+    <button type="button" class="@($"neti-summary-item{(_standing.Count == 0 ? " quiet" : "")}")" @onclick="ShowStandingAsync">
+        <span class="neti-summary-count">@_standing.Count</span>
+        <span>@(_standing.Count == 1 ? "standing approval" : "standing approvals")</span>
+    </button>
 </div>
 
 <MudSelect T="int" @bind-Value="_tab" Label="Show" Variant="Variant.Outlined" Dense="true" Class="neti-tab-select mb-2" AnchorOrigin="Origin.BottomLeft">
@@ -103,8 +105,8 @@
                 <span>@_selected.Count selected</span>
                 <MudSpacer />
                 <MudButton OnClick="() => _selected = new HashSet<Guid>()">Clear</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="() => BulkAsync(approve: false)">Deny @_selected.Count…</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => BulkAsync(approve: true)">Approve @_selected.Count…</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="() => BulkAsync(approve: false)">Deny @_selected.Count @(_selected.Count == 1 ? "request" : "requests")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => BulkAsync(approve: true)">Approve @_selected.Count @(_selected.Count == 1 ? "request" : "requests")</MudButton>
             </div>
         }
         <ApprovalTable Items="_awaitingApprover" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for an approver" Viewer="@_me"
@@ -135,6 +137,7 @@
                     <MudSelectItem T="ApprovalState?" Value="state">@ApprovalView.Label(state)</MudSelectItem>
                 }
             </MudSelect>
+            <MudCheckBox T="bool" Value="_standingOnly" ValueChanged="StandingOnlyChangedAsync" Dense="true" Label="Covered by a standing approval" />
             <MudSelect T="int" Value="_days" ValueChanged="DaysChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Requested">
                 <MudSelectItem T="int" Value="0">Any time</MudSelectItem>
                 <MudSelectItem T="int" Value="1">Last 24 hours</MudSelectItem>
@@ -165,7 +168,16 @@
         @if (_settings is null) {
             <MudProgressLinear Indeterminate="true" />
         } else {
+            <div class="pa-3 pb-0">
+                <span class="neti-policy-label" id="approval-mode-label">Approval mode</span>
+                @if (CanManage) {
+                    <ApprovalModeSwitch Value="_settings.Mode" ValueChanged="ChangeModeAsync" />
+                } else {
+                    <MudText Typo="Typo.body1"><b>@_settings.Mode</b></MudText>
+                }
+            </div>
             <ApprovalPolicy Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
+            <StandingApprovalsPanel CanDecide="CanDecide" CanManage="CanManage" Actor="ActorAsync" />
         }
     </MudTabPanel>
 
@@ -275,7 +287,16 @@
         }
         _me = await Admin.SubjectAsync();
         await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync(), LoadSettingsAsync());
+        _updates = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
+            await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync(), LoadSettingsAsync());
+            _selected = _selected.Where(id => _awaitingApprover.Any(a => a.Id == id)).ToHashSet();
+            StateHasChanged();
+        }));
     }
+
+    private LiveSubscription? _updates;
+
+    public void Dispose() => _updates?.Dispose();
 
     protected override void OnParametersSet() {
         if (Id is { } id && id != _opened) {
@@ -310,6 +331,7 @@
         var page = await Queries.ListAsync(new ListApprovals([ApprovalState.Pending], 0, 500), CancellationToken.None);
         var approved = await Queries.ListAsync(new ListApprovals([ApprovalState.Approved], 0, 200), CancellationToken.None);
         _live = [.. approved.Items.Where(a => a.ExpiresAt > DateTimeOffset.UtcNow).OrderBy(a => a.ExpiresAt)];
+        _standing = await Queries.StandingAsync(CancellationToken.None);
         _awaitingApprover = [.. page.Items.Where(a => a.Tier == ApprovalTier.SecondPerson).OrderBy(a => a.Subject == _me).ThenBy(a => a.ExpiresAt)];
         _counts = await Queries.CountsAsync(_me, CancellationToken.None);
         _awaitingRequester = [.. page.Items.Where(a => a.Tier != ApprovalTier.SecondPerson)];
@@ -319,7 +341,7 @@
     private async Task LoadHistoryAsync() {
         _loadingHistory = true;
         var page = await Queries.ListAsync(new ListApprovals(_state is { } state ? [state] : HistoryStates, _skip, PageSize,
-            string.IsNullOrWhiteSpace(_search) ? null : _search, _days > 0 ? DateTimeOffset.UtcNow.AddDays(-_days) : null), CancellationToken.None);
+            string.IsNullOrWhiteSpace(_search) ? null : _search, _days > 0 ? DateTimeOffset.UtcNow.AddDays(-_days) : null, _standingOnly), CancellationToken.None);
         _history = page.Items;
         _historyTotal = page.Total;
         _loadingHistory = false;
@@ -331,7 +353,7 @@
     private int _days;
 
     private string HistoryEmpty =>
-        !string.IsNullOrWhiteSpace(_search) || _days > 0 ? "No requests match these filters."
+        !string.IsNullOrWhiteSpace(_search) || _days > 0 || _standingOnly ? "No requests match these filters."
         : _state is { } s ? $"No requests are {ApprovalView.Label(s).ToLowerInvariant()}." : "No decided, expired or monitored requests yet.";
 
     private async Task ShowSectionAsync(string id) {
@@ -344,6 +366,14 @@
 
     private async Task SearchChangedAsync(string? search) {
         _search = search;
+        _skip = 0;
+        await LoadHistoryAsync();
+    }
+
+    private bool _standingOnly;
+
+    private async Task StandingOnlyChangedAsync(bool on) {
+        _standingOnly = on;
         _skip = 0;
         await LoadHistoryAsync();
     }
@@ -399,6 +429,8 @@
             { d => d.Approval, approval }, { d => d.CanDecide, CanDecide }, { d => d.Actor, actor }, { d => d.Intent, intent },
             { d => d.CanReadAudit, _can?.Has(NetiPermissions.AuditRead) == true },
             { d => d.CanSeeArguments, CanDecide || _can?.Has(NetiPermissions.ApprovalsArguments) == true },
+            { d => d.CanManage, CanManage },
+            { d => d.Covering, _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && s.Tool == approval.Tool && (s.Subject == null || s.Subject == approval.Subject)) },
             { d => d.Approvers, own ? await ApproversAsync(actor.Subject) : null },
             { d => d.ReviewLink, own ? Navigation.ToAbsoluteUri($"/admin/approvals/{approval.Id}").ToString() : null },
         }, NetiDialogs.Options(MaxWidth.Medium) with { DefaultFocus = DefaultFocus.None });
@@ -413,7 +445,11 @@
         var tool = ApprovalView.Tool(approval);
         if (decision.Choice == ApprovalChoice.Approve) {
             if (await SendAsync(approval, decision)) {
-                Snackbar.Add($"Approved {tool} for {who}. It can run once, with exactly these arguments.", Severity.Success);
+                Snackbar.Add(decision.Scope switch {
+                    ApprovalScope.AlwaysForPerson => $"Approved {tool} for {who}, now and {Lasting(decision.StandingDays)}.",
+                    ApprovalScope.AlwaysForEveryone => $"Approved {tool} for everyone, now and {Lasting(decision.StandingDays)}.",
+                    _ => $"Approved {tool} for {who}. It can run once, with exactly these arguments.",
+                }, Severity.Success);
                 OfferNext(approval.Id);
             }
             return;
@@ -424,26 +460,49 @@
             }
             return;
         }
-        var undone = false;
+        if (!await SendAsync(approval, decision)) {
+            return;
+        }
         OfferNext(approval.Id);
-        Snackbar.Add($"Denying {tool} for {who}. The same call is then refused for an hour.", Severity.Info, config => {
+        Snackbar.Add($"Denied {tool} for {who}. The same call is now refused for an hour.", Severity.Info, config => {
             config.Action = "Undo";
             config.ActionColor = Color.Primary;
             config.VisibleStateDuration = (int)DenyUndoWindow.TotalMilliseconds;
-            config.OnClick = _ => {
-                undone = true;
-                return Task.CompletedTask;
-            };
+            config.OnClick = _ => UndoDenyAsync([approval]);
         });
-        await Task.Delay(DenyUndoWindow);
-        if (undone) {
-            Snackbar.Add($"Kept {tool} for {who} waiting; nothing was denied.", Severity.Normal);
-            return;
+    }
+
+    private async Task UndoDenyAsync(IReadOnlyList<ApprovalInfo> approvals) {
+        var actor = await ActorAsync();
+        var back = 0;
+        foreach (var approval in approvals) {
+            try {
+                if ((await Bus.InvokeAsync<ApprovalResult>(new ReopenApproval(approval.Id, actor))).Succeeded) {
+                    back++;
+                }
+            } catch (UnauthorizedAccessException) {
+            }
         }
-        if (await SendAsync(approval, decision)) {
-            Snackbar.Add($"Denied {tool} for {who}.", Severity.Info);
+        Snackbar.Add(back == approvals.Count
+            ? $"Undone: {(back == 1 ? "it's" : "they're")} waiting for a decision again."
+            : $"Undid {back} of {approvals.Count}; the rest were already past the undo window.", back == approvals.Count ? Severity.Normal : Severity.Warning);
+        await InvokeAsync(async () => {
+            await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync());
+            StateHasChanged();
+        });
+    }
+
+    private IReadOnlyList<StandingApprovalInfo> _standing = [];
+
+    private async Task ShowStandingAsync() {
+        _tab = PolicyTab;
+        try {
+            await Js.InvokeVoidAsync("netiDialogs.showSection", "standing-heading");
+        } catch (JSException) {
         }
     }
+
+    private static string Lasting(int? days) => days is { } d ? $"for the next {d} days" : "until revoked";
 
     private IReadOnlySet<Guid> _selected = new HashSet<Guid>();
 
@@ -461,42 +520,36 @@
     }
 
     private async Task BulkAsync(bool approve) {
-        var items = _awaitingApprover.Where(a => _selected.Contains(a.Id) && a.Subject != _me).ToList();
-        if (items.Count == 0) {
+        var chosen = _awaitingApprover.Where(a => _selected.Contains(a.Id) && a.Subject != _me).ToList();
+        if (chosen.Count == 0) {
             return;
         }
+        var items = approve ? chosen.Where(a => a.Risk != RiskLevel.High).ToList() : chosen;
+        var excluded = approve ? chosen.Where(a => a.Risk == RiskLevel.High).ToList() : [];
         var dialog = await Dialogs.ShowAsync<BulkDecisionDialog>(approve ? "Approve requests" : "Deny requests", new DialogParameters<BulkDecisionDialog> {
-            { d => d.Items, items }, { d => d.Approve, approve },
+            { d => d.Items, items }, { d => d.Approve, approve }, { d => d.Excluded, excluded },
         }, NetiDialogs.Options(MaxWidth.Small));
         if (await dialog.Result is not { Canceled: false } result) {
             return;
         }
         var comment = result.Data as string;
-        if (!approve) {
-            var undone = false;
-            Snackbar.Add($"Denying {items.Count} {(items.Count == 1 ? "request" : "requests")}. The same calls are then refused for an hour.", Severity.Info, config => {
-                config.Action = "Undo";
-                config.ActionColor = Color.Primary;
-                config.VisibleStateDuration = (int)DenyUndoWindow.TotalMilliseconds;
-                config.OnClick = _ => {
-                    undone = true;
-                    return Task.CompletedTask;
-                };
-            });
-            await Task.Delay(DenyUndoWindow);
-            if (undone) {
-                Snackbar.Add("Kept them waiting; nothing was denied.", Severity.Normal);
-                return;
-            }
-        }
-        var done = 0;
+        var done = new List<ApprovalInfo>();
         foreach (var item in items) {
             if (await SendAsync(item, new ApprovalDecision(approve ? ApprovalChoice.Approve : ApprovalChoice.Deny, comment))) {
-                done++;
+                done.Add(item);
             }
         }
         _selected = new HashSet<Guid>();
-        Snackbar.Add($"{(approve ? "Approved" : "Denied")} {done} of {items.Count}.", done == items.Count ? Severity.Success : Severity.Warning);
+        if (!approve && done.Count > 0) {
+            Snackbar.Add($"Denied {done.Count} of {items.Count}. The same calls are now refused for an hour.", done.Count == items.Count ? Severity.Info : Severity.Warning, config => {
+                config.Action = "Undo";
+                config.ActionColor = Color.Primary;
+                config.VisibleStateDuration = (int)DenyUndoWindow.TotalMilliseconds;
+                config.OnClick = _ => UndoDenyAsync(done);
+            });
+            return;
+        }
+        Snackbar.Add($"{(approve ? "Approved" : "Denied")} {done.Count} of {items.Count}.", done.Count == items.Count ? Severity.Success : Severity.Warning);
     }
 
     private async Task RevokeFromListAsync(ApprovalInfo approval) {
@@ -516,7 +569,7 @@
         try {
             var result = await Bus.InvokeAsync<ApprovalResult>(decision.Choice == ApprovalChoice.Revoke
                 ? new RevokeApproval(approval.Id, decision.Comment, await ActorAsync())
-                : new DecideApproval(approval.Id, decision.Choice == ApprovalChoice.Approve, decision.Comment, await ActorAsync()));
+                : new DecideApproval(approval.Id, decision.Choice == ApprovalChoice.Approve, decision.Comment, await ActorAsync(), decision.Scope, decision.StandingDays));
             if (!result.Succeeded) {
                 Snackbar.Add(result.Error ?? "The decision was refused.", Severity.Error);
                 return false;

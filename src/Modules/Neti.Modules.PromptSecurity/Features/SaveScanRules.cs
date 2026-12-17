@@ -56,6 +56,7 @@ public static class SaveScanRulesHandler {
         }
         audit.Changed("rules", string.Join("; ", changes));
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

@@ -53,9 +53,9 @@ public static class NetiPermissions {
         new(RolesRead, "Roles", "See roles", "See roles, who holds them and who the owners are."),
         new(RolesManage, "Roles", "Manage roles", "Create and change roles and who holds them. Anyone with this can grant themselves anything."),
         new(ApprovalsRead, "Approvals", "See approvals", "See approval requests, decisions, the approval policy and notification channels."),
-        new(ApprovalsDecide, "Approvals", "Approve or deny", "Approve or deny other people's high-impact tool calls, seeing their arguments."),
+        new(ApprovalsDecide, "Approvals", "Approve or deny", "Approve or deny other people's high-impact tool calls, seeing their arguments, and always allow a tool for one person."),
         new(ApprovalsArguments, "Approvals", "See call arguments", "See the arguments of held calls without deciding them. They can name customers, accounts and data."),
-        new(ApprovalsManage, "Approvals", "Manage approvals", "Change the approval policy, per-tool rules and where approvers are notified."),
+        new(ApprovalsManage, "Approvals", "Manage approvals", "Change the approval policy, per-tool rules and where approvers are notified, and always allow a tool for everyone."),
     ];
 
     /// <summary>Policy name requiring one permission.</summary>

@@ -38,6 +38,7 @@ public static class SaveApprovalSettingsHandler {
         s.ChangedBy = command.Actor.Name ?? command.Actor.Subject;
         audit.Changed("policy", $"{before} -> {Describe(s)}");
         await messaging.PublishAsync(new ApprovalSettingsChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new ApprovalChanged(Guid.Empty)).ConfigureAwait(false);
         return ApprovalResult.Ok();
     }
 
@@ -83,6 +84,7 @@ public static class SetToolApprovalRuleHandler {
         }
         audit.Changed($"{command.Server}__{command.Tool}", command.Rule.ToString());
         await messaging.PublishAsync(new ApprovalSettingsChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new ApprovalChanged(Guid.Empty)).ConfigureAwait(false);
         return ApprovalResult.Ok();
     }
 }

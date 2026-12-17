@@ -1,0 +1,757 @@
+@page "/admin/servers/{Name}"
+@using Neti.Modules.PromptSecurity.Contracts
+@using Neti.Modules.Gateway.Contracts
+@using Neti.Modules.Admin.Features.Approvals
+@inject AdminSession Admin
+@inject ServerDirectoryClient Directory
+@inject AccessDirectoryClient Access
+@inject PromptSecurityClient Security
+@inject AuditLogClient Audit
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@(Server?.Name ?? Name) · MCP servers · Neti admin</PageTitle>
+
+<MudLink Href="/admin/servers" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />MCP servers
+</MudLink>
+
+@if (_can is null || (_can.Has(NetiPermissions.AccessRead) && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.AccessRead)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access and tools</MudText>
+    <NoAccess Permission="@NetiPermissions.AccessRead" />
+} else if (Server is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access and tools</MudText>
+    <MudText Typo="Typo.body1">There's no MCP server called <code>@Name</code>. It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access and tools: @Server.Name</MudText>
+    <div class="neti-server-facts mb-3">
+        @if (Server.DisplayName is { Length: > 0 } shown && shown != Server.Name) {
+            <span>@shown</span>
+        }
+        @if (!Server.Enabled) {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.PowerOff">Disabled: nothing here is live</MudChip>
+        }
+        <span>@AuthLabel(Server.Auth.Mode)</span>
+        <span class="neti-ellipsis" title="@Server.Url">@Server.Url.GetLeftPart(UriPartial.Path)</span>
+        <span>tools offered as <code>@Server.Name&#95;&#95;&lt;tool&gt;</code></span>
+        @if (_lastChange is { } last) {
+            <span title="@NetiTime.Minutes(last.OccurredAt)">access last changed @ApprovalView.Ago(last.OccurredAt) by @(last.ActorName ?? last.Actor)</span>
+        }
+        @if (_can.Has(NetiPermissions.AuditRead)) {
+            <MudLink Href="@($"/admin/audit?action=access.&target={Uri.EscapeDataString(Server.Name)}")" Typo="Typo.body2" Underline="Underline.Always">History</MudLink>
+        }
+        @if (_can.Has(NetiPermissions.ServersManage)) {
+            <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="EditServerAsync">Edit server</MudButton>
+        }
+    </div>
+    @if (!CanManage) {
+        <ReadOnlyNote Permission="@NetiPermissions.AccessManage" />
+    }
+
+    <div class="neti-access-panels mb-4">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3">
+            <MudText Typo="Typo.h6" HtmlTag="h2" id="audience-heading" Class="mb-1">Who can use it</MudText>
+            @if (CanManage) {
+                <MudRadioGroup T="ServerAudience" @bind-Value="_audience" aria-labelledby="audience-heading">
+                    <div class="d-flex flex-column neti-dense-radios">
+                        <MudRadio T="ServerAudience" Value="ServerAudience.Nobody" Color="Color.Primary">Nobody</MudRadio>
+                        <MudRadio T="ServerAudience" Value="ServerAudience.Groups" Color="Color.Primary" Disabled="_groups.Count == 0">Only these groups</MudRadio>
+                        @if (_groups.Count == 0) {
+                            <MudText Typo="Typo.caption" Class="d-block mb-2 ml-8">
+                                There are no groups yet. <MudLink Href="/admin/access" Typo="Typo.caption" Underline="Underline.Always">Add a group on Access</MudLink>, then come back to limit this server to it.
+                            </MudText>
+                        } else if (_audience == ServerAudience.Groups) {
+                            <MudSelect @ref="_groupField" T="Guid" Label="Groups" MultiSelection="true" @bind-SelectedValues="_selectedGroups" Variant="Variant.Outlined" Dense="true"
+                                       Class="@($"mb-2 ml-8{(GroupsLoss() is null ? "" : " neti-helper-warning")}")" Error="_groupsMissing" ErrorText="Pick at least one group, or choose another option."
+                                       ToStringFunc="@(id => GroupName(id))" HelperText="@(GroupsLoss() ?? "Everyone else doesn't see its tools, and their calls are refused and audited.")">
+                                @foreach (var group in _groups) {
+                                    <MudSelectItem T="Guid" Value="group.Id">@group.Name</MudSelectItem>
+                                }
+                            </MudSelect>
+                        }
+                        <MudRadio T="ServerAudience" Value="ServerAudience.Everyone" Color="Color.Primary">Everyone who can sign in</MudRadio>
+                    </div>
+                </MudRadioGroup>
+            } else {
+                <MudText Typo="Typo.body1">@AudienceText(_audience, _selectedGroups)</MudText>
+            }
+            @if (CanManage && _audience == ServerAudience.Nobody && _savedAudience != ServerAudience.Nobody) {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Nobody will be able to use @Server.Name once you save: @AudienceText(_savedAudience, _savedGroups, lower: true) loses its tools.</MudAlert>
+            }
+        </MudPaper>
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3">
+            <MudText Typo="Typo.h6" HtmlTag="h2" id="policy-heading" Class="mb-1">Tool policy</MudText>
+            @if (CanManage) {
+                <MudRadioGroup T="ToolMode" Value="_mode" ValueChanged="ModeChanged" aria-labelledby="policy-heading">
+                    <div class="d-flex flex-column neti-dense-radios">
+                        <MudRadio T="ToolMode" Value="ToolMode.AllowAll" Color="Color.Primary">Offer every tool unless switched off</MudRadio>
+                        <MudRadio T="ToolMode" Value="ToolMode.Allowlist" Color="Color.Primary">Offer only tools switched on; new tools wait for review</MudRadio>
+                    </div>
+                </MudRadioGroup>
+                @if (_mode == ToolMode.Allowlist && _savedMode == ToolMode.AllowAll && _offeredBeforeAllowlist > 0) {
+                    <MudCheckBox T="bool" Value="_keepCurrent" ValueChanged="KeepCurrentChanged" Color="Color.Primary" Dense="true" Class="ml-6"
+                                 Label="@($"Keep the {_offeredBeforeAllowlist} {(_offeredBeforeAllowlist == 1 ? "tool" : "tools")} offered now switched on")" />
+                }
+            } else {
+                <MudText Typo="Typo.body1">@(_mode == ToolMode.AllowAll ? "Every tool is offered unless switched off." : "Only tools switched on are offered; new tools wait for review.")</MudText>
+            }
+            <MudText Typo="Typo.caption" Class="d-block mt-1">Tools you switch on or off here keep that choice. The rest follow this policy.</MudText>
+            @if (_mode != _savedMode && ToolLoss() is { Count: > 0 } lost) {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                    This stops offering @lost.Count @(lost.Count == 1 ? "tool" : "tools") (@Names(lost)) to @AudienceText(_audience, _selectedGroups, lower: true) when you save.
+                </MudAlert>
+            }
+        </MudPaper>
+    </div>
+
+    <MudText Typo="Typo.h6" HtmlTag="h2" id="tools-heading" Class="mb-2">
+        Tools
+        @if (Waiting > 0) {
+            <span class="neti-heading-note"> · <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="ShowWaiting">@Waiting waiting for review</MudButton></span>
+        }
+    </MudText>
+    @if (_tools is null) {
+        <MudProgressLinear Indeterminate="true" />
+    } else if (_tools.Count == 0) {
+        <MudText Typo="Typo.body2">Neti hasn't seen this server's tools yet. They appear here after a client first lists them.</MudText>
+    } else {
+        <div class="neti-tools-toolbar mb-2">
+            <MudTextField T="string" @bind-Value="_search" Immediate="true" DebounceInterval="200" Placeholder="Search tools" Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="neti-tool-search"
+                          aria-label="Search tools by name or description" />
+            <MudSelect T="ToolFilter" @bind-Value="_filter" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="neti-tool-filter" aria-label="Show">
+                <MudSelectItem T="ToolFilter" Value="ToolFilter.All">Every tool</MudSelectItem>
+                @if (Waiting > 0) {
+                    <MudSelectItem T="ToolFilter" Value="ToolFilter.Waiting">Waiting for review (@Waiting)</MudSelectItem>
+                }
+                <MudSelectItem T="ToolFilter" Value="ToolFilter.Offered">Offered</MudSelectItem>
+                <MudSelectItem T="ToolFilter" Value="ToolFilter.NotOffered">Not offered</MudSelectItem>
+                @if (_tools.Any(Unsaved)) {
+                    <MudSelectItem T="ToolFilter" Value="ToolFilter.Changed">Changed, not saved</MudSelectItem>
+                }
+                @if (_flagged.Count > 0) {
+                    <MudSelectItem T="ToolFilter" Value="ToolFilter.Flagged">Flagged by prompt security</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="ToolSort" @bind-Value="_sort" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="neti-tool-filter" aria-label="Sort">
+                <MudSelectItem T="ToolSort" Value="ToolSort.Name">Sort by name</MudSelectItem>
+                <MudSelectItem T="ToolSort" Value="ToolSort.Offered">Offered first</MudSelectItem>
+                <MudSelectItem T="ToolSort" Value="ToolSort.Newest">Newest first</MudSelectItem>
+            </MudSelect>
+            <div class="neti-tools-cluster">
+                <MudText Typo="Typo.caption" role="status">@_tools.Count(Offered) of @_tools.Count offered@(Shown.Count != _tools.Count ? $" · {Shown.Count} listed" : "")</MudText>
+                @if (CanManage && Shown.Count > 0) {
+                    <MudMenu Label="@($"Apply to {Shown.Count} listed")" Variant="Variant.Outlined" Size="Size.Small" EndIcon="@Icons.Material.Filled.ArrowDropDown"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" Class="neti-bulk-menu">
+                        <MudMenuItem OnClick="() => SetShown(true)">Switch on @Shown.Count listed @(Shown.Count == 1 ? "tool" : "tools")</MudMenuItem>
+                        <MudMenuItem OnClick="() => SetShown(false)">Switch off @Shown.Count listed @(Shown.Count == 1 ? "tool" : "tools")</MudMenuItem>
+                        <MudMenuItem OnClick="FollowShown">Let @Shown.Count listed @(Shown.Count == 1 ? "tool follow" : "tools follow") the policy</MudMenuItem>
+                    </MudMenu>
+                }
+            </div>
+        </div>
+        @if (Shown.Count == 0) {
+            <MudText Typo="Typo.body2" Class="pa-4 neti-tools-empty">
+                No tools match. <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="ClearFilters">Show every tool</MudButton>
+            </MudText>
+        } else {
+            <table class="neti-tools" aria-labelledby="tools-heading">
+                <thead>
+                    <tr>
+                        <th scope="col" class="neti-tools-switch">Offered</th>
+                        <th scope="col">Tool</th>
+                        <th scope="col" class="neti-tools-actions"><span class="neti-visually-hidden">Edit or retire</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var tool in Shown) {
+                        var change = OverrideOf(tool);
+                        var unsaved = Unsaved(tool);
+                        var detection = _detections.GetValueOrDefault(tool.Name);
+                        var description = change.Description ?? tool.Description;
+                        <tr @key="tool.Name" class="@RowClass(unsaved, detection is not null)">
+                            <td class="neti-tools-switch">
+                                @if (change.Retired) {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Block">Retired</MudChip>
+                                } else if (CanManage) {
+                                    <MudSwitch T="bool" Value="Offered(tool)" ValueChanged="on => SetChoice(tool, on)" Color="Color.Primary" aria-label="@($"Offer {tool.Name}")" />
+                                } else {
+                                    <span>@(Offered(tool) ? "Offered" : "Not offered")</span>
+                                }
+                            </td>
+                            <td class="neti-tools-main">
+                                <div class="neti-tools-name">
+                                    <code>@tool.Name</code>
+                                    @if (IsNew(tool)) {
+                                        <span class="neti-tools-tag neti-tools-tag-new">new</span>
+                                    }
+                                    @if (detection is not null) {
+                                        <a class="neti-flag" href="@DetectionsLink(tool)" title="@($"{_flagged[tool.Name]} open {(_flagged[tool.Name] == 1 ? "detection" : "detections")} in the last 30 days")">flagged: @detection.Rule · review</a>
+                                    }
+                                    @if (unsaved) {
+                                        <span class="neti-tools-tag">not saved</span>
+                                    }
+                                </div>
+                                <MudText Typo="Typo.caption" Class="d-block">
+                                    @if (change.Retired) {
+                                        <span>retired · callers are told: @change.RetiredHint</span>
+                                    } else if (_choices.TryGetValue(tool.Name, out var on)) {
+                                        <span>your choice: @(on ? "on" : "off")</span>
+                                        @if (CanManage) {
+                                            <span> · </span><MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => Follow(tool)"
+                                                                       aria-label="@($"Let {tool.Name} follow the tool policy")">follow the policy</MudButton>
+                                        }
+                                    } else if (_mode == ToolMode.Allowlist) {
+                                        <span>not reviewed · waiting</span>
+                                    } else {
+                                        <span>policy: offered</span>
+                                    }
+                                    <span> · first seen @ApprovalView.Ago(tool.FirstSeenAt)</span>
+                                </MudText>
+                                @if ((change.Title ?? tool.ServerTitle) is { } title) {
+                                    <MudText Typo="Typo.caption" Class="d-block">@(change.Title is null ? "titled" : "shown as") “@title”</MudText>
+                                }
+                                @if (description is not null) {
+                                    var open = _expanded.Contains(tool.Name);
+                                    var cut = description.Length > ShortLength && !open;
+                                    <div class="neti-tools-description">
+                                        @if (change.Description is not null) {
+                                            <strong>Replaced: </strong>
+                                        }
+                                        @foreach (var (text, match) in Highlight(cut ? Short(description) : description, change.Description is null ? detection?.Match : null)) {
+                                            @if (match) {
+                                                <mark>@text</mark>
+                                            } else {
+                                                @text
+                                            }
+                                        }
+                                    </div>
+                                    @if (description.Length > ShortLength) {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn" OnClick="() => Toggle(tool.Name)"
+                                                   aria-expanded="@(open ? "true" : "false")">@(open ? "Show less" : "Show the whole description")</MudButton>
+                                    }
+                                }
+                                @if (detection is not null && change.Description is null && CanManage && !change.Retired) {
+                                    <div class="neti-tools-remedy">
+                                        <MudText Typo="Typo.caption">Prompt security matched “@detection.Rule” in this description.</MudText>
+                                        @if (Offered(tool)) {
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => SetChoice(tool, false)">Switch off</MudButton>
+                                        }
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => EditToolAsync(tool)">Replace description…</MudButton>
+                                    </div>
+                                }
+                                @if (Hints(tool, change) is { Length: > 0 } hints) {
+                                    <MudText Typo="Typo.caption" Class="d-block">@hints</MudText>
+                                }
+                            </td>
+                            <td class="neti-tools-actions">
+                                @if (CanManage) {
+                                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit or retire {tool.Name}")" OnClick="() => EditToolAsync(tool)" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+    @if (Changed && CanManage) {
+        var changes = ChangeList();
+        <div class="neti-savebar mt-4" role="region" aria-label="Unsaved access changes">
+            <span class="neti-savebar-summary" aria-live="polite">
+                <b>@changes.Count @(changes.Count == 1 ? "change" : "changes")</b><span class="@($"neti-savebar-list{(_listOpen ? " open" : "")}")">: @string.Join(" · ", changes)</span>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline neti-savebar-more" OnClick="() => _listOpen = !_listOpen"
+                           aria-expanded="@(_listOpen ? "true" : "false")">@(_listOpen ? "hide" : "what")</MudButton>
+                @if (_error is not null) {
+                    <span class="d-block mud-error-text" role="alert">@_error</span>
+                }
+            </span>
+            <MudSpacer />
+            @if (_filter != ToolFilter.Changed && _tools?.Any(Unsaved) == true) {
+                <MudButton OnClick="ShowChanges" Class="neti-savebar-show">Show changes</MudButton>
+            }
+            <MudButton OnClick="DiscardAsync">Discard</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">Save</MudButton>
+        </div>
+    } else if (_error is not null) {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@_error</MudAlert>
+    }
+}
+
+@code {
+    private const int ShortLength = 160;
+    private static readonly TimeSpan NewFor = TimeSpan.FromDays(7);
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public string Name { get; set; } = "";
+
+    private enum ToolFilter { All, Waiting, Offered, NotOffered, Changed, Flagged }
+
+    private enum ToolSort { Name, Offered, Newest }
+
+    private sealed record Draft(ServerAudience Audience, IReadOnlyCollection<Guid> Groups, ToolMode Mode, Dictionary<string, bool> Choices,
+        Dictionary<string, ToolOverride> Pending, bool KeepCurrent);
+
+    private PersonPermissions? _can;
+    private McpServerInfo? Server;
+    private bool _loaded;
+    private IReadOnlyList<AccessGroupInfo> _groups = [];
+    private IReadOnlyList<ToolInfo>? _tools;
+    private ServerAudience _audience;
+    private ServerAudience _savedAudience;
+    private IReadOnlyCollection<Guid> _selectedGroups = [];
+    private IReadOnlyCollection<Guid> _savedGroups = [];
+    private ToolMode _mode;
+    private ToolMode _savedMode;
+    private Dictionary<string, bool> _choices = [];
+    private Dictionary<string, bool> _original = [];
+    private Dictionary<string, ToolOverride> _pending = [];
+    private Dictionary<string, int> _flagged = [];
+    private Dictionary<string, DetectionInfo> _detections = [];
+    private readonly HashSet<string> _expanded = [];
+    private AuditEntry? _lastChange;
+    private string? _search;
+    private ToolFilter _filter;
+    private ToolSort _sort;
+    private string? _error;
+    private bool _groupsMissing;
+    private bool _saving;
+    private bool _keepCurrent = true;
+    private bool _listOpen;
+    private int _offeredBeforeAllowlist;
+    private MudSelect<Guid>? _groupField;
+
+    private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
+
+    private bool GroupsChanged => !_selectedGroups.ToHashSet().SetEquals(_savedGroups);
+
+    private bool Changed => _loaded && (_audience != _savedAudience || _mode != _savedMode || _pending.Count > 0
+        || (_audience == ServerAudience.Groups && GroupsChanged) || !_choices.OrderBy(c => c.Key).SequenceEqual(_original.OrderBy(c => c.Key)));
+
+    private bool Unsaved(ToolInfo tool) => _pending.ContainsKey(tool.Name) || SavedOffered(tool) != Offered(tool);
+
+    private bool SavedOffered(ToolInfo tool) => !tool.Override.Retired && (_original.TryGetValue(tool.Name, out var on) ? on : _savedMode == ToolMode.AllowAll);
+
+    private bool IsWaiting(ToolInfo tool) => _mode == ToolMode.Allowlist && !_choices.ContainsKey(tool.Name) && !OverrideOf(tool).Retired;
+
+    private bool IsNew(ToolInfo tool) => IsWaiting(tool) && DateTimeOffset.UtcNow - tool.FirstSeenAt < NewFor;
+
+    private int Waiting => _tools?.Count(IsWaiting) ?? 0;
+
+    private IReadOnlyList<ToolInfo> Shown {
+        get {
+            if (_tools is null) {
+                return [];
+            }
+            var term = _search?.Trim();
+            var rows = _tools.Where(t =>
+                (string.IsNullOrEmpty(term) || t.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || (OverrideOf(t).Description ?? t.Description)?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+                && _filter switch {
+                    ToolFilter.Waiting => IsWaiting(t),
+                    ToolFilter.Offered => Offered(t),
+                    ToolFilter.NotOffered => !Offered(t),
+                    ToolFilter.Changed => Unsaved(t),
+                    ToolFilter.Flagged => _flagged.ContainsKey(t.Name),
+                    _ => true,
+                });
+            return [.. _sort switch {
+                ToolSort.Offered => rows.OrderByDescending(Offered).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase),
+                ToolSort.Newest => rows.OrderByDescending(t => t.FirstSeenAt).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase),
+                _ => rows.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase),
+            }];
+        }
+    }
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!_can.Has(NetiPermissions.AccessRead)) {
+            return;
+        }
+        _loaded = false;
+        await LoadServerAsync();
+        if (Server is not null) {
+            await LoadAsync();
+            if (Waiting > 0) {
+                _filter = ToolFilter.Waiting;
+            }
+        }
+        _loaded = true;
+    }
+
+    protected override void OnAfterRender(bool firstRender) {
+        if (_filter is ToolFilter.Waiting or ToolFilter.Flagged or ToolFilter.Changed && _tools is not null && Shown.Count == 0 && string.IsNullOrWhiteSpace(_search)) {
+            _filter = ToolFilter.All;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadServerAsync() =>
+        Server = (await Directory.ListAsync(CancellationToken.None)).FirstOrDefault(s => string.Equals(s.Name, Name, StringComparison.OrdinalIgnoreCase));
+
+    private async Task LoadAsync() {
+        var server = Server!;
+        _pending = [];
+        _error = null;
+        _groupsMissing = false;
+        _keepCurrent = true;
+        _groups = await Access.ListGroupsAsync(CancellationToken.None);
+        var settings = (await Access.ListServersAsync(CancellationToken.None)).FirstOrDefault(s => s.ServerId == server.Id);
+        _audience = _savedAudience = settings?.Audience ?? ServerAudience.Nobody;
+        _selectedGroups = _savedGroups = [.. settings?.GroupIds ?? []];
+        _mode = _savedMode = settings?.Mode ?? ToolMode.AllowAll;
+        _tools = await Access.ListToolsAsync(server.Id, CancellationToken.None);
+        _original = _tools.Where(t => t.Choice is not null).ToDictionary(t => t.Name, t => t.Choice!.Value);
+        _choices = new(_original);
+        if (_can!.Has(NetiPermissions.SecurityRead)) {
+            var open = await Security.ListDetectionsAsync(new DetectionQuery(DateTimeOffset.UtcNow.AddDays(-30), Status: DetectionStatus.Open, ServerId: server.Id, Take: 500),
+                CancellationToken.None);
+            var described = open.Items.Where(d => d.Point == ScanPoint.ToolDescription).ToList();
+            _flagged = described.GroupBy(d => d.Tool).ToDictionary(g => g.Key, g => g.Count());
+            _detections = described.GroupBy(d => d.Tool).ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.Severity).ThenByDescending(d => d.At).First());
+        }
+        if (_can.Has(NetiPermissions.AuditRead)) {
+            var page = await Audit.QueryAsync(new AuditQuery(Action: "access.", Target: server.Name, Outcome: AuditOutcome.Success, Take: 25), CancellationToken.None);
+            _lastChange = page.Entries.FirstOrDefault(e => e.Target is { } target
+                && (target == server.Name || target.StartsWith($"{server.Name}__", StringComparison.Ordinal)));
+        }
+    }
+
+    private ToolOverride OverrideOf(ToolInfo tool) => _pending.TryGetValue(tool.Name, out var change) ? change : tool.Override;
+
+    private bool Offered(ToolInfo tool) => !OverrideOf(tool).Retired && (_choices.TryGetValue(tool.Name, out var on) ? on : _mode == ToolMode.AllowAll);
+
+    private void SetChoice(ToolInfo tool, bool on) {
+        if (_original.TryGetValue(tool.Name, out var was) && was == on) {
+            _choices[tool.Name] = was;
+        } else if (!_original.ContainsKey(tool.Name) && on == (_mode == ToolMode.AllowAll)) {
+            _choices.Remove(tool.Name);
+        } else {
+            _choices[tool.Name] = on;
+        }
+    }
+
+    private void Follow(ToolInfo tool) => _choices.Remove(tool.Name);
+
+    private void ModeChanged(ToolMode mode) {
+        _mode = mode;
+        if (_tools is null) {
+            return;
+        }
+        var kept = _tools.Where(t => !_original.ContainsKey(t.Name) && !t.Override.Retired).ToList();
+        if (mode == ToolMode.Allowlist && _savedMode == ToolMode.AllowAll) {
+            _offeredBeforeAllowlist = kept.Count;
+            ApplyKeep(kept, _keepCurrent);
+        } else {
+            ApplyKeep(kept, false);
+        }
+    }
+
+    private void KeepCurrentChanged(bool keep) {
+        _keepCurrent = keep;
+        ApplyKeep([.. _tools!.Where(t => !_original.ContainsKey(t.Name) && !t.Override.Retired)], keep);
+    }
+
+    private void ApplyKeep(IReadOnlyList<ToolInfo> tools, bool keep) {
+        foreach (var tool in tools) {
+            if (keep && _mode == ToolMode.Allowlist) {
+                _choices[tool.Name] = true;
+            } else if (_choices.TryGetValue(tool.Name, out var on) && on) {
+                _choices.Remove(tool.Name);
+            }
+        }
+    }
+
+    private void SetShown(bool on) {
+        foreach (var tool in Shown.Where(t => !OverrideOf(t).Retired)) {
+            SetChoice(tool, on);
+        }
+    }
+
+    private void FollowShown() {
+        foreach (var tool in Shown) {
+            _choices.Remove(tool.Name);
+        }
+    }
+
+    private void Toggle(string name) {
+        if (!_expanded.Remove(name)) {
+            _expanded.Add(name);
+        }
+    }
+
+    private void ClearFilters() {
+        _search = null;
+        _filter = ToolFilter.All;
+    }
+
+    private void ShowChanges() {
+        _search = null;
+        _filter = ToolFilter.Changed;
+    }
+
+    private void ShowWaiting() {
+        _search = null;
+        _filter = ToolFilter.Waiting;
+    }
+
+    private static string RowClass(bool unsaved, bool flagged) => unsaved ? "neti-tools-unsaved" : flagged ? "neti-tools-flagged" : "";
+
+    private string DetectionsLink(ToolInfo tool) =>
+        $"/admin/prompt-security?server={Server!.Id}&serverName={Uri.EscapeDataString(Server.Name)}&days=30&q={Uri.EscapeDataString(tool.Name)}";
+
+    private static string Short(string text) => text.Length > ShortLength ? text[..ShortLength] + "…" : text;
+
+    private static IEnumerable<(string Text, bool Match)> Highlight(string text, string? match) {
+        var at = string.IsNullOrEmpty(match) ? -1 : text.IndexOf(match, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) {
+            yield return (text, false);
+            yield break;
+        }
+        if (at > 0) {
+            yield return (text[..at], false);
+        }
+        yield return (text.Substring(at, match!.Length), true);
+        if (at + match.Length < text.Length) {
+            yield return (text[(at + match.Length)..], false);
+        }
+    }
+
+    private static string Hints(ToolInfo tool, ToolOverride change) {
+        var readOnly = change.ReadOnlyHint ?? tool.ServerReadOnlyHint;
+        var destructive = change.DestructiveHint ?? tool.ServerDestructiveHint;
+        var parts = new List<string>();
+        if (readOnly is { } ro) {
+            parts.Add(ro ? "read-only" : "changes things");
+        }
+        if (destructive is { } de && readOnly != true) {
+            parts.Add(de ? "destructive" : "not destructive");
+        }
+        return parts.Count == 0 ? "" : string.Join(" · ", parts) + (change.ReadOnlyHint is null && change.DestructiveHint is null ? " (the server's hints)" : "");
+    }
+
+    private static string Names(IReadOnlyList<string> names) => names.Count <= 4 ? string.Join(", ", names) : $"{string.Join(", ", names.Take(3))} and {names.Count - 3} more";
+
+    private static string AuthLabel(McpAuthMode mode) => mode switch {
+        McpAuthMode.OAuth => "OAuth, per user",
+        McpAuthMode.ApiKey => "API key, shared",
+        _ => "No authentication",
+    };
+
+    private string GroupName(Guid id) => _groups.FirstOrDefault(g => g.Id == id)?.Name ?? "a deleted group";
+
+    private string AudienceText(ServerAudience audience, IReadOnlyCollection<Guid> groups, bool lower = false) {
+        var text = audience switch {
+            ServerAudience.Nobody => "Nobody",
+            ServerAudience.Everyone => "Everyone who can sign in",
+            _ => groups.Count == 0 ? "Only chosen groups (none chosen)" : $"Members of {string.Join(", ", groups.Select(GroupName))}",
+        };
+        return lower ? char.ToLowerInvariant(text[0]) + text[1..] : text;
+    }
+
+    private string? GroupsLoss() {
+        if (_audience != ServerAudience.Groups) {
+            return null;
+        }
+        if (_savedAudience == ServerAudience.Everyone) {
+            return "When you save, everyone outside the chosen groups loses this server's tools.";
+        }
+        if (_savedAudience == ServerAudience.Groups && _savedGroups.Except(_selectedGroups).ToList() is { Count: > 0 } removed) {
+            return $"When you save, members of {string.Join(", ", removed.Select(GroupName))} lose this server's tools unless they're in another chosen group.";
+        }
+        return null;
+    }
+
+    private string? AudienceLoss() => !CanManage ? null : _audience == ServerAudience.Nobody && _savedAudience != ServerAudience.Nobody
+        ? $"Nobody will be able to use {Server!.Name}: {AudienceText(_savedAudience, _savedGroups, lower: true)} loses its tools."
+        : GroupsLoss();
+
+    private bool AudienceWidens => _audience != ServerAudience.Nobody && (_savedAudience == ServerAudience.Nobody
+        || (_audience == ServerAudience.Everyone && _savedAudience == ServerAudience.Groups)
+        || (_audience == ServerAudience.Groups && _selectedGroups.Except(_savedGroups).Any()));
+
+    private IReadOnlyList<string> ToolLoss() =>
+        CanManage && _tools is not null && _audience != ServerAudience.Nobody ? [.. _tools.Where(t => SavedOffered(t) && !Offered(t)).Select(t => t.Name)] : [];
+
+    private IReadOnlyList<string> FlaggedGains() => _tools is null || _audience == ServerAudience.Nobody ? [] :
+        [.. _tools.Where(t => _detections.ContainsKey(t.Name) && Offered(t) && (AudienceWidens || !SavedOffered(t))).Select(t => t.Name)];
+
+    private IReadOnlyList<string> ChangeList() {
+        var list = new List<string>();
+        if (_audience != _savedAudience || (_audience == ServerAudience.Groups && GroupsChanged)) {
+            list.Add($"who can use it: {AudienceText(_audience, _selectedGroups, lower: true)}");
+        }
+        if (_mode != _savedMode) {
+            list.Add(_mode == ToolMode.AllowAll ? "policy: offer every tool" : "policy: only tools switched on");
+        }
+        if (_tools is not null) {
+            var on = _tools.Count(t => !SavedOffered(t) && Offered(t));
+            var off = _tools.Count(t => SavedOffered(t) && !Offered(t) && !_pending.ContainsKey(t.Name));
+            if (on > 0) {
+                list.Add($"{on} {(on == 1 ? "tool" : "tools")} switched on");
+            }
+            if (off > 0) {
+                list.Add($"{off} {(off == 1 ? "tool" : "tools")} switched off");
+            }
+        }
+        var retiring = _pending.Count(p => p.Value.Retired);
+        if (retiring > 0) {
+            list.Add($"{retiring} {(retiring == 1 ? "tool" : "tools")} retired");
+        }
+        if (_pending.Count - retiring is > 0 and var edited) {
+            list.Add($"what clients see changed for {edited} {(edited == 1 ? "tool" : "tools")}");
+        }
+        if (list.Count == 0) {
+            list.Add("which tools keep your choice");
+        }
+        return list;
+    }
+
+    private async Task EditToolAsync(ToolInfo tool) {
+        var dialog = await Dialogs.ShowAsync<ToolOverrideDialog>($"Edit or retire {Server!.Name}__{tool.Name}",
+            new DialogParameters<ToolOverrideDialog> { { d => d.ServerName, Server.Name }, { d => d.Tool, tool }, { d => d.Current, OverrideOf(tool) } },
+            NetiDialogs.Options() with { DefaultFocus = DefaultFocus.None });
+        if (await dialog.Result is { Canceled: false, Data: ToolOverride change }) {
+            if (change == tool.Override) {
+                _pending.Remove(tool.Name);
+            } else {
+                _pending[tool.Name] = change;
+            }
+        }
+    }
+
+    private async Task EditServerAsync() {
+        if (!(_can = await Admin.CurrentAsync()).Has(NetiPermissions.ServersManage) || Server is not { } server) {
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<ServerDialog>($"Edit {server.Name}", new DialogParameters<ServerDialog> { { d => d.Server, server } },
+            NetiDialogs.Options(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false, Data: ServerForm form }) {
+            var actor = await AdminActor.FromAsync(AuthenticationState);
+            var result = await Bus.InvokeAsync<RegistryResult>(new UpdateMcpServer(server.Id, form.DisplayName, form.ParsedUrl, server.Enabled, form.Auth, server.Version, actor));
+            Snackbar.Add(result.Succeeded ? $"Saved {server.Name}." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+            await LoadServerAsync();
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && CanManage && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to access and tools for {Server!.Name} aren't saved.",
+                "Leave without saving", [.. ChangeList().Select(c => $"Not saved: {c}")])) {
+            context.PreventNavigation();
+        }
+    }
+
+    private async Task DiscardAsync() {
+        var draft = new Draft(_audience, _selectedGroups, _mode, new(_choices), new(_pending), _keepCurrent);
+        var count = ChangeList().Count;
+        await LoadAsync();
+        _filter = ToolFilter.All;
+        Snackbar.Add($"Discarded {count} {(count == 1 ? "change" : "changes")}.", Severity.Normal, config => {
+            config.Action = "Undo";
+            config.ActionColor = Color.Primary;
+            config.OnClick = _ => InvokeAsync(() => {
+                (_audience, _selectedGroups, _mode, _choices, _pending, _keepCurrent) =
+                    (draft.Audience, draft.Groups, draft.Mode, draft.Choices, draft.Pending, draft.KeepCurrent);
+                StateHasChanged();
+            });
+        });
+    }
+
+    private async Task SaveAsync() {
+        if (!(_can = await Admin.CurrentAsync()).Has(NetiPermissions.AccessManage)) {
+            _error = $"Your roles don't include {NetiPermissions.Display(NetiPermissions.AccessManage)}.";
+            return;
+        }
+        var server = Server!;
+        _error = null;
+        _groupsMissing = false;
+        var groups = _audience == ServerAudience.Groups ? _selectedGroups.ToList() : [];
+        if (_audience == ServerAudience.Groups && groups.Count == 0) {
+            _groupsMissing = true;
+            _error = "Pick at least one group under Who can use it, or choose another option.";
+            if (_groupField is not null) {
+                await _groupField.FocusAsync();
+            }
+            return;
+        }
+        var reductions = new List<string>();
+        if (AudienceLoss() is { } audienceLoss) {
+            reductions.Add(audienceLoss);
+        }
+        if (ToolLoss() is { Count: > 0 } lost) {
+            reductions.Add($"{AudienceText(_audience, _selectedGroups)} {(_audience == ServerAudience.Groups ? "lose" : "loses")} {lost.Count} {(lost.Count == 1 ? "tool" : "tools")}: {Names(lost)}.");
+        }
+        var retiring = _pending.Where(p => p.Value.Retired && !_tools!.First(t => t.Name == p.Key).Override.Retired).Select(p => p.Key).ToList();
+        reductions.AddRange(retiring.Select(name => $"{server.Name}__{name} is retired; callers are told: \"{_pending[name].RetiredHint}\""));
+        var risky = FlaggedGains().Select(name => $"{server.Name}__{name} is flagged by prompt security ({_detections[name].Rule}) and will be offered to {AudienceText(_audience, _selectedGroups, lower: true)}.").ToList();
+        if (reductions.Count > 0 || risky.Count > 0) {
+            var title = reductions.Count > 0 && risky.Count > 0 ? $"Change who gets which tools on {server.Name}?"
+                : reductions.Count > 0 ? $"Reduce access to {server.Name}?" : $"Offer a flagged tool on {server.Name}?";
+            var button = reductions.Count > 0 && risky.Count > 0 ? "Save these access changes"
+                : reductions.Count > 0 ? "Reduce access and save" : risky.Count == 1 ? "Offer it and save" : "Offer them and save";
+            if (!await Dialogs.ConfirmAsync(title, "Clients' tool lists update within seconds. Calls to anything removed are refused and audited.",
+                    button, [.. reductions, .. risky], destructive: reductions.Count > 0)) {
+                return;
+            }
+        }
+        var choices = new Dictionary<string, bool?>();
+        foreach (var name in _original.Keys.Union(_choices.Keys)) {
+            bool? now = _choices.TryGetValue(name, out var on) ? on : null;
+            bool? before = _original.TryGetValue(name, out var was) ? was : null;
+            if (now != before) {
+                choices[name] = now;
+            }
+        }
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        var who = new AccessActor(actor.Subject, actor.Name);
+        var saved = new List<string>();
+        _saving = true;
+        try {
+            if (_audience != _savedAudience || GroupsChanged) {
+                var result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(server.Id, server.Name, _audience, groups, who));
+                if (!result.Succeeded) {
+                    Failed(saved, "who can use it", result.Error);
+                    return;
+                }
+                _savedAudience = _audience;
+                _savedGroups = groups;
+                saved.Add("who can use it");
+            }
+            if (_mode != _savedMode || choices.Count > 0) {
+                var result = await Bus.InvokeAsync<AccessResult>(new SetServerTools(server.Id, server.Name, _mode, choices, who));
+                if (!result.Succeeded) {
+                    Failed(saved, "the tool policy and switches", result.Error);
+                    return;
+                }
+                _savedMode = _mode;
+                _original = new(_choices);
+                saved.Add("the tool policy and switches");
+            }
+            foreach (var (tool, change) in _pending.ToList()) {
+                var result = await Bus.InvokeAsync<AccessResult>(new SetToolOverride(server.Id, server.Name, tool, change, who));
+                if (!result.Succeeded) {
+                    Failed(saved, $"what clients see of {tool}", result.Error);
+                    return;
+                }
+                _pending.Remove(tool);
+                _tools = [.. _tools!.Select(t => t.Name == tool ? t with { Override = change } : t)];
+                saved.Add($"what clients see of {tool}");
+            }
+            Snackbar.Add($"Saved access and tools for {server.Name}. Clients' tool lists update within seconds.", Severity.Success);
+            await LoadAsync();
+            _filter = ToolFilter.All;
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private void Failed(List<string> saved, string what, string? error) =>
+        _error = (saved.Count > 0 ? $"Saved {string.Join(", ", saved)}. " : "") + $"Not saved: {what}. {error} Save again to retry the rest.";
+}

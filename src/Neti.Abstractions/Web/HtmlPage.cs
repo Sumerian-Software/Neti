@@ -54,9 +54,13 @@ public static class HtmlPage {
               .ok { color: var(--text); border: 1px solid var(--line); padding: .5rem .6rem; border-radius: 2px; }
               input.copy { font-size: .78rem; }
               .copy { display: block; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; font-size: .78rem; word-break: break-all; user-select: all; }
-              pre.copy { font: inherit; font-size: .78rem; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; margin: 0 0 1rem; user-select: text; }
+              pre.copy .keep { white-space: nowrap; }
+              pre.copy { font: inherit; font-size: .78rem; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; max-height: 40vh; overflow: auto; margin: 0 0 1rem; user-select: text; }
+              pre, code, input.copy, pre.copy { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
               pre.copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-              details summary { cursor: pointer; color: var(--primary); margin: .5rem 0; }
+              details summary { cursor: pointer; color: var(--primary); margin: .5rem 0; padding: .65rem 0; }
+              details summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+              details.withdraw p { margin: .25rem 0 .5rem; }
               button.link.tall { min-height: 44px; }
               .notice { display: flex; gap: .5rem; align-items: flex-start; }
               .notice svg { flex: none; width: 1.1em; height: 1.1em; margin-top: .15em; }

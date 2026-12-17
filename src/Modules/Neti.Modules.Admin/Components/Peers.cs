@@ -115,6 +115,9 @@ internal sealed class ApprovalsClient(IWolverineRuntime runtime) : PeerClient(ru
     public async ValueTask<PendingApprovalCounts> CountsAsync(string? viewer, CancellationToken cancellationToken) =>
         await AskAsync<PendingApprovalCounts>(new CountPendingApprovals(viewer), cancellationToken).ConfigureAwait(false);
 
+    public async ValueTask<IReadOnlyList<StandingApprovalInfo>> StandingAsync(CancellationToken cancellationToken) =>
+        (await AskAsync<StandingApprovals>(new ListStandingApprovals(), cancellationToken).ConfigureAwait(false)).Items;
+
     public async ValueTask<ApprovalSettings> SettingsAsync(CancellationToken cancellationToken) =>
         await AskAsync<ApprovalSettings>(new GetApprovalSettings(), cancellationToken).ConfigureAwait(false);
 

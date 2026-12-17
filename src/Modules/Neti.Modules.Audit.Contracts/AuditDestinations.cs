@@ -86,3 +86,6 @@ public sealed record AuditDestinationResult(bool Succeeded, string? Error) {
 
 /// <summary>Destinations changed; every node restarts its senders.</summary>
 public sealed record AuditDestinationsChanged : IBroadcastMessage;
+
+/// <summary>A batch of audit events was stored; open admin pages refresh what they show.</summary>
+public sealed record AuditAppended(int Count) : IBroadcastMessage;

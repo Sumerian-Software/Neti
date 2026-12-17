@@ -23,7 +23,7 @@
 @if (_channels is null) {
     <MudProgressLinear Indeterminate="true" />
 } else {
-    <MudTable Items="_channels" Dense="true" Elevation="0" Class="neti-left-empty" aria-labelledby="channels-heading">
+    <MudTable Items="_channels" Dense="true" Elevation="0" Class="neti-left-empty neti-stack-cards" aria-labelledby="channels-heading">
         <HeaderContent>
             <MudTh>Name</MudTh>
             <MudTh>Sends</MudTh>

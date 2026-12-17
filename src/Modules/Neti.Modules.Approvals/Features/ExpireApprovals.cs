@@ -27,6 +27,7 @@ internal sealed partial class ExpireApprovals(ApprovalsStore store, Wolverine.Ru
                         foreach (var id in expired) {
                             await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new ApprovalDecided(id, ApprovalState.Expired)).ConfigureAwait(false);
                         }
+                        await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new ApprovalChanged(Guid.Empty)).ConfigureAwait(false);
                     }
                 }
             } catch (Exception ex) when (ex is not OperationCanceledException) {

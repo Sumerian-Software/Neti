@@ -1,42 +1,44 @@
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">@ServerName<span>__</span>@Tool.Name</MudText>
+        <MudText Typo="Typo.h6">Edit or retire <code>@ServerName<span>__</span>@Tool.Name</code></MudText>
     </TitleContent>
     <DialogContent>
-        <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool. Empty fields keep what the server publishes. Nothing is saved until you save the Access and tools dialog.</MudText>
-        <MudTextField @bind-Value="_title" Label="Title" MaxLength="100" Variant="Variant.Outlined" Class="mb-3" />
-        <MudTextField @bind-Value="_description" Label="Description" Lines="4" MaxLength="4000" Variant="Variant.Outlined" Class="mb-1"
-                      HelperText="Replacing it also replaces any instructions hidden in the server's own." />
-        @if (Tool.Description is not null) {
-            <details class="mb-3">
-                <summary><MudText Typo="Typo.caption" Inline="true">The server's description</MudText></summary>
-                <MudText Typo="Typo.caption" Class="d-block" Style="white-space:pre-wrap">@Tool.Description</MudText>
-            </details>
-        }
-        <MudStack Row="true" Spacing="3" Class="mb-1">
-            <MudSelect T="bool?" @bind-Value="_readOnly" Label="Read-only hint" Variant="Variant.Outlined" Dense="true">
-                <MudSelectItem T="bool?" Value="null">The server's own</MudSelectItem>
-                <MudSelectItem T="bool?" Value="true">Read-only</MudSelectItem>
-                <MudSelectItem T="bool?" Value="false">Changes things</MudSelectItem>
-            </MudSelect>
-            <MudSelect T="bool?" @bind-Value="_destructive" Label="Destructive hint" Variant="Variant.Outlined" Dense="true">
-                <MudSelectItem T="bool?" Value="null">The server's own</MudSelectItem>
-                <MudSelectItem T="bool?" Value="true">Destructive</MudSelectItem>
-                <MudSelectItem T="bool?" Value="false">Not destructive</MudSelectItem>
-            </MudSelect>
-        </MudStack>
-        <MudText Typo="Typo.caption" Class="d-block mb-4">Clients use these hints to decide when to ask before running a tool.</MudText>
-
-        <div class="neti-warning-panel">
-            <MudCheckBox @bind-Value="_retired" Color="Color.Warning" Dense="true"
-                         Label="Retire this tool" />
-            <MudText Typo="Typo.caption" Class="d-block ml-8">
-                It disappears for everyone, and calls to it get your note instead of running.
-            </MudText>
-            @if (_retired) {
-                <MudTextField @ref="_noteField" @bind-Value="_retiredHint" Label="Note for callers" Required="true" MaxLength="500" Variant="Variant.Outlined" Class="mt-3"
-                              Placeholder="Use the ticketing server instead." Error="_noteMissing" ErrorText="Tell callers what to use instead." />
+        <div tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"Edit or retire {ServerName}__{Tool.Name}")">
+            <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool. Empty fields keep what the server publishes. Nothing is saved until you save this page.</MudText>
+            <MudTextField @bind-Value="_title" Label="Title" Placeholder="@Tool.ServerTitle" HelperText="@(Tool.ServerTitle is { } own ? $"The server's own: “{own}”" : "The server publishes no title.")" MaxLength="100" Variant="Variant.Outlined" Class="mb-3" />
+            <MudTextField @bind-Value="_description" Label="Description" Lines="4" MaxLength="4000" Variant="Variant.Outlined" Class="mb-1"
+                          HelperText="Replacing it also replaces any instructions hidden in the server's own." />
+            @if (Tool.Description is not null) {
+                <details class="mb-3">
+                    <summary><MudText Typo="Typo.caption" Inline="true">The server's description</MudText></summary>
+                    <MudText Typo="Typo.caption" Class="d-block" Style="white-space:pre-wrap">@Tool.Description</MudText>
+                </details>
             }
+            <MudStack Row="true" Spacing="3" Wrap="Wrap.Wrap" Class="mb-1 neti-hint-selects">
+                <MudSelect T="bool?" @bind-Value="_readOnly" Label="Read-only hint" Variant="Variant.Outlined" Dense="true">
+                    <MudSelectItem T="bool?" Value="null">@Own(Tool.ServerReadOnlyHint, "read-only", "changes things")</MudSelectItem>
+                    <MudSelectItem T="bool?" Value="true">Read-only</MudSelectItem>
+                    <MudSelectItem T="bool?" Value="false">Changes things</MudSelectItem>
+                </MudSelect>
+                <MudSelect T="bool?" @bind-Value="_destructive" Label="Destructive hint" Variant="Variant.Outlined" Dense="true">
+                    <MudSelectItem T="bool?" Value="null">@Own(Tool.ServerDestructiveHint, "destructive", "not destructive")</MudSelectItem>
+                    <MudSelectItem T="bool?" Value="true">Destructive</MudSelectItem>
+                    <MudSelectItem T="bool?" Value="false">Not destructive</MudSelectItem>
+                </MudSelect>
+            </MudStack>
+            <MudText Typo="Typo.caption" Class="d-block mb-4">Clients use these hints to decide when to ask before running a tool.</MudText>
+
+            <div class="neti-warning-panel">
+                <MudCheckBox @bind-Value="_retired" Color="Color.Warning" Dense="true"
+                             Label="Retire this tool" />
+                <MudText Typo="Typo.caption" Class="d-block ml-8">
+                    It disappears for everyone, and calls to it get your note instead of running.
+                </MudText>
+                @if (_retired) {
+                    <MudTextField @ref="_noteField" @bind-Value="_retiredHint" Label="Note for callers" Required="true" MaxLength="500" Variant="Variant.Outlined" Class="mt-3"
+                                  Placeholder="Use the ticketing server instead." Error="_noteMissing" ErrorText="Tell callers what to use instead." />
+                }
+            </div>
         </div>
     </DialogContent>
     <DialogActions>
@@ -46,6 +48,19 @@
 </MudDialog>
 
 @code {
+    private ElementReference _content;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await _content.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+        }
+    }
+
+    private static string Own(bool? hint, string yes, string no) => hint is { } value ? $"The server's own: {(value ? yes : no)}" : "The server's own: not set";
+
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
 

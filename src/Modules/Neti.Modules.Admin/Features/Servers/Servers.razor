@@ -1,4 +1,6 @@
 @page "/admin/servers"
+@implements IDisposable
+@inject LiveUpdates Live
 @using Neti.Modules.PromptSecurity.Contracts
 @using Neti.Modules.Gateway.Contracts
 @inject AdminSession Admin
@@ -10,6 +12,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
 <PageTitle>MCP servers · Neti admin</PageTitle>
 
@@ -85,7 +88,7 @@
                 }
                 @if (_flagged.GetValueOrDefault(context.Name) is > 0 and var flagged) {
                     <a class="neti-flag d-inline-block mt-1" @onclick:stopPropagation="true" href="@($"/admin/prompt-security?server={context.Id}&serverName={Uri.EscapeDataString(context.Name)}&days=30")"
-                       title="Prompt security found these in this server's tool descriptions">@flagged flagged @(flagged == 1 ? "description" : "descriptions") · review</a>
+                       title="Prompt security found these in this server's tool descriptions">@FlaggedText(context.Name, flagged)</a>
                 }
             </MudTd>
             <MudTd DataLabel="Health">
@@ -150,6 +153,12 @@
     private Dictionary<Guid, string> _groupNames = [];
     private Dictionary<Guid, (int Offered, int Total)> _tools = [];
     private Dictionary<string, int> _flagged = [];
+    private Dictionary<string, int> _flaggedTools = [];
+
+    private string FlaggedText(string server, int detections) {
+        var tools = _flaggedTools.GetValueOrDefault(server, 1);
+        return $"{tools} {(tools == 1 ? "tool" : "tools")} flagged{(detections > tools ? $" ({detections} detections)" : "")} · review";
+    }
     private Dictionary<string, AuditHealth> _auditHealth = [];
 
     private bool Can(string permission) => _can?.Has(permission) == true;
@@ -161,8 +170,16 @@
         _can = await Admin.CurrentAsync();
         if (_can.Has(NetiPermissions.ServersRead)) {
             await LoadAsync();
+            _updates = Live.Subscribe([LiveTopic.Audit, LiveTopic.Detections], () => InvokeAsync(async () => {
+                await LoadAsync();
+                StateHasChanged();
+            }), TimeSpan.FromSeconds(3));
         }
     }
+
+    private LiveSubscription? _updates;
+
+    public void Dispose() => _updates?.Dispose();
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (firstRender && OpenAdd == 1 && Can(NetiPermissions.ServersManage)) {
@@ -184,7 +201,9 @@
         _tools = tools;
         if (Can(NetiPermissions.SecurityRead)) {
             var open = await Security.ListDetectionsAsync(new DetectionQuery(DateTimeOffset.UtcNow.AddDays(-30), Status: DetectionStatus.Open, Take: 500), CancellationToken.None);
-            _flagged = open.Items.Where(d => d.Point == ScanPoint.ToolDescription).GroupBy(d => d.Server).ToDictionary(g => g.Key, g => g.Count());
+            var described = open.Items.Where(d => d.Point == ScanPoint.ToolDescription).ToList();
+            _flagged = described.GroupBy(d => d.Server).ToDictionary(g => g.Key, g => g.Count());
+            _flaggedTools = described.GroupBy(d => d.Server).ToDictionary(g => g.Key, g => g.Select(d => d.Tool).Distinct().Count());
         }
         _auditHealth = await ServerHealthFromAudit.ReadAsync(Audit, _servers, CancellationToken.None);
     }
@@ -225,19 +244,8 @@
     }
 
     private async Task AccessAsync(McpServerInfo server) {
-        if (!await AllowedAsync(NetiPermissions.AccessRead)) {
-            return;
-        }
-        var actor = await ActorAsync();
-        var dialog = await Dialogs.ShowAsync<ServerAccessDialog>($"Access and tools: {server.Name}",
-            new DialogParameters<ServerAccessDialog> {
-                { d => d.Server, server }, { d => d.Actor, new AccessActor(actor.Subject, actor.Name) },
-                { d => d.CanManage, Can(NetiPermissions.AccessManage) }, { d => d.Flagged, Can(NetiPermissions.SecurityRead) },
-            },
-            NetiDialogs.Options(MaxWidth.Medium));
-        if (await dialog.Result is { Canceled: false }) {
-            Snackbar.Add($"Saved access and tools for {server.Name}. Clients' tool lists update within seconds.", Severity.Success);
-            await LoadAsync();
+        if (await AllowedAsync(NetiPermissions.AccessRead)) {
+            Nav.NavigateTo($"/admin/servers/{Uri.EscapeDataString(server.Name)}");
         }
     }
 

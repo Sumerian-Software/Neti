@@ -1,5 +1,7 @@
 @page "/admin/audit"
+@implements IDisposable
 @inject AdminSession Admin
+@inject LiveUpdates Live
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject AuditLogClient AuditLog
@@ -74,6 +76,12 @@
     </MudGrid>
 </MudPaper>
 
+@if (_newEvents) {
+    <div class="neti-newbar" role="status">
+        <span>New events were recorded since this list loaded.</span>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="ShowNewAsync">Show them</MudButton>
+    </div>
+}
 @if (Filtered) {
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
         <MudText Typo="Typo.caption">Filtered. The address bar holds these filters, so you can bookmark or share this view.</MudText>
@@ -164,6 +172,11 @@
         _from = DateTime.TryParseExact(InitialFrom, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from) ? from : _from;
         _to = DateTime.TryParseExact(InitialTo, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var to) ? to : null;
         _storage = await AuditLog.StorageAsync(CancellationToken.None);
+        _updates = Live.Subscribe([LiveTopic.Audit], () => InvokeAsync(async () => {
+            _storage = await AuditLog.StorageAsync(CancellationToken.None);
+            _newEvents = true;
+            StateHasChanged();
+        }), TimeSpan.FromSeconds(2));
     }
 
     private static string Bytes(long bytes) => bytes switch {
@@ -204,6 +217,16 @@
     private bool Filtered => !string.IsNullOrWhiteSpace(_action) || !string.IsNullOrWhiteSpace(_actor) || !string.IsNullOrWhiteSpace(_target)
         || _outcome is not null || _from is not null || _to is not null || !_hideHolds;
 
+    private LiveSubscription? _updates;
+    private bool _newEvents;
+
+    public void Dispose() => _updates?.Dispose();
+
+    private async Task ShowNewAsync() {
+        _newEvents = false;
+        await (_table?.ReloadServerData() ?? Task.CompletedTask);
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (!_rowsAttached && _can?.Has(NetiPermissions.AuditRead) == true && !string.IsNullOrEmpty(_rows.Id)) {
             _rowsAttached = true;
@@ -229,6 +252,7 @@
     }
 
     private Task ReloadAsync() {
+        _newEvents = false;
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameters("/admin/audit", new Dictionary<string, object?> {
             ["action"] = string.IsNullOrWhiteSpace(_action) ? null : _action,
             ["who"] = string.IsNullOrWhiteSpace(_actor) ? null : _actor,

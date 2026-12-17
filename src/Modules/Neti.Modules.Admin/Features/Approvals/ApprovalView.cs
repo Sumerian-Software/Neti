@@ -90,8 +90,11 @@ internal static class ApprovalView {
         _ => "Monitored",
     };
 
-    public static string Label(ApprovalInfo approval) =>
-        approval is { State: ApprovalState.Expired, DecidedAt: not null } ? "Approved, expired unused" : Label(approval.State);
+    public static string Label(ApprovalInfo approval) => approval switch {
+        { State: ApprovalState.Expired, DecidedAt: not null } => "Approved, expired unused",
+        { State: ApprovalState.Used, StandingId: not null } => "Ran · standing approval",
+        _ => Label(approval.State),
+    };
 
     public static Color Color(ApprovalState state) => state switch {
         ApprovalState.Approved or ApprovalState.Used => MudBlazor.Color.Success,
@@ -186,7 +189,7 @@ internal static class ApprovalView {
 }
 
 /// <summary>What an approver chose in the decision dialog; the page sends it, after an undo window for denials.</summary>
-internal sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment);
+internal sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null);
 
 internal enum ApprovalChoice {
     Approve,

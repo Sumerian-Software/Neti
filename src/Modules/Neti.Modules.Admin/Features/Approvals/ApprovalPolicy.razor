@@ -10,8 +10,9 @@
     @if (!CanManage) {
         <ReadOnlyNote Permission="@NetiPermissions.ApprovalsManage" />
     }
-    <MudText Typo="Typo.body2" Class="neti-measure mb-4">@ModeEffect(_mode) Change the mode at the top of this page.</MudText>
+    <MudText Typo="Typo.body2" Class="neti-measure mb-4">@ModeEffect(_mode)</MudText>
 
+    @if (CanManage) {
     <div class="neti-policy mb-4" role="group" aria-label="Who agrees">
         <div>
             <span class="neti-policy-label" id="medium-tier-label">Medium risk</span>
@@ -53,7 +54,7 @@
         </MudItem>
         <MudItem xs="12" sm="6">
             <MudNumericField T="int" @bind-Value="_holdSeconds" Label="Hold calls for (seconds)" Variant="Variant.Outlined" Min="0" Max="600" Disabled="!CanManage"
-                             HelperText="How long a call waiting for a second person is held open before the client is told to retry. 0 answers at once." />
+                             HelperText="How long a call waiting for a second person is held open before the client is told to retry. 0 answers at once. Clients that don't report progress, such as Claude Desktop, are held at most 45 seconds so their own timeout doesn't fire first." />
         </MudItem>
         <MudItem xs="12" sm="6">
             <MudNumericField T="int" @bind-Value="_validHours" Label="Decide within (hours)" Variant="Variant.Outlined" Min="1" Max="168" Disabled="!CanManage"
@@ -61,9 +62,20 @@
         </MudItem>
         <MudItem xs="12" sm="6">
             <MudNumericField T="int" @bind-Value="_useHours" Label="Use approval within (hours)" Variant="Variant.Outlined" Min="1" Max="24" Disabled="!CanManage"
-                             HelperText="How long an approval, once granted, can be used. Keep it short: an approval is a one-time OK, not a standing permission." />
+                             HelperText="How long an approval, once granted, can be used. Keep it short. This is for Approve once; standing approvals (Always allow) last as chosen when they're granted." />
         </MudItem>
     </MudGrid>
+    } else {
+        <dl class="neti-decision-facts neti-measure">
+            <dt>Medium risk</dt><dd>@ApprovalView.Label(Settings.MediumTier)</dd>
+            <dt>High risk</dt><dd>@ApprovalView.Label(Settings.HighTier)</dd>
+            <dt>Medium risk from</dt><dd>@Settings.BulkMedium items</dd>
+            <dt>High risk from</dt><dd>@Settings.BulkHigh items</dd>
+            <dt>Hold calls for</dt><dd>@Settings.HoldSeconds seconds</dd>
+            <dt>Decide within</dt><dd>@Settings.ValidHours hours</dd>
+            <dt>Use approval within</dt><dd>@Settings.UseHours @(Settings.UseHours == 1 ? "hour" : "hours")</dd>
+        </dl>
+    }
     @if (Settings.ChangedAt is { } changedAt) {
         <MudText Typo="Typo.caption" Class="d-block mt-3">Last changed @ApprovalView.Ago(changedAt)@(Settings.ChangedBy is null ? "" : $" by {Settings.ChangedBy}").</MudText>
     }

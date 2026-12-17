@@ -56,5 +56,5 @@ public static class AccessQueryHandler {
 
     /// <summary>Wolverine handler.</summary>
     public static async Task Handle(ServerToolsSeen seen, IAccessPolicy policy, CancellationToken cancellationToken) =>
-        await policy.RecordToolsAsync(seen.ServerId, [.. seen.Tools.Select(t => (t.Name, t.Description))], cancellationToken).ConfigureAwait(false);
+        await policy.RecordToolsAsync(seen.ServerId, seen.Tools, cancellationToken).ConfigureAwait(false);
 }

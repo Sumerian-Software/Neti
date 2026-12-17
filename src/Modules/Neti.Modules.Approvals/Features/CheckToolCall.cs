@@ -46,9 +46,6 @@ public static class CheckToolCallHandler {
         if (tier == ApprovalTier.Requester && call.Subject is null) {
             tier = ApprovalTier.SecondPerson;
         }
-        if (settings.Mode == ApprovalMode.Enforce && call.ArgumentsJson.Length > MaxArguments) {
-            return Refuse(assessment.Risk, reasons, $"its arguments are over {MaxArguments / 1024} KB, too large for anyone to review. Split it into smaller calls");
-        }
 
         var arguments = Canonical(call.ArgumentsJson);
         var hash = Hash(call.Subject, call.ServerId, call.Tool, arguments);
@@ -56,9 +53,36 @@ public static class CheckToolCallHandler {
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             if (settings.Mode == ApprovalMode.Monitor) {
-                db.Approvals.Add(NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Monitored, now, now));
-                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.monitored", call, tier, reasons)).ConfigureAwait(false);
+                var monitored = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Monitored, now, now);
+                db.Approvals.Add(monitored);
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.monitored", call, tier, reasons), new ApprovalChanged(monitored.Id)).ConfigureAwait(false);
                 return Run(assessment.Risk, reasons);
+            }
+
+            var standing = await db.Standing
+                .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && s.Tool == call.Tool
+                    && (s.Subject == null || s.Subject == call.Subject))
+                .OrderBy(s => s.Subject == null).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (standing is not null) {
+                standing.LastUsedAt = now;
+                standing.Uses++;
+                var covered = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Used, now, now);
+                covered.StandingId = standing.Id;
+                (covered.DecidedBy, covered.DecidedByName, covered.DecidedAt, covered.UsedAt) = (standing.GrantedBy, standing.GrantedByName, standing.GrantedAt, now);
+                db.Approvals.Add(covered);
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, new AuditRecorded(new AuditEvent {
+                    Action = "approval.standing.used",
+                    Outcome = AuditOutcome.Success,
+                    Actor = call.Subject,
+                    ActorName = call.PersonName,
+                    ClientId = call.ClientName,
+                    Target = $"{call.Server}__{call.Tool}",
+                    Reason = $"standing {standing.Id}: request {covered.Id}",
+                }), new ApprovalChanged(covered.Id)).ConfigureAwait(false);
+                return new ToolCallCheck(ToolCallVerdict.Run, covered.Id, assessment.Risk, reasons, null, null);
+            }
+            if (call.ArgumentsJson.Length > MaxArguments) {
+                return Refuse(assessment.Risk, reasons, $"its arguments are over {MaxArguments / 1024} KB, too large for anyone to review. Split it into smaller calls");
             }
 
             var denied = await db.Approvals
@@ -74,7 +98,7 @@ public static class CheckToolCallHandler {
                 .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now && a.Tier >= tier)
                 .OrderBy(a => a.RequestedAt).Select(a => a.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (used != Guid.Empty && await UseAsync(db, used, now, cancellationToken).ConfigureAwait(false)) {
-                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, tier, reasons, used)).ConfigureAwait(false);
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, tier, reasons, used), new ApprovalChanged(used)).ConfigureAwait(false);
                 return new ToolCallCheck(ToolCallVerdict.Run, used, assessment.Risk, reasons, null, null);
             }
 
@@ -94,7 +118,7 @@ public static class CheckToolCallHandler {
             var expires = now.AddHours(settings.ValidHours);
             var record = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Pending, now, expires);
             db.Approvals.Add(record);
-            List<object> messages = [Audit("approval.requested", call, tier, reasons, record.Id)];
+            List<object> messages = [Audit("approval.requested", call, tier, reasons, record.Id), new ApprovalChanged(record.Id)];
             var askReason = tier == ApprovalTier.SecondPerson && call.CanAskReason && call.Subject is not null;
             if (tier == ApprovalTier.SecondPerson) {
                 messages.Add(askReason ? new DelayedMessage(new ApprovalRequested(record.Id), ReasonWait) : new ApprovalRequested(record.Id));

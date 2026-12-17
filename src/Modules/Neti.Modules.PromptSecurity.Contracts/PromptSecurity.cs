@@ -266,6 +266,9 @@ public sealed record PromptSecurityResult(bool Succeeded, string? Error) {
 /// <summary>Prompt security settings changed; every node reloads its policy.</summary>
 public sealed record PromptSecurityChanged : IBroadcastMessage;
 
+/// <summary>Detections were recorded or triaged; open admin pages refresh what they show.</summary>
+public sealed record DetectionsChanged : IBroadcastMessage;
+
 /// <summary>Scans content passing through the gateway. Replies <see cref="ScanVerdict"/>.</summary>
 public sealed record ScanContent(ScanRequest Request);
 

@@ -37,6 +37,7 @@ public static class UpdateCustomRuleHandler {
         }
         audit.Changed(record.Name, CreateCustomRuleHandler.Describe(record));
         await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
+        await messaging.PublishAsync(new DetectionsChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

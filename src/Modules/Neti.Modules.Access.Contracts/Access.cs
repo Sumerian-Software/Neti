@@ -61,7 +61,9 @@ public enum ServerAudience {
 }
 
 /// <summary>A tool a server has published, whether it is offered, and how an administrator changed what clients see.</summary>
-public sealed record ToolInfo(string Name, string? Description, bool Offered, bool? Choice, DateTimeOffset FirstSeenAt, ToolOverride Override);
+public sealed record ToolInfo(
+    string Name, string? Description, bool Offered, bool? Choice, DateTimeOffset FirstSeenAt, ToolOverride Override,
+    string? ServerTitle = null, bool? ServerReadOnlyHint = null, bool? ServerDestructiveHint = null);
 
 /// <summary>
 /// What clients see of a tool instead of what its server publishes. Null keeps the server's own value. A retired tool is

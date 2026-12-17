@@ -19,6 +19,7 @@ internal static class ApprovalGate {
     private static readonly string[] RiskKeys = ["io.neti/risk", "risk", "impact", "riskLevel"];
     private static readonly string[] ClientKeys = ["io.neti/clientArgument", "clientArgument", "tenantArgument"];
     private const int SummaryLength = 300;
+    private const int UntrackedHoldSeconds = 45;
 
     /// <summary>Null when the call may run now; otherwise the answer to send instead of running it.</summary>
     public static async Task<CallToolResult?> CheckAsync(
@@ -129,8 +130,10 @@ internal static class ApprovalGate {
         var decision = waiters.WaitAsync(id);
         var current = await approvals.GetAsync(id, ct).ConfigureAwait(false);
         var state = current?.State ?? ApprovalState.Expired;
-        if (state == ApprovalState.Pending && check.HoldSeconds > 0) {
-            var until = DateTimeOffset.UtcNow.AddSeconds(check.HoldSeconds);
+        // Without a progress token nothing keeps the client's own request timeout (often 60 s) from firing first.
+        var holdSeconds = progress is null ? Math.Min(check.HoldSeconds, UntrackedHoldSeconds) : check.HoldSeconds;
+        if (state == ApprovalState.Pending && holdSeconds > 0) {
+            var until = DateTimeOffset.UtcNow.AddSeconds(holdSeconds);
             var step = 0;
             while (state == ApprovalState.Pending && DateTimeOffset.UtcNow < until) {
                 if (progress is { } token) {
