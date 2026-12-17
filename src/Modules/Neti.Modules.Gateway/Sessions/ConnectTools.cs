@@ -11,7 +11,7 @@ internal static class ConnectTools {
     public const string ConnectTool = "connect";
     private static readonly JsonElement EmptySchema = JsonElement.Parse("""{"type":"object","properties":{}}""");
 
-    public static async Task<UpstreamAccess?> AccessOrNullAsync(IUserConnections connections, string subject, McpServerInfo info, CancellationToken cancellationToken) {
+    public static async Task<UpstreamAccess?> AccessOrNullAsync(ConnectionsClient connections, string subject, McpServerInfo info, CancellationToken cancellationToken) {
         try {
             return await connections.GetAccessAsync(subject, info, null, cancellationToken).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
@@ -19,8 +19,9 @@ internal static class ConnectTools {
         }
     }
 
-    public static CallToolResult ConnectionRequired(IUserConnections connections, McpServerInfo info, ConnectionState state, string tool, bool urlElicitation) {
-        var url = connections.ConnectUrl(info).ToString();
+    public static async Task<CallToolResult> ConnectionRequiredAsync(
+        ConnectionsClient connections, McpServerInfo info, ConnectionState state, string tool, bool urlElicitation, CancellationToken cancellationToken) {
+        var url = (await connections.ConnectUrlAsync(info, cancellationToken).ConfigureAwait(false)).ToString();
         var why = state == ConnectionState.ReconnectRequired
             ? $"Your {Display(info)} connection has expired or was revoked."
             : $"Tools of {Display(info)} act as you, and your account is not connected yet.";

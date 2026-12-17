@@ -4,13 +4,13 @@ using Neti.Modules.Auth;
 
 namespace Internal.Generated.WolverineHandlers
 {
-    // START: SignInProvidersChangedHandler1131538813
+    // START: SignInProvidersChangedHandler853626142
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
-    public sealed class SignInProvidersChangedHandler1131538813 : Wolverine.Runtime.Handlers.MessageHandler
+    public sealed class SignInProvidersChangedHandler853626142 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Auth.DynamicProviders _dynamicProviders;
 
-        public SignInProvidersChangedHandler1131538813(Neti.Modules.Auth.DynamicProviders dynamicProviders)
+        public SignInProvidersChangedHandler853626142(Neti.Modules.Auth.DynamicProviders dynamicProviders)
         {
             _dynamicProviders = dynamicProviders;
         }
@@ -18,7 +18,7 @@ namespace Internal.Generated.WolverineHandlers
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
         {
             // The actual message body
-            var signInProvidersChanged = (Neti.Abstractions.Security.SignInProvidersChanged)context.Envelope.Message;
+            var signInProvidersChanged = (Neti.Modules.Auth.Contracts.SignInProvidersChanged)context.Envelope.Message;
 
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Auth.SignInProvidersChangedHandler");
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Auth.SignInProvidersChangedHandler");
@@ -28,7 +28,7 @@ namespace Internal.Generated.WolverineHandlers
         }
     }
 
-    // END: SignInProvidersChangedHandler1131538813
+    // END: SignInProvidersChangedHandler853626142
     
     
 }

@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Connections;
 
@@ -13,7 +12,7 @@ internal static class ServeClientMetadata {
         endpoints.MapGet(ConnectionUrls.Path("{server}", "client.json"), HandleAsync)
             .AllowAnonymous().RequireRateLimiting(ConnectionsModule.RateLimitPolicy);
 
-    public static async Task<IResult> HandleAsync(string server, HttpContext http, IMcpServerDirectory directory, ConnectionUrls urls) =>
+    public static async Task<IResult> HandleAsync(string server, HttpContext http, RegistryServers directory, ConnectionUrls urls) =>
         urls.CanServeClientMetadata && await ConnectFlow.FindAsync(directory, server, http.RequestAborted).ConfigureAwait(false) is not null
             ? Results.Json(ClientMetadataDocument.For(urls, server), ClientMetadataDocument.Json)
             : Results.NotFound();

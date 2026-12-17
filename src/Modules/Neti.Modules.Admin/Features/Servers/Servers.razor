@@ -2,11 +2,11 @@
 @using Neti.Modules.PromptSecurity.Contracts
 @using Neti.Modules.Gateway.Contracts
 @inject AdminSession Admin
-@inject IMcpServerDirectory Directory
-@inject IAccessDirectory AccessDirectory
-@inject IPromptSecurityQueries Security
+@inject ServerDirectoryClient Directory
+@inject AccessDirectoryClient AccessDirectory
+@inject PromptSecurityClient Security
 @inject IAuditWriter AuditWriter
-@inject IAuditLog Audit
+@inject AuditLogClient Audit
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar

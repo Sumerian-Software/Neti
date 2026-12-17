@@ -1,7 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
-using Neti.Modules.PromptSecurity.Contracts;
 using Wolverine;
+using Microsoft.EntityFrameworkCore;
+using Neti.Modules.PromptSecurity.Contracts;
 
 namespace Neti.Modules.PromptSecurity;
 
@@ -9,19 +9,15 @@ namespace Neti.Modules.PromptSecurity;
 public static class RemoveScanAllowanceHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<PromptSecurityResult> Handle(
-        RemoveScanAllowance command, PromptSecurityStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        AllowanceRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Allowances.FirstOrDefaultAsync(a => a.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return PromptSecurityResult.Ok();
-            }
-            db.Allowances.Remove(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        RemoveScanAllowance command, PromptSecurityDbContext db, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        var record = await db.Allowances.FirstOrDefaultAsync(a => a.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Unchanged();
+            return PromptSecurityResult.Ok();
         }
-        await SettingsChanges.ChangedAsync(audit, messaging, "promptsecurity.allowance.removed", command.Actor,
-            $"{record.RuleId} on {record.ServerName}", record.Reason, cancellationToken).ConfigureAwait(false);
+        db.Allowances.Remove(record);
+        audit.Changed($"{record.RuleId} on {record.ServerName}", record.Reason);
+        await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

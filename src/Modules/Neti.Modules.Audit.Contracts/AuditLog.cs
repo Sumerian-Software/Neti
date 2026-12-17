@@ -30,18 +30,6 @@ public sealed record AuditQuery(
 /// <summary>One page of audit events, newest first.</summary>
 public sealed record AuditPage(IReadOnlyList<AuditEntry> Entries, int Total);
 
-/// <summary>Reads the audit trail.</summary>
-public interface IAuditLog {
-    /// <summary>Events matching the query, newest first.</summary>
-    ValueTask<AuditPage> QueryAsync(AuditQuery query, CancellationToken cancellationToken);
-
-    /// <summary>Every event matching the query's filters, oldest first, ignoring Skip and Take; for downloads.</summary>
-    IAsyncEnumerable<AuditEntry> StreamAsync(AuditQuery query, CancellationToken cancellationToken);
-
-    /// <summary>How much the trail holds and how long it is kept.</summary>
-    ValueTask<AuditStorage> StorageAsync(CancellationToken cancellationToken);
-}
-
 /// <summary>Size of the audit trail. RetentionDays of 0 means events are kept forever.</summary>
 public sealed record AuditStorage(long Events, long Bytes, DateTimeOffset? Oldest, int RetentionDays);
 
@@ -61,8 +49,20 @@ public sealed record AuditExportState(
     string? Node,
     Guid? DestinationId = null);
 
-/// <summary>Reads the state of the audit exporters: configured ones, then destinations added in the admin UI.</summary>
-public interface IAuditExportStatus {
-    /// <summary>Every exporter. DestinationId is set for destinations added in the admin UI.</summary>
-    ValueTask<IReadOnlyList<AuditExportState>> ListAsync(CancellationToken cancellationToken);
-}
+/// <summary>A page of the audit trail. Replies <see cref="AuditPage"/>.</summary>
+public sealed record QueryAudit(AuditQuery Query);
+
+/// <summary>How much the audit trail holds. Replies <see cref="AuditStorage"/>.</summary>
+public sealed record GetAuditStorage;
+
+/// <summary>Each destination's delivery state. Replies <see cref="AuditExports"/>.</summary>
+public sealed record ListAuditExports;
+
+/// <summary>Each destination's delivery state.</summary>
+public sealed record AuditExports(IReadOnlyList<AuditExportState> Items);
+
+/// <summary>The configured destinations. Replies <see cref="AuditDestinationList"/>.</summary>
+public sealed record ListAuditDestinations;
+
+/// <summary>The configured destinations.</summary>
+public sealed record AuditDestinationList(IReadOnlyList<AuditDestinationInfo> Items);

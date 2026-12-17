@@ -14,7 +14,7 @@ internal static class ServerHealthFromAudit {
     public static readonly TimeSpan Window = TimeSpan.FromHours(1);
     private static readonly string[] ServerFailures = ["server_unavailable", "server_timeout"];
 
-    public static async Task<Dictionary<string, AuditHealth>> ReadAsync(IAuditLog audit, IEnumerable<McpServerInfo> servers, CancellationToken ct) {
+    public static async Task<Dictionary<string, AuditHealth>> ReadAsync(AuditLogClient audit, IEnumerable<McpServerInfo> servers, CancellationToken ct) {
         var since = DateTimeOffset.UtcNow - Window;
         var result = new Dictionary<string, AuditHealth>(StringComparer.Ordinal);
         foreach (var server in servers.Where(s => s.Enabled)) {

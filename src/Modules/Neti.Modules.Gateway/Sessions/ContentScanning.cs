@@ -19,7 +19,7 @@ internal static class ContentScanning {
 
     /// <summary>Scans the arguments; returns the arguments to send, or a result that refuses the call.</summary>
     public static async ValueTask<(IDictionary<string, JsonElement>? Arguments, CallToolResult? Refused)> ScanArgumentsAsync(
-        IPromptScanner scanner, McpServerInfo server, string tool, IDictionary<string, JsonElement>? arguments, Caller caller, CancellationToken ct) {
+        ScannerClient scanner, McpServerInfo server, string tool, IDictionary<string, JsonElement>? arguments, Caller caller, CancellationToken ct) {
         if (arguments is not { Count: > 0 }) {
             return (arguments, null);
         }
@@ -34,7 +34,7 @@ internal static class ContentScanning {
 
     /// <summary>Scans each text block and the structured content; returns the result with redactions, or a refusal.</summary>
     public static async ValueTask<CallToolResult> ScanResultAsync(
-        IPromptScanner scanner, McpServerInfo server, string tool, CallToolResult result, Caller caller, CancellationToken ct) {
+        ScannerClient scanner, McpServerInfo server, string tool, CallToolResult result, Caller caller, CancellationToken ct) {
         foreach (var block in result.Content.OfType<TextContentBlock>()) {
             var verdict = await scanner.ScanAsync(Request(ScanPoint.ToolResult, server, tool, block.Text, caller), ct).ConfigureAwait(false);
             if (verdict.Outcome == ScanAction.Block) {
@@ -61,7 +61,7 @@ internal static class ContentScanning {
 
     /// <summary>Scans tool descriptions: a blocked tool is left out of the list, a redacted one keeps the cleaned text.</summary>
     public static async ValueTask<IEnumerable<Tool>> ScanToolsAsync(
-        IPromptScanner scanner, McpServerInfo server, IEnumerable<Tool> tools, Caller caller, CancellationToken ct) {
+        ScannerClient scanner, McpServerInfo server, IEnumerable<Tool> tools, Caller caller, CancellationToken ct) {
         var kept = new List<Tool>();
         foreach (var tool in tools) {
             if (string.IsNullOrEmpty(tool.Description)) {

@@ -3,17 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
-using Neti.Modules.Access.Contracts;
+using Neti.Modules.Auth.Contracts;
 using Wolverine;
 
 namespace Neti.Modules.Auth;
 
 /// <summary>Opens the auth database and its secrets for provider changes. Public only so Wolverine's generated handlers can take it.</summary>
 public sealed class AuthProviderStore {
-    private readonly IDbContextFactory<AuthDbContext> _databases;
-
-    internal AuthProviderStore(IDbContextFactory<AuthDbContext> databases, ISecretProtector protector, TimeProvider time) {
-        _databases = databases;
+    internal AuthProviderStore(ISecretProtector protector, TimeProvider time) {
         Protector = protector;
         Time = time;
     }
@@ -21,8 +18,6 @@ public sealed class AuthProviderStore {
     internal ISecretProtector Protector { get; }
 
     internal TimeProvider Time { get; }
-
-    internal Task<AuthDbContext> OpenAsync(CancellationToken cancellationToken) => _databases.CreateDbContextAsync(cancellationToken);
 }
 
 internal static partial class ProviderRules {
@@ -30,8 +25,7 @@ internal static partial class ProviderRules {
     /// Whether the person making a change would still be let in by this provider afterwards, judged from the claims Neti
     /// recorded at their last sign-in. People who sign in with another provider, or owners named in configuration, are fine.
     /// </summary>
-    public static async Task<string?> LocksOutAsync(string name, ProviderRecord? after, string? actor, IAccessDirectory people, IPermissions permissions,
-        CancellationToken ct) {
+    public static async Task<string?> LocksOutAsync(string name, ProviderRecord? after, string? actor, AccessQueries people, CancellationToken ct) {
         if (actor is null || !actor.StartsWith(name + ":", StringComparison.Ordinal)
 ) {
             return null;
@@ -96,68 +90,55 @@ internal static partial class ProviderRules {
         $"{r.Preset} {ProviderPresets.Authority(Enum.Parse<SignInPreset>(r.Preset), r.Tenant)} enabled={r.Enabled}"
         + (r.AllowedEmailDomains.Count > 0 ? $" domains={string.Join(',', r.AllowedEmailDomains)}" : "")
         + (ProviderPresets.Rules(r.RequiredClaims) is { Count: > 0 } rules ? $" claims={string.Join(';', rules.Select(x => $"{x.Claim}={string.Join('|', x.Values)}"))}" : "");
-
-    public static async Task ChangedAsync(IAuditWriter audit, IMessageContext messaging, string action, string? subject, string? name, string target,
-        string? reason, CancellationToken ct) {
-        await audit.WriteAsync(new AuditEvent {
-            Action = action, Outcome = AuditOutcome.Success, Actor = subject, ActorName = name ?? "first-time setup", Target = target, Reason = reason,
-        }, ct).ConfigureAwait(false);
-        await messaging.PublishAsync(new SignInProvidersChanged()).ConfigureAwait(false);
-    }
 }
 
 /// <summary>Creates or changes an identity provider set up in the admin interface; every node registers it within seconds.</summary>
 public static class SaveSignInProviderHandler {
     /// <summary>Wolverine handler.</summary>
-    public static async Task<SignInProviderResult> Handle(SaveSignInProvider command, AuthProviderStore store, DynamicProviders providers,
-        IAccessDirectory people, IPermissions permissions, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+    public static async Task<SignInProviderResult> Handle(SaveSignInProvider command, AuthDbContext db, AuthProviderStore store, DynamicProviders providers,
+        AccessQueries access, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
         var d = command.Draft with { Name = command.Draft.Name.Trim().ToLowerInvariant() };
         if (providers.IsConfigured(d.Name)) {
-            return new(false, $"A provider named {d.Name} comes from Neti's configuration; choose another name.");
+            return audit.Refuse($"A provider named {d.Name} comes from Neti's configuration; choose another name.");
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        ProviderRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Providers.FirstOrDefaultAsync(p => p.Name == d.Name, cancellationToken).ConfigureAwait(false);
-            if (command.IsNew && record is not null) {
-                return new(false, "Another provider already has that name.");
-            }
-            if (!command.IsNew && record is null) {
-                return new(false, "That provider no longer exists.");
-            }
-            if (ProviderRules.Invalid(d, command.IsNew, record?.ClientSecret is not null, store.Protector.IsAvailable) is { } error) {
-                return new(false, error);
-            }
-            var now = store.Time.GetUtcNow();
-            var who = command.ActorName ?? command.ActorSubject ?? "first-time setup";
-            if (record is null) {
-                record = new ProviderRecord { Name = d.Name, CreatedAt = now, CreatedBy = who };
-                db.Providers.Add(record);
-            }
-            record.DisplayName = d.DisplayName.Trim();
-            record.Preset = d.Preset.ToString();
-            record.Tenant = d.Preset == SignInPreset.Google ? "google" : d.Tenant.Trim();
-            record.ClientId = d.ClientId.Trim();
-            if (d.ClientSecret is { Length: > 0 } secret) {
-                record.ClientSecret = store.Protector.Protect(secret.Trim(), DynamicProviders.SecretContext(d.Name));
-            }
-            record.AllowedEmailDomains = [.. d.AllowedEmailDomains.Select(x => x.Trim().ToLowerInvariant()).Distinct()];
-            record.RequiredClaims = ProviderPresets.RulesJson(d.RequiredClaims.Select(r => new SignInClaimRule(r.Claim.Trim(), [.. r.Values.Select(v => v.Trim())])));
-            record.Enabled = d.Enabled;
-            record.UpdatedAt = now;
-            record.UpdatedBy = who;
-            if (await ProviderRules.LocksOutAsync(d.Name, record, command.ActorSubject, people, permissions, cancellationToken).ConfigureAwait(false) is { } lockout) {
-                return new(false, lockout);
-            }
-            try {
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            } catch (DbUpdateConcurrencyException) {
-                return new(false, "Someone else changed this provider; reload and try again.");
-            }
+        var record = await db.Providers.FirstOrDefaultAsync(p => p.Name == d.Name, cancellationToken).ConfigureAwait(false);
+        if (command.IsNew && record is not null) {
+            return audit.Refuse("Another provider already has that name.");
         }
-        await providers.ReloadAsync(cancellationToken).ConfigureAwait(false);
-        await ProviderRules.ChangedAsync(audit, messaging, command.IsNew ? "auth.provider.created" : "auth.provider.changed",
-            command.ActorSubject, command.ActorName, d.Name, ProviderRules.Describe(record), cancellationToken).ConfigureAwait(false);
+        if (!command.IsNew && record is null) {
+            return audit.Refuse("That provider no longer exists.");
+        }
+        if (ProviderRules.Invalid(d, command.IsNew, record?.ClientSecret is not null, store.Protector.IsAvailable) is { } error) {
+            return audit.Refuse(error);
+        }
+        var now = store.Time.GetUtcNow();
+        var who = command.ActorName ?? command.ActorSubject ?? "first-time setup";
+        if (record is null) {
+            record = new ProviderRecord { Name = d.Name, CreatedAt = now, CreatedBy = who };
+            db.Providers.Add(record);
+        }
+        record.DisplayName = d.DisplayName.Trim();
+        record.Preset = d.Preset.ToString();
+        record.Tenant = d.Preset == SignInPreset.Google ? "google" : d.Tenant.Trim();
+        record.ClientId = d.ClientId.Trim();
+        if (d.ClientSecret is { Length: > 0 } secret) {
+            record.ClientSecret = store.Protector.Protect(secret.Trim(), DynamicProviders.SecretContext(d.Name));
+        }
+        record.AllowedEmailDomains = [.. d.AllowedEmailDomains.Select(x => x.Trim().ToLowerInvariant()).Distinct()];
+        record.RequiredClaims = ProviderPresets.RulesJson(d.RequiredClaims.Select(r => new SignInClaimRule(r.Claim.Trim(), [.. r.Values.Select(v => v.Trim())])));
+        record.Enabled = d.Enabled;
+        record.UpdatedAt = now;
+        record.UpdatedBy = who;
+        if (await ProviderRules.LocksOutAsync(d.Name, record, command.ActorSubject, access, cancellationToken).ConfigureAwait(false) is { } lockout) {
+            return audit.Refuse(lockout);
+        }
+        try {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        } catch (DbUpdateConcurrencyException) {
+            return audit.Refuse("Someone else changed this provider; reload and try again.");
+        }
+        audit.Changed(d.Name, ProviderRules.Describe(record), command.IsNew ? "auth.provider.created" : null);
+        await messaging.PublishAsync(new SignInProvidersChanged()).ConfigureAwait(false);
         return new(true, null);
     }
 }
@@ -165,29 +146,26 @@ public static class SaveSignInProviderHandler {
 /// <summary>Removes an identity provider set up in the admin interface, unless an owner needs it to sign in.</summary>
 public static class DeleteSignInProviderHandler {
     /// <summary>Wolverine handler.</summary>
-    public static async Task<SignInProviderResult> Handle(DeleteSignInProvider command, AuthProviderStore store, DynamicProviders providers,
-        IPermissions permissions, IAccessDirectory people, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
-        if (await ProviderRules.LocksOutAsync(command.Name, null, command.ActorSubject, people, permissions, cancellationToken).ConfigureAwait(false) is { } lockout) {
-            return new(false, lockout);
+    public static async Task<SignInProviderResult> Handle(DeleteSignInProvider command, AuthDbContext db, AccessQueries access, AuditScope audit,
+        IMessageContext messaging, CancellationToken cancellationToken) {
+        if (await ProviderRules.LocksOutAsync(command.Name, null, command.ActorSubject, access, cancellationToken).ConfigureAwait(false) is { } lockout) {
+            return audit.Refuse(lockout);
         }
-        var owners = permissions.Owners.Subjects;
+        var rules = await access.OwnersAsync(cancellationToken).ConfigureAwait(false);
+        var owners = rules.Subjects;
         if (owners.Any(s => s.StartsWith(command.Name + ":", StringComparison.Ordinal))
             && !owners.Any(s => !s.StartsWith(command.Name + ":", StringComparison.Ordinal))
-            && permissions.Owners.Claims.Count == 0) {
-            return new(false, "Neti's owners sign in with this provider; removing it would lock them out. Add another owner or provider first.");
+            && rules.Claims.Count == 0) {
+            return audit.Refuse("Neti's owners sign in with this provider; removing it would lock them out. Add another owner or provider first.");
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using (db.ConfigureAwait(false)) {
-            var record = await db.Providers.FirstOrDefaultAsync(p => p.Name == command.Name, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return new(true, null);
-            }
-            db.Providers.Remove(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var record = await db.Providers.FirstOrDefaultAsync(p => p.Name == command.Name, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Unchanged();
+            return new(true, null);
         }
-        await providers.ReloadAsync(cancellationToken).ConfigureAwait(false);
-        await ProviderRules.ChangedAsync(audit, messaging, "auth.provider.deleted", command.ActorSubject, command.ActorName, command.Name, null,
-            cancellationToken).ConfigureAwait(false);
+        db.Providers.Remove(record);
+        audit.Changed(command.Name);
+        await messaging.PublishAsync(new SignInProvidersChanged()).ConfigureAwait(false);
         return new(true, null);
     }
 }

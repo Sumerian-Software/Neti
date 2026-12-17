@@ -1,7 +1,7 @@
 @page "/admin/identity"
 @inject AdminSession Admin
-@inject ISignInProviders Providers
-@inject ISignInProviderStore Store
+@inject SignInProvidersClient Providers
+@inject SignInStoreClient Store
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -85,7 +85,7 @@
 
     private async Task LoadAsync() {
         var added = await Store.ListAsync(CancellationToken.None);
-        var rows = Providers.All.Where(p => p.Configured).Select(p => new Row(p.Name, p.DisplayName, p.IsDev ? "development sign-in" : "OpenID Connect", p.Restrictions, null)).ToList();
+        var rows = (await Providers.AllAsync(CancellationToken.None)).Where(p => p.Configured).Select(p => new Row(p.Name, p.DisplayName, p.IsDev ? "development sign-in" : "OpenID Connect", p.Restrictions, null)).ToList();
         rows.AddRange(added.Select(a => new Row(a.Name, a.DisplayName, a.Preset switch {
             SignInPreset.Entra => $"Microsoft Entra ID · tenant {a.Tenant}", SignInPreset.Google => "Google Workspace", _ => a.Tenant,
         }, [.. a.AllowedEmailDomains.Select(d => $"email ends in @{d}"), .. a.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")], a)));

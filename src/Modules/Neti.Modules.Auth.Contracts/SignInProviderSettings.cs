@@ -1,6 +1,7 @@
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
-namespace Neti.Abstractions.Security;
+namespace Neti.Modules.Auth.Contracts;
 
 /// <summary>The kinds of identity provider the admin interface can set up.</summary>
 public enum SignInPreset {
@@ -47,25 +48,21 @@ public sealed record SignInProviderRecordInfo(
     string UpdatedBy);
 
 /// <summary>Create or change a provider set up in the admin interface. Actor is null only during first-time setup.</summary>
-public sealed record SaveSignInProvider(SignInProviderDraft Draft, bool IsNew, string? ActorSubject, string? ActorName);
+public sealed record SaveSignInProvider(SignInProviderDraft Draft, bool IsNew, string? ActorSubject, string? ActorName) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "auth.provider.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => ActorSubject is null ? null : new ChangeActor(ActorSubject, ActorName);
+}
 
 /// <summary>Remove a provider set up in the admin interface.</summary>
-public sealed record DeleteSignInProvider(string Name, string ActorSubject, string? ActorName);
+public sealed record DeleteSignInProvider(string Name, string ActorSubject, string? ActorName) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "auth.provider.deleted";
+
+    IAuditActor? IAuditedCommand.AuditActor => new ChangeActor(ActorSubject, ActorName);
+}
 
 /// <summary>Outcome of a provider change, with a message for people when refused.</summary>
 public sealed record SignInProviderResult(bool Succeeded, string? Error);
 
 /// <summary>Providers set up in the admin interface changed; every node registers them again.</summary>
 public sealed record SignInProvidersChanged : IBroadcastMessage;
-
-/// <summary>Reads and checks providers set up in the admin interface.</summary>
-public interface ISignInProviderStore {
-    /// <summary>Providers set up in the admin interface, by name.</summary>
-    ValueTask<IReadOnlyList<SignInProviderRecordInfo>> ListAsync(CancellationToken cancellationToken);
-
-    /// <summary>The redirect URI to register at the provider for a provider name.</summary>
-    Uri RedirectUri(string name);
-
-    /// <summary>Fetches the provider's discovery document, returning a problem for people or null when it answers.</summary>
-    ValueTask<string?> CheckDiscoveryAsync(SignInPreset preset, string tenant, CancellationToken cancellationToken);
-}

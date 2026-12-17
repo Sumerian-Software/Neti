@@ -1,3 +1,4 @@
+using Neti.Abstractions.Audit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,11 @@ public static class ModuleDatabases {
         where TContext : DbContext {
         var connectionString = ConnectionString(configuration);
         services.AddPooledDbContextFactory<TContext>(options => Configure(options, connectionString, schema));
+        services.AddScoped(sp => {
+            var db = sp.GetRequiredService<IDbContextFactory<TContext>>().CreateDbContext();
+            sp.GetService<AuditScope>()?.OnRefused(db.ChangeTracker.Clear);
+            return db;
+        });
 
         if (services.FirstOrDefault(d => d.ServiceType == typeof(ModuleDbContexts))?.ImplementationInstance
             is not ModuleDbContexts contexts) {

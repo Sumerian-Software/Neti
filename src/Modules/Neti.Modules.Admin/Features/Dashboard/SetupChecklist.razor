@@ -1,7 +1,7 @@
 @using Neti.Modules.PromptSecurity.Contracts
-@inject IOwnership Ownership
-@inject IMcpServerDirectory Servers
-@inject IPromptSecurityQueries Security
+@inject OwnershipClient Ownership
+@inject ServerDirectoryClient Servers
+@inject PromptSecurityClient Security
 @inject IMessageBus Bus
 
 @if (_visible) {

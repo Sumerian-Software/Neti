@@ -1,3 +1,5 @@
+using Wolverine.EntityFrameworkCore;
+using Neti.Persistence;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -10,7 +12,6 @@ using Neti.Abstractions.Security;
 using Neti.Abstractions.Web;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
-using Wolverine;
 
 namespace Neti.Modules.Connections;
 
@@ -21,9 +22,9 @@ internal static class CompleteConnect {
             .RequireAuthorization(NetiAuthorization.AccountPolicy).RequireRateLimiting(ConnectionsModule.RateLimitPolicy);
 
     public static async Task<IResult> HandleAsync(
-        string server, HttpContext http, IMcpServerDirectory directory, UpstreamDiscovery discovery, UpstreamClients clients, UpstreamTokens tokens,
+        string server, HttpContext http, RegistryServers directory, UpstreamDiscovery discovery, UpstreamClients clients, UpstreamTokens tokens,
         UserConnections connections, ConnectionsStore store, IDataProtectionProvider dataProtection, ConnectionUrls urls,
-        UserTokenCache cache, IMessageBus bus, IAuditWriter audit, TimeProvider time) {
+        UserTokenCache cache, IDbContextOutbox outbox, IAuditWriter audit, TimeProvider time) {
         var ct = http.RequestAborted;
         var query = http.Request.Query;
         string? state = query["state"];
@@ -73,7 +74,7 @@ internal static class CompleteConnect {
                 ["code_verifier"] = flow.Verifier,
                 ["resource"] = auth.Resource,
             }, ct).ConfigureAwait(false);
-            await StoreAsync(store, connections, info, auth, client, response, subject, http.User.FindFirst(NetiClaims.Name)?.Value, time, ct)
+            await StoreAsync(store, outbox, connections, info, auth, client, response, subject, http.User.FindFirst(NetiClaims.Name)?.Value, time, ct)
                 .ConfigureAwait(false);
         } catch (Exception ex) when (ex is UpstreamException or UpstreamTokenException or HttpRequestException
                                          or TaskCanceledException && !ct.IsCancellationRequested) {
@@ -82,14 +83,6 @@ internal static class CompleteConnect {
         }
 
         cache.Forget(subject, info.Id);
-        await bus.PublishAsync(new UserConnectionChanged(subject, info.Id)).ConfigureAwait(false);
-        await audit.WriteAsync(new AuditEvent {
-            Action = "connections.connected",
-            Outcome = AuditOutcome.Success,
-            Actor = subject,
-            ActorName = http.User.FindFirst(NetiClaims.Name)?.Value,
-            Target = info.Name,
-        }, ct).ConfigureAwait(false);
         var e = HtmlPage.Encoder;
         return HtmlPage.Render(http, "Connected", $"""
             <h1>Connected to {e.Encode(info.DisplayName ?? info.Name)}</h1>
@@ -99,11 +92,11 @@ internal static class CompleteConnect {
     }
 
     internal static async Task StoreAsync(
-        ConnectionsStore store, UserConnections connections, McpServerInfo server, UpstreamAuthorization auth, UpstreamClient client,
-        UpstreamTokenResponse response, string subject, string? userName, TimeProvider time, CancellationToken ct) {
+        ConnectionsStore store, IDbContextOutbox outbox, UserConnections connections, McpServerInfo server, UpstreamAuthorization auth,
+        UpstreamClient client, UpstreamTokenResponse response, string subject, string? userName, TimeProvider time, CancellationToken ct) {
         var db = await store.OpenAsync(ct).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
-            await db.UserTokens.Where(t => t.Subject == subject && t.ServerId == server.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            db.UserTokens.RemoveRange(await db.UserTokens.Where(t => t.Subject == subject && t.ServerId == server.Id).ToListAsync(ct).ConfigureAwait(false));
             var grant = new UserTokenRecord {
                 Subject = subject,
                 ServerId = server.Id,
@@ -120,7 +113,13 @@ internal static class CompleteConnect {
             };
             connections.Apply(grant, response, time.GetUtcNow());
             db.UserTokens.Add(grant);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await ModuleOutbox.SaveAsync(outbox, db, ct, new UserConnectionChanged(subject, server.Id), new AuditRecorded(new AuditEvent {
+                Action = "connections.connected",
+                Outcome = AuditOutcome.Success,
+                Actor = subject,
+                ActorName = userName,
+                Target = server.Name,
+            })).ConfigureAwait(false);
         }
     }
 }

@@ -11,16 +11,16 @@ namespace Neti.Modules.Registry;
 public static class CreateServerHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<RegistryResult> Handle(
-        CreateMcpServer command, RegistryStore store, IAuditWriter audit, IMessageContext messaging,
+        CreateMcpServer command, RegistryDbContext db, AuditScope audit, IMessageContext messaging,
         ISecretProtector protector, TimeProvider time, CancellationToken cancellationToken) {
         if (!McpServerNames.IsValid(command.Name)) {
-            return RegistryResult.Fail("Name must be 1-32 lowercase letters, digits or dashes, and may not contain '__'.");
+            return audit.Refuse("Name must be 1-32 lowercase letters, digits or dashes, and may not contain '__'.");
         }
         if (!McpServerNames.IsAllowedUrl(command.Url)) {
-            return RegistryResult.Fail("URL must be an absolute http or https URL.");
+            return audit.Refuse("URL must be an absolute http or https URL.");
         }
         if (ServerRules.Invalid(command.Auth, protector) is { } authError) {
-            return RegistryResult.Fail(authError);
+            return audit.Refuse(authError);
         }
 
         var now = time.GetUtcNow();
@@ -35,19 +35,19 @@ public static class CreateServerHandler {
             UpdatedBy = command.Actor.Name ?? command.Actor.Subject,
         };
         if (ServerRules.ApplyAuth(record, command.Auth, protector, urlChanged: false) is { } applyError) {
-            return RegistryResult.Fail(applyError);
+            return audit.Refuse(applyError);
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using (db.ConfigureAwait(false)) {
-            db.McpServers.Add(record);
-            try {
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            } catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) {
-                return RegistryResult.Fail($"A server named '{command.Name}' already exists.");
-            }
+        if (await db.McpServers.AnyAsync(s => s.Name == command.Name, cancellationToken).ConfigureAwait(false)) {
+            return audit.Refuse($"A server named '{command.Name}' already exists.");
         }
-
-        await ServerRules.ChangedAsync(audit, messaging, "registry.server.created", command.Actor, record, cancellationToken).ConfigureAwait(false);
+        db.McpServers.Add(record);
+        try {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        } catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) {
+            return audit.Refuse($"A server named '{command.Name}' already exists.");
+        }
+        audit.Changed(record.Name, ServerRules.Describe(record));
+        await messaging.PublishAsync(new McpServersChanged()).ConfigureAwait(false);
         return RegistryResult.Ok(McpServerDirectory.ToInfo(record));
     }
 }

@@ -24,17 +24,17 @@ public sealed record UpstreamAccess(ConnectionState State, string? AccessToken) 
     public static UpstreamAccess ReconnectRequired { get; } = new(ConnectionState.ReconnectRequired, null);
 }
 
-/// <summary>Users' own tokens for backend servers that use per-user OAuth.</summary>
-public interface IUserConnections {
-    /// <summary>
-    /// The user's access token for the server, refreshed when it is about to expire or when the server refused
-    /// <paramref name="rejected"/>. Throws when the authorization server cannot be reached.
-    /// </summary>
-    ValueTask<UpstreamAccess> GetAccessAsync(string subject, McpServerInfo server, string? rejected, CancellationToken cancellationToken);
-
-    /// <summary>Where a person opens a browser to connect their account on the server.</summary>
-    Uri ConnectUrl(McpServerInfo server);
-}
-
 /// <summary>A user connected or disconnected a server; every node drops what it holds for that pair.</summary>
 public sealed record UserConnectionChanged(string Subject, Guid ServerId) : IBroadcastMessage;
+
+/// <summary>
+/// The access token to send a server on a person's behalf. <c>Rejected</c> is a token the server just refused, so a fresh
+/// one is fetched. Replies <see cref="UpstreamAccess"/>.
+/// </summary>
+public sealed record GetUpstreamAccess(string Subject, McpServerInfo Server, string? Rejected);
+
+/// <summary>Where a person connects their own account to a server. Replies <see cref="ConnectLink"/>.</summary>
+public sealed record GetConnectLink(McpServerInfo Server);
+
+/// <summary>Where a person connects their account to a server.</summary>
+public sealed record ConnectLink(Uri Url);

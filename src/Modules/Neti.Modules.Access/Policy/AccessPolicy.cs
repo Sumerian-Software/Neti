@@ -104,6 +104,23 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
         }
     }
 
+    internal async ValueTask<OwnerRules> OwnerRulesAsync(CancellationToken cancellationToken) {
+        await CurrentAsync(cancellationToken).ConfigureAwait(false);
+        return Owners;
+    }
+
+    internal async ValueTask<GatewayAccessRules> GatewayRulesAsync(CancellationToken cancellationToken) {
+        var snapshot = await CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var tools = snapshot.Choices.Keys.Union(snapshot.Overrides.Keys)
+            .Select(k => new ToolRule(k.Item1, k.Item2, snapshot.Choices.TryGetValue(k, out var on) ? on : null, snapshot.Overrides.GetValueOrDefault(k)))
+            .ToList();
+        return new GatewayAccessRules(
+            [.. snapshot.ServerGroups.Select(s => new ServerGroupRule(s.Key, [.. s.Value]))],
+            [.. snapshot.PeopleClaims.Keys.Select(subject => new MemberGroups(subject, [.. snapshot.GroupsOf(subject)])).Where(m => m.GroupIds.Count > 0)],
+            [.. snapshot.Allowlist],
+            tools);
+    }
+
     internal async ValueTask<IReadOnlySet<Guid>> GroupsOfAsync(string subject, CancellationToken cancellationToken) =>
         (await CurrentAsync(cancellationToken).ConfigureAwait(false)).GroupsOf(subject);
 

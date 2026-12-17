@@ -1,3 +1,4 @@
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
 namespace Neti.Modules.Access.Contracts;
@@ -68,25 +69,49 @@ public sealed record ToolOverride(
 }
 
 /// <summary>Set what clients see of one tool.</summary>
-public sealed record SetToolOverride(Guid ServerId, string ServerName, string Tool, ToolOverride Override, AccessActor Actor);
+public sealed record SetToolOverride(Guid ServerId, string ServerName, string Tool, ToolOverride Override, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.tool.override";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Who made a change, for the audit trail.</summary>
-public sealed record AccessActor(string Subject, string? Name);
+public sealed record AccessActor(string Subject, string? Name) : IAuditActor;
 
 /// <summary>Add a group.</summary>
-public sealed record CreateAccessGroup(AccessGroupSettings Settings, AccessActor Actor);
+public sealed record CreateAccessGroup(AccessGroupSettings Settings, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.group.created";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Change a group.</summary>
-public sealed record UpdateAccessGroup(Guid Id, AccessGroupSettings Settings, AccessActor Actor);
+public sealed record UpdateAccessGroup(Guid Id, AccessGroupSettings Settings, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.group.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Remove a group. Refused while a server is restricted to it alone.</summary>
-public sealed record DeleteAccessGroup(Guid Id, AccessActor Actor);
+public sealed record DeleteAccessGroup(Guid Id, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.group.deleted";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Set who may use a server; empty group ids open it to everyone.</summary>
-public sealed record SetServerGroups(Guid ServerId, string ServerName, IReadOnlyList<Guid> GroupIds, AccessActor Actor);
+public sealed record SetServerGroups(Guid ServerId, string ServerName, IReadOnlyList<Guid> GroupIds, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.server.groups";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Set which tools of a server are offered. Choices map tool names to on or off; null clears a choice.</summary>
-public sealed record SetServerTools(Guid ServerId, string ServerName, ToolMode Mode, IReadOnlyDictionary<string, bool?> Choices, AccessActor Actor);
+public sealed record SetServerTools(Guid ServerId, string ServerName, ToolMode Mode, IReadOnlyDictionary<string, bool?> Choices, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.server.tools";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Outcome of an access command.</summary>
 public sealed record AccessResult(bool Succeeded, string? Error) {
@@ -99,36 +124,6 @@ public sealed record AccessResult(bool Succeeded, string? Error) {
 
 /// <summary>Groups, server access or tool choices changed; every node reloads and clients are told their tools changed.</summary>
 public sealed record AccessChanged : IBroadcastMessage;
-
-/// <summary>Reads people, groups and server access for the admin UI.</summary>
-public interface IAccessDirectory {
-    /// <summary>Every group, by name.</summary>
-    ValueTask<IReadOnlyList<AccessGroupInfo>> ListGroupsAsync(CancellationToken cancellationToken);
-
-    /// <summary>Everyone who has signed in, most recent first.</summary>
-    ValueTask<IReadOnlyList<PersonInfo>> ListPeopleAsync(CancellationToken cancellationToken);
-
-    /// <summary>Access settings of every server that has any.</summary>
-    ValueTask<IReadOnlyList<ServerAccessInfo>> ListServersAsync(CancellationToken cancellationToken);
-
-    /// <summary>The tools a server has published, with whether each is offered.</summary>
-    ValueTask<IReadOnlyList<ToolInfo>> ListToolsAsync(Guid serverId, CancellationToken cancellationToken);
-}
-
-/// <summary>What the gateway asks before it lists or runs a tool.</summary>
-public interface IAccessPolicy {
-    /// <summary>Whether this person may use the server at all.</summary>
-    ValueTask<bool> CanUseServerAsync(string? subject, Guid serverId, CancellationToken cancellationToken);
-
-    /// <summary>Whether the server's tool is offered. Unknown tools follow the server's mode.</summary>
-    ValueTask<bool> IsOfferedAsync(Guid serverId, string tool, CancellationToken cancellationToken);
-
-    /// <summary>How an administrator changed the tool, or <see cref="ToolOverride.None"/>.</summary>
-    ValueTask<ToolOverride> OverrideAsync(Guid serverId, string tool, CancellationToken cancellationToken);
-
-    /// <summary>Records the tools a server publishes, so administrators can choose among them. Cheap when nothing is new.</summary>
-    ValueTask RecordToolsAsync(Guid serverId, IReadOnlyList<(string Name, string? Description)> tools, CancellationToken cancellationToken);
-}
 
 /// <summary>A named set of permissions and the people who hold it: listed subjects or anyone matching a claim.</summary>
 public sealed record RoleInfo(
@@ -145,13 +140,25 @@ public sealed record RoleInfo(
 public sealed record RoleSettings(string Name, string? Description, IReadOnlyList<string> Permissions, IReadOnlyList<string> Subjects, IReadOnlyList<ClaimMatch> Claims);
 
 /// <summary>Add a role.</summary>
-public sealed record CreateRole(RoleSettings Settings, AccessActor Actor);
+public sealed record CreateRole(RoleSettings Settings, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.role.created";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Change a role; holders gain or lose its permissions within seconds.</summary>
-public sealed record UpdateRole(Guid Id, RoleSettings Settings, AccessActor Actor);
+public sealed record UpdateRole(Guid Id, RoleSettings Settings, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.role.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Remove a role.</summary>
-public sealed record DeleteRole(Guid Id, AccessActor Actor);
+public sealed record DeleteRole(Guid Id, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.role.deleted";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>
 /// What a person may do in Neti's own admin interface and tools. An owner is named an administrator in configuration:
@@ -165,23 +172,15 @@ public sealed record PersonPermissions(bool Owner, IReadOnlySet<string> Permissi
     public bool Any => Owner || Permissions.Count > 0;
 }
 
-/// <summary>Resolves permissions from roles and the configured owners, live, so a change applies to open sessions.</summary>
-public interface IPermissions {
-    /// <summary>The person's permissions now.</summary>
-    ValueTask<PersonPermissions> ForAsync(string subject, CancellationToken cancellationToken);
-
-    /// <summary>Every role, by name.</summary>
-    ValueTask<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken);
-
-    /// <summary>Who owns Neti, as configuration names them: listed subjects and claim rules.</summary>
-    OwnerRules Owners { get; }
-}
-
 /// <summary>The owner rules from configuration.</summary>
 public sealed record OwnerRules(IReadOnlyList<string> Subjects, IReadOnlyList<ClaimMatch> Claims);
 
 /// <summary>Claim ownership of a Neti that has none, proving the right to with the setup code from its log.</summary>
-public sealed record ClaimOwnership(string Subject, string? Name, string Code);
+public sealed record ClaimOwnership(string Subject, string? Name, string Code) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.owner.claimed";
+
+    IAuditActor? IAuditedCommand.AuditActor => new ChangeActor(Subject, Name);
+}
 
 /// <summary>What a setup code check found.</summary>
 public enum SetupCodeCheck {
@@ -214,31 +213,28 @@ public enum SetupStep {
 public sealed record SetupProgress(IReadOnlySet<SetupStep> Acknowledged, bool Dismissed);
 
 /// <summary>Mark a checklist step as handled.</summary>
-public sealed record AcknowledgeSetupStep(SetupStep Step, AccessActor Actor);
+public sealed record AcknowledgeSetupStep(SetupStep Step, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.setup.step";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Hide the setup checklist for good.</summary>
 public sealed record DismissSetup(AccessActor Actor);
 
-/// <summary>Ownership and first-time setup.</summary>
-public interface IOwnership {
-    /// <summary>Whether Neti has an owner, named in configuration or claimed with a setup code.</summary>
-    ValueTask<bool> HasOwnerAsync(CancellationToken cancellationToken);
+/// <summary>Make a person an owner. Only owners may.</summary>
+public sealed record AddOwner(string Subject, string? Name, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.owner.added";
 
-    /// <summary>Checks a setup code without using it up. Wrong codes count towards the attempt limit.</summary>
-    ValueTask<(SetupCodeCheck Result, int AttemptsLeft)> CheckSetupCodeAsync(string code, CancellationToken cancellationToken);
-
-    /// <summary>Owners added in the admin interface or during setup; configured owners come from <see cref="IPermissions.Owners"/>.</summary>
-    ValueTask<IReadOnlyList<OwnerInfo>> ListOwnersAsync(CancellationToken cancellationToken);
-
-    /// <summary>The setup checklist's state.</summary>
-    ValueTask<SetupProgress> GetProgressAsync(CancellationToken cancellationToken);
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
 }
 
-/// <summary>Make a person an owner. Only owners may.</summary>
-public sealed record AddOwner(string Subject, string? Name, AccessActor Actor);
-
 /// <summary>Remove an owner added in the admin interface. Refused for the last owner and for owners named in configuration.</summary>
-public sealed record RemoveOwner(string Subject, AccessActor Actor);
+public sealed record RemoveOwner(string Subject, AccessActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.owner.removed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>An owner added in the admin interface or during setup.</summary>
 public sealed record OwnerInfo(string Subject, string? Name, DateTimeOffset Since);

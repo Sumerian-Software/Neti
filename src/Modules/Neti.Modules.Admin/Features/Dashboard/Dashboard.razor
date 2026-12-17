@@ -1,9 +1,9 @@
 @page "/admin"
 @using Neti.Modules.PromptSecurity.Contracts
-@inject IMcpServerDirectory Directory
-@inject IAuditLog AuditLog
-@inject IAuditExportStatus Exports
-@inject IPromptSecurityQueries Security
+@inject ServerDirectoryClient Directory
+@inject AuditLogClient AuditLog
+@inject AuditExportsClient Exports
+@inject PromptSecurityClient Security
 @inject AdminSession Admin
 
 <PageTitle>Neti admin</PageTitle>

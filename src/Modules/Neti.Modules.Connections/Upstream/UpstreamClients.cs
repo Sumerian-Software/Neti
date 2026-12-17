@@ -13,7 +13,7 @@ namespace Neti.Modules.Connections;
 /// metadata document, else a dynamic registration kept per server and issuer.
 /// </summary>
 internal sealed class UpstreamClients(
-    UpstreamHttp http, ConnectionsStore store, IMcpServerSecrets serverSecrets, ISecretProtector protector, ConnectionUrls urls,
+    UpstreamHttp http, ConnectionsStore store, RegistryServers serverSecrets, ISecretProtector protector, ConnectionUrls urls,
     IAuditWriter audit, TimeProvider time) {
     public async Task<UpstreamClient> ResolveAsync(McpServerInfo server, UpstreamAuthorization auth, CancellationToken cancellationToken) {
         if (server.Auth.ClientId is { } configuredId) {

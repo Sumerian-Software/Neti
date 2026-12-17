@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Neti.Abstractions.Security;
+using Neti.Modules.Auth.Contracts;
 
 namespace Neti.Modules.Auth;
 

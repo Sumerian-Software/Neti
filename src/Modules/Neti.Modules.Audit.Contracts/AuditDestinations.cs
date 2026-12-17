@@ -1,3 +1,4 @@
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
 namespace Neti.Modules.Audit.Contracts;
@@ -41,16 +42,28 @@ public sealed record AuditDestinationSettings(
     bool SendHistory = false);
 
 /// <summary>Who made a change, for the audit trail.</summary>
-public sealed record AuditActor(string Subject, string? Name);
+public sealed record AuditActor(string Subject, string? Name) : IAuditActor;
 
 /// <summary>Add a destination.</summary>
-public sealed record CreateAuditDestination(AuditDestinationSettings Settings, AuditActor Actor);
+public sealed record CreateAuditDestination(AuditDestinationSettings Settings, AuditActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "audit.destination.created";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Change a destination; its position in the trail is kept.</summary>
-public sealed record UpdateAuditDestination(Guid Id, AuditDestinationSettings Settings, AuditActor Actor);
+public sealed record UpdateAuditDestination(Guid Id, AuditDestinationSettings Settings, AuditActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "audit.destination.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Remove a destination and its position in the trail.</summary>
-public sealed record DeleteAuditDestination(Guid Id, AuditActor Actor);
+public sealed record DeleteAuditDestination(Guid Id, AuditActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "audit.destination.deleted";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Send one test event to a saved destination, outside the trail.</summary>
 public sealed record TestAuditDestination(Guid Id, AuditActor Actor);
@@ -62,12 +75,6 @@ public sealed record AuditDestinationResult(bool Succeeded, string? Error) {
 
     /// <summary>A refused or failed command, with a message for people.</summary>
     public static AuditDestinationResult Fail(string error) => new(false, error);
-}
-
-/// <summary>Reads destinations added in the admin UI.</summary>
-public interface IAuditDestinations {
-    /// <summary>Every destination, by name.</summary>
-    ValueTask<IReadOnlyList<AuditDestinationInfo>> ListAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Destinations changed; every node restarts its senders.</summary>

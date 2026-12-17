@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Security;
-using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Registry;
 

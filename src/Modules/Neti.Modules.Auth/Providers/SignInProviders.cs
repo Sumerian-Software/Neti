@@ -1,4 +1,4 @@
-using Neti.Abstractions.Security;
+using Neti.Modules.Auth.Contracts;
 
 namespace Neti.Modules.Auth;
 

@@ -61,7 +61,7 @@ internal static class Authorize {
             return failure!;
         }
 
-        if (!await http.RequestServices.GetRequiredService<Neti.Modules.Access.Contracts.IOwnership>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
+        if (!await http.RequestServices.GetRequiredService<AccessQueries>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
             return HtmlPage.Message(http, "Neti isn't set up yet",
                 "Nobody can sign in until an administrator finishes first-time setup. Try again once Neti is set up.", StatusCodes.Status503ServiceUnavailable);
         }

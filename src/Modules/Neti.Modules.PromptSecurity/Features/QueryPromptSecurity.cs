@@ -1,12 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Neti.Modules.PromptSecurity.Contracts;
-using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.PromptSecurity;
 
 /// <summary>Settings, detections and totals for the admin UI, read fresh from the database.</summary>
 internal sealed class PromptSecurityQueries(
-    PromptSecurityStore store, IMcpServerDirectory directory, ScanStats stats, TimeProvider time) : IPromptSecurityQueries {
+    PromptSecurityStore store, RegistryServers directory, ScanStats stats, TimeProvider time) : IPromptSecurityQueries {
     public ScannerHealth Health => stats.Health;
 
     public RuleTestResult TestCustomRule(CustomRuleDraft rule, string sample) {

@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
+using Microsoft.EntityFrameworkCore;
 using Neti.Modules.PromptSecurity.Contracts;
 
 namespace Neti.Modules.PromptSecurity;
@@ -10,26 +10,21 @@ public static class SetDetectionStatusHandler {
 
     /// <summary>Wolverine handler.</summary>
     public static async Task<PromptSecurityResult> Handle(
-        SetDetectionStatus command, PromptSecurityStore store, IAuditWriter audit, TimeProvider time, CancellationToken cancellationToken) {
+        SetDetectionStatus command, PromptSecurityDbContext db, AuditScope audit, TimeProvider time, CancellationToken cancellationToken) {
         if (command.Status == DetectionStatus.Excepted) {
-            return PromptSecurityResult.Fail("Create an exception to except a detection.");
+            return audit.Refuse("Create an exception to except a detection.");
         }
         if (command.Ids.Count is 0 or > MaxIds) {
-            return PromptSecurityResult.Fail($"Select between 1 and {MaxIds} detections.");
+            return audit.Refuse($"Select between 1 and {MaxIds} detections.");
         }
         var line = SettingsChanges.History(time.GetUtcNow(), $"{SettingsChanges.Label(command.Status)} by {SettingsChanges.Who(command.Actor)}");
         var ids = command.Ids.Distinct().ToList();
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using (db.ConfigureAwait(false)) {
-            var detections = await db.Detections.Where(d => ids.Contains(d.Id) && d.Status != command.Status).ToListAsync(cancellationToken).ConfigureAwait(false);
-            foreach (var detection in detections) {
-                detection.Status = command.Status;
-                detection.History = [.. detection.History, line];
-            }
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await SettingsChanges.AuditAsync(audit, "promptsecurity.detection.triaged", command.Actor, $"{detections.Count} detections",
-                SettingsChanges.Label(command.Status), cancellationToken).ConfigureAwait(false);
+        var detections = await db.Detections.Where(d => ids.Contains(d.Id) && d.Status != command.Status).ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var detection in detections) {
+            detection.Status = command.Status;
+            detection.History = [.. detection.History, line];
         }
+        audit.Changed($"{detections.Count} detections", SettingsChanges.Label(command.Status));
         return PromptSecurityResult.Ok();
     }
 }

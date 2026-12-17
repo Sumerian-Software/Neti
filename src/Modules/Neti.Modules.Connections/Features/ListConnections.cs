@@ -16,7 +16,7 @@ internal static class ListConnections {
         endpoints.MapGet(ConnectionUrls.Area, HandleAsync).RequireAuthorization(NetiAuthorization.AccountPolicy);
 
     public static async Task<IResult> HandleAsync(
-        HttpContext http, IMcpServerDirectory directory, ConnectionsStore store, IAntiforgery antiforgery) {
+        HttpContext http, RegistryServers directory, ConnectionsStore store, IAntiforgery antiforgery) {
         var subject = ConnectFlow.Subject(http);
         var servers = (await directory.ListAsync(http.RequestAborted).ConfigureAwait(false))
             .Where(s => s.Enabled && s.Auth.Mode == McpAuthMode.OAuth).ToList();

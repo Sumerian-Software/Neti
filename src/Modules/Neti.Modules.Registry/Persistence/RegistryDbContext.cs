@@ -59,12 +59,14 @@ internal static class AuthModes {
     };
 }
 
-internal sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> options) : DbContext(options) {
+/// <summary>The Registry module's database. Public only so Wolverine's generated handlers can take it.</summary>
+public sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "registry";
 
-    public DbSet<McpServerRecord> McpServers => Set<McpServerRecord>();
+    internal DbSet<McpServerRecord> McpServers => Set<McpServerRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<McpServerRecord>(e => {
             e.ToTable("mcp_servers");

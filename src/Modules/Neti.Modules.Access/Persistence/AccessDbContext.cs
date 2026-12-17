@@ -136,24 +136,26 @@ internal static class ToolModes {
     public const string Allowlist = "allowlist";
 }
 
-internal sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) : DbContext(options) {
+/// <summary>The Access module's database. Public only so Wolverine's generated handlers can take it.</summary>
+public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "access";
 
-    public DbSet<PersonRecord> People => Set<PersonRecord>();
+    internal DbSet<PersonRecord> People => Set<PersonRecord>();
 
-    public DbSet<GroupRecord> Groups => Set<GroupRecord>();
+    internal DbSet<GroupRecord> Groups => Set<GroupRecord>();
 
-    public DbSet<ServerAccessRecord> Servers => Set<ServerAccessRecord>();
+    internal DbSet<ServerAccessRecord> Servers => Set<ServerAccessRecord>();
 
-    public DbSet<RoleRecord> Roles => Set<RoleRecord>();
+    internal DbSet<RoleRecord> Roles => Set<RoleRecord>();
 
-    public DbSet<OwnerRecord> Owners => Set<OwnerRecord>();
+    internal DbSet<OwnerRecord> Owners => Set<OwnerRecord>();
 
-    public DbSet<SetupRecord> Setup => Set<SetupRecord>();
+    internal DbSet<SetupRecord> Setup => Set<SetupRecord>();
 
-    public DbSet<ToolRecord> Tools => Set<ToolRecord>();
+    internal DbSet<ToolRecord> Tools => Set<ToolRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<PersonRecord>(e => {
             e.ToTable("people");

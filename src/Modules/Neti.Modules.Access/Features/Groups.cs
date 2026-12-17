@@ -1,7 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
-using Neti.Modules.Access.Contracts;
 using Wolverine;
+using Microsoft.EntityFrameworkCore;
+using Neti.Modules.Access.Contracts;
 
 namespace Neti.Modules.Access;
 
@@ -39,26 +39,21 @@ internal static class GroupRules {
 public static class CreateAccessGroupHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        CreateAccessGroup command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        CreateAccessGroup command, AccessDbContext db, AccessStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
         if (GroupRules.Invalid(command.Settings) is { } error) {
-            return AccessResult.Fail(error);
+            return audit.Refuse(error);
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        GroupRecord record;
-        await using (db.ConfigureAwait(false)) {
-            var names = await db.Groups.Select(g => g.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
-            if (names.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
-                return AccessResult.Fail("Another group already has that name.");
-            }
-            var now = store.Time.GetUtcNow();
-            var who = AccessChanges.Who(command.Actor);
-            record = new GroupRecord { Id = Guid.CreateVersion7(), CreatedAt = now, CreatedBy = who, UpdatedAt = now, UpdatedBy = who };
-            GroupRules.Apply(record, command.Settings);
-            db.Groups.Add(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var names = await db.Groups.Select(g => g.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (names.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
+            return audit.Refuse("Another group already has that name.");
         }
-        await AccessChanges.ChangedAsync(audit, messaging, "access.group.created", command.Actor, record.Name, GroupRules.Describe(record), cancellationToken)
-            .ConfigureAwait(false);
+        var now = store.Time.GetUtcNow();
+        var who = AccessChanges.Who(command.Actor);
+        var record = new GroupRecord { Id = Guid.CreateVersion7(), CreatedAt = now, CreatedBy = who, UpdatedAt = now, UpdatedBy = who };
+        GroupRules.Apply(record, command.Settings);
+        db.Groups.Add(record);
+        audit.Changed(record.Name, GroupRules.Describe(record));
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 }
@@ -67,32 +62,28 @@ public static class CreateAccessGroupHandler {
 public static class UpdateAccessGroupHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        UpdateAccessGroup command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        UpdateAccessGroup command, AccessDbContext db, AccessStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
         if (GroupRules.Invalid(command.Settings) is { } error) {
-            return AccessResult.Fail(error);
+            return audit.Refuse(error);
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        GroupRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Groups.FirstOrDefaultAsync(g => g.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return AccessResult.Fail("That group no longer exists.");
-            }
-            var others = await db.Groups.Where(g => g.Id != command.Id).Select(g => g.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
-            if (others.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
-                return AccessResult.Fail("Another group already has that name.");
-            }
-            GroupRules.Apply(record, command.Settings);
-            record.UpdatedAt = store.Time.GetUtcNow();
-            record.UpdatedBy = AccessChanges.Who(command.Actor);
-            try {
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            } catch (DbUpdateConcurrencyException) {
-                return AccessResult.Fail("Someone else changed this group; reload and try again.");
-            }
+        var record = await db.Groups.FirstOrDefaultAsync(g => g.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            return audit.Refuse("That group no longer exists.");
         }
-        await AccessChanges.ChangedAsync(audit, messaging, "access.group.changed", command.Actor, record.Name, GroupRules.Describe(record), cancellationToken)
-            .ConfigureAwait(false);
+        var others = await db.Groups.Where(g => g.Id != command.Id).Select(g => g.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (others.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
+            return audit.Refuse("Another group already has that name.");
+        }
+        GroupRules.Apply(record, command.Settings);
+        record.UpdatedAt = store.Time.GetUtcNow();
+        record.UpdatedBy = AccessChanges.Who(command.Actor);
+        try {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        } catch (DbUpdateConcurrencyException) {
+            return audit.Refuse("Someone else changed this group; reload and try again.");
+        }
+        audit.Changed(record.Name, GroupRules.Describe(record));
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 }
@@ -104,25 +95,22 @@ public static class UpdateAccessGroupHandler {
 public static class DeleteAccessGroupHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        DeleteAccessGroup command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        GroupRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Groups.FirstOrDefaultAsync(g => g.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return AccessResult.Ok();
-            }
-            var servers = await db.Servers.Where(s => s.GroupIds.Contains(command.Id)).ToListAsync(cancellationToken).ConfigureAwait(false);
-            if (servers.Any(s => s.GroupIds.Count == 1)) {
-                return AccessResult.Fail("A server is limited to this group alone. Give that server another group, or open it to everyone, first.");
-            }
-            foreach (var server in servers) {
-                server.GroupIds = [.. server.GroupIds.Where(id => id != command.Id)];
-            }
-            db.Groups.Remove(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        DeleteAccessGroup command, AccessDbContext db, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        var record = await db.Groups.FirstOrDefaultAsync(g => g.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Unchanged();
+            return AccessResult.Ok();
         }
-        await AccessChanges.ChangedAsync(audit, messaging, "access.group.deleted", command.Actor, record.Name, null, cancellationToken).ConfigureAwait(false);
+        var servers = await db.Servers.Where(s => s.GroupIds.Contains(command.Id)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (servers.Any(s => s.GroupIds.Count == 1)) {
+            return audit.Refuse("A server is limited to this group alone. Give that server another group, or open it to everyone, first.");
+        }
+        foreach (var server in servers) {
+            server.GroupIds = [.. server.GroupIds.Where(id => id != command.Id)];
+        }
+        db.Groups.Remove(record);
+        audit.Changed(record.Name);
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 }

@@ -18,7 +18,7 @@ internal static class ConnectFlow {
     public sealed record Flow(
         string State, string Verifier, Guid ServerId, string Subject, string Issuer, string ClientId, DateTimeOffset ExpiresAt);
 
-    public static async Task<McpServerInfo?> FindAsync(IMcpServerDirectory directory, string name, CancellationToken ct) =>
+    public static async Task<McpServerInfo?> FindAsync(RegistryServers directory, string name, CancellationToken ct) =>
         (await directory.ListAsync(ct).ConfigureAwait(false)).FirstOrDefault(s => s.Name == name && s.Enabled && s.Auth.Mode == McpAuthMode.OAuth);
 
     public static Flow? ReadFlow(HttpContext http, IDataProtectionProvider dataProtection) {

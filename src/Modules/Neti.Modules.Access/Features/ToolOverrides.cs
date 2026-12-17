@@ -1,7 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
-using Neti.Modules.Access.Contracts;
 using Wolverine;
+using Microsoft.EntityFrameworkCore;
+using Neti.Modules.Access.Contracts;
 
 namespace Neti.Modules.Access;
 
@@ -9,29 +9,24 @@ namespace Neti.Modules.Access;
 public static class SetToolOverrideHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        SetToolOverride command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        SetToolOverride command, AccessDbContext db, AccessStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
         var o = command.Override;
         if (o.Title is { Length: > 100 } || o.Description is { Length: > 4000 } || o.RetiredHint is { Length: > 500 }) {
-            return AccessResult.Fail("Keep the title to 100, the description to 4000 and the retirement note to 500 characters.");
+            return audit.Refuse("Keep the title to 100, the description to 4000 and the retirement note to 500 characters.");
         }
         if (Unprintable(o.Title) || Unprintable(o.RetiredHint) || (o.Description?.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) ?? false)) {
-            return AccessResult.Fail("Remove control characters from the text.");
+            return audit.Refuse("Remove control characters from the text.");
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        ToolRecord? tool;
-        await using (db.ConfigureAwait(false)) {
-            tool = await db.Tools.FirstOrDefaultAsync(t => t.ServerId == command.ServerId && t.Name == command.Tool, cancellationToken).ConfigureAwait(false);
-            if (tool is null) {
-                return AccessResult.Fail("Neti hasn't seen that tool; list the server's tools first.");
-            }
-            tool.TitleOverride = Blank(o.Title);
-            tool.DescriptionOverride = Blank(o.Description);
-            tool.ReadOnlyHint = o.ReadOnlyHint;
-            tool.DestructiveHint = o.DestructiveHint;
-            tool.RetiredAt = o.Retired ? tool.RetiredAt ?? store.Time.GetUtcNow() : null;
-            tool.RetiredHint = o.Retired ? Blank(o.RetiredHint) : null;
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var tool = await db.Tools.FirstOrDefaultAsync(t => t.ServerId == command.ServerId && t.Name == command.Tool, cancellationToken).ConfigureAwait(false);
+        if (tool is null) {
+            return audit.Refuse("Neti hasn't seen that tool; list the server's tools first.");
         }
+        tool.TitleOverride = Blank(o.Title);
+        tool.DescriptionOverride = Blank(o.Description);
+        tool.ReadOnlyHint = o.ReadOnlyHint;
+        tool.DestructiveHint = o.DestructiveHint;
+        tool.RetiredAt = o.Retired ? tool.RetiredAt ?? store.Time.GetUtcNow() : null;
+        tool.RetiredHint = o.Retired ? Blank(o.RetiredHint) : null;
         var changes = new[] {
             tool.TitleOverride is not null ? $"title=\"{tool.TitleOverride}\"" : null,
             tool.DescriptionOverride is not null ? $"description replaced ({tool.DescriptionOverride.Length} chars)" : null,
@@ -39,8 +34,8 @@ public static class SetToolOverrideHandler {
             tool.DestructiveHint is { } de ? $"destructiveHint={de}" : null,
             tool.RetiredAt is not null ? $"retired{(tool.RetiredHint is null ? "" : $": {tool.RetiredHint}")}" : null,
         }.OfType<string>().ToList();
-        await AccessChanges.ChangedAsync(audit, messaging, "access.tool.override", command.Actor, $"{command.ServerName}__{command.Tool}",
-            changes.Count == 0 ? "server's own" : string.Join("; ", changes), cancellationToken).ConfigureAwait(false);
+        audit.Changed($"{command.ServerName}__{command.Tool}", changes.Count == 0 ? "server's own" : string.Join("; ", changes));
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 

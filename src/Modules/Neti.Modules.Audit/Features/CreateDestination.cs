@@ -11,31 +11,28 @@ public static class CreateAuditDestinationHandler {
 
     /// <summary>Wolverine handler.</summary>
     public static async Task<AuditDestinationResult> Handle(
-        CreateAuditDestination command, AuditDestinationStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        CreateAuditDestination command, AuditDbContext db, AuditDestinationStore store, AuditScope audit, IMessageContext messaging,
+        CancellationToken cancellationToken) {
         if (DestinationRules.Invalid(command.Settings, store.Protector) is { } error) {
-            return AuditDestinationResult.Fail(error);
+            return audit.Refuse(error);
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        AuditDestinationRecord record;
-        await using (db.ConfigureAwait(false)) {
-            var names = await db.Destinations.Select(d => d.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
-            if (names.Count >= MaxDestinations) {
-                return AuditDestinationResult.Fail($"Neti supports up to {MaxDestinations} destinations.");
-            }
-            if (names.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
-                return AuditDestinationResult.Fail("Another destination already has that name.");
-            }
-            var now = store.Time.GetUtcNow();
-            var who = DestinationChanges.Who(command.Actor);
-            record = new AuditDestinationRecord {
-                Id = Guid.CreateVersion7(), SendHistory = command.Settings.SendHistory,
-                CreatedAt = now, CreatedBy = who, UpdatedAt = now, UpdatedBy = who,
-            };
-            DestinationRules.Apply(record, command.Settings, store.Protector);
-            db.Destinations.Add(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var names = await db.Destinations.Select(d => d.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (names.Count >= MaxDestinations) {
+            return audit.Refuse($"Neti supports up to {MaxDestinations} destinations.");
         }
-        await DestinationChanges.ChangedAsync(audit, messaging, "audit.destination.created", command.Actor, record, cancellationToken).ConfigureAwait(false);
+        if (names.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
+            return audit.Refuse("Another destination already has that name.");
+        }
+        var now = store.Time.GetUtcNow();
+        var who = DestinationChanges.Who(command.Actor);
+        var record = new AuditDestinationRecord {
+            Id = Guid.CreateVersion7(), SendHistory = command.Settings.SendHistory,
+            CreatedAt = now, CreatedBy = who, UpdatedAt = now, UpdatedBy = who,
+        };
+        DestinationRules.Apply(record, command.Settings, store.Protector);
+        db.Destinations.Add(record);
+        audit.Changed(record.Name, DestinationChanges.Describe(record));
+        await messaging.PublishAsync(new AuditDestinationsChanged()).ConfigureAwait(false);
         return AuditDestinationResult.Ok();
     }
 }

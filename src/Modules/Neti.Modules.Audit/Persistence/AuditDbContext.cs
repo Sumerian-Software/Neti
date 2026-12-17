@@ -63,14 +63,16 @@ internal sealed class AuditDestinationRecord {
     public uint Version { get; set; }
 }
 
-internal sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : DbContext(options) {
+/// <summary>The Audit module's database. Public only so Wolverine's generated handlers can take it.</summary>
+public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "audit";
 
-    public DbSet<AuditRecord> Events => Set<AuditRecord>();
+    internal DbSet<AuditRecord> Events => Set<AuditRecord>();
 
-    public DbSet<AuditDestinationRecord> Destinations => Set<AuditDestinationRecord>();
+    internal DbSet<AuditDestinationRecord> Destinations => Set<AuditDestinationRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<AuditRecord>(e => {
             e.ToTable("events");

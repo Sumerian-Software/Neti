@@ -1,6 +1,10 @@
 using JasperFx.CodeGeneration;
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 using Neti.Host.Hosting;
+using Neti.Persistence;
+using Wolverine.EntityFrameworkCore;
+using Wolverine.Postgresql;
 using StackExchange.Redis;
 using Wolverine;
 using Wolverine.Redis;
@@ -28,6 +32,21 @@ internal static class Messaging {
             // Handler code is pre-generated into Internal/Generated; regenerate with scripts/wolverine-codegen.sh.
             opts.CodeGeneration.TypeLoadMode = TypeLoadMode.Static;
 
+            opts.PersistMessagesWithPostgresql(ModuleDatabases.ConnectionString(builder.Configuration), ModuleDbContext.MessagingSchema);
+            opts.AutoBuildMessageStorageOnStartup = JasperFx.AutoCreate.CreateOrUpdate;
+            opts.UseEntityFrameworkCoreTransactions();
+            opts.Policies.AutoApplyTransactions();
+            // Shared with the scoped module DbContext so a refusal can discard the handler's pending changes.
+            opts.CodeGeneration.AlwaysUseServiceLocationFor<AuditScope>();
+            opts.Policies.ForMessagesOfType<IAuditedCommand>().AddMiddleware(typeof(AuditMiddleware));
+            opts.Policies.UseDurableLocalQueues();
+            opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
+            // One sequential queue keeps audit events in publish order; batches become one insert each.
+            opts.BatchMessagesOf<AuditRecorded>(batching => {
+                batching.BatchSize = 500;
+                batching.TriggerTime = TimeSpan.FromMilliseconds(250);
+            }).Sequential();
+
             if (redis) {
                 opts.UseRedisTransport(sp => sp.GetRequiredService<IConnectionMultiplexer>())
                     .AutoProvision()
@@ -42,6 +61,8 @@ internal static class Messaging {
             }
         });
 
+        builder.Services.AddSingleton<IAuditWriter, AuditPublisher>();
+        builder.Services.AddScoped<AuditScope>();
         if (redis) {
             builder.Services.AddHostedService<BroadcastStreamJanitor>();
         }

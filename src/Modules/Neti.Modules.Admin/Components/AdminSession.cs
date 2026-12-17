@@ -7,10 +7,10 @@ namespace Neti.Modules.Admin.Components;
 /// <summary>The signed-in person's permissions, resolved on every check so a role change applies to an open page's next action.</summary>
 internal sealed class AdminSession : IDisposable {
     private readonly AuthenticationStateProvider _authentication;
-    private readonly IPermissions _permissions;
+    private readonly PermissionsClient _permissions;
     private Task<AuthenticationState> _state;
 
-    public AdminSession(AuthenticationStateProvider authentication, IPermissions permissions) {
+    public AdminSession(AuthenticationStateProvider authentication, PermissionsClient permissions) {
         _authentication = authentication;
         _permissions = permissions;
         _state = authentication.GetAuthenticationStateAsync();

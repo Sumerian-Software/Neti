@@ -69,7 +69,7 @@ internal static class TokenStates {
     public const string Reconnect = "reconnect";
 }
 
-internal sealed class ConnectionsDbContext(DbContextOptions<ConnectionsDbContext> options) : DbContext(options) {
+internal sealed class ConnectionsDbContext(DbContextOptions<ConnectionsDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "connections";
 
     public DbSet<RegistrationRecord> Registrations => Set<RegistrationRecord>();
@@ -77,6 +77,7 @@ internal sealed class ConnectionsDbContext(DbContextOptions<ConnectionsDbContext
     public DbSet<UserTokenRecord> UserTokens => Set<UserTokenRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<RegistrationRecord>(e => {
             e.ToTable("registrations");

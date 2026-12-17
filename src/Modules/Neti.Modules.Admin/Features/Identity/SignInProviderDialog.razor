@@ -1,4 +1,4 @@
-@inject ISignInProviderStore Store
+@inject SignInStoreClient Store
 @inject IMessageBus Bus
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
@@ -71,9 +71,12 @@
 
     private string PresetName => Preset switch { SignInPreset.Entra => "Microsoft Entra ID", SignInPreset.Google => "Google Workspace", _ => "an OpenID Connect provider" };
 
-    private string Redirect => Store.RedirectUri(string.IsNullOrWhiteSpace(_name) ? "<id>" : _name).ToString();
+    private string _redirectBase = "";
 
-    protected override void OnInitialized() {
+    private string Redirect => _redirectBase + (string.IsNullOrWhiteSpace(_name) ? "<id>" : _name);
+
+    protected override async Task OnInitializedAsync() {
+        _redirectBase = (await Store.RedirectUriAsync("", CancellationToken.None)).ToString();
         if (Provider is { } p) {
             (_display, _name, _tenant, _clientId, _enabled) = (p.DisplayName, p.Name, p.Tenant, p.ClientId, p.Enabled);
             _domains = string.Join(", ", p.AllowedEmailDomains);

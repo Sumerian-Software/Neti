@@ -1,3 +1,4 @@
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
 namespace Neti.Modules.PromptSecurity.Contracts;
@@ -91,14 +92,8 @@ public sealed record ScanVerdict(ScanAction Outcome, string Content, string? Mes
     public static ScanVerdict Pass(string content) => new(ScanAction.Log, content, null);
 }
 
-/// <summary>Scans gateway traffic for prompt injection. Called on every tool call, so it never touches the database.</summary>
-public interface IPromptScanner {
-    /// <summary>Scans one piece of content under the effective mode for its server.</summary>
-    ValueTask<ScanVerdict> ScanAsync(ScanRequest request, CancellationToken cancellationToken);
-}
-
 /// <summary>Who made a change, for the audit trail.</summary>
-public sealed record ScanActor(string Subject, string? Name);
+public sealed record ScanActor(string Subject, string? Name) : IAuditActor;
 
 /// <summary>How a custom rule matches.</summary>
 public enum CustomRuleKind {
@@ -165,62 +160,78 @@ public sealed record DetectionSummary(
 /// <summary>This node's scanner health; timings cover scans since this node started.</summary>
 public sealed record ScannerHealth(bool Healthy, int FailuresLastHour, double P95Milliseconds, DateTimeOffset NodeStartedAt);
 
-/// <summary>Reads prompt security settings and detections for the admin UI.</summary>
-public interface IPromptSecurityQueries {
-    /// <summary>Settings, rules, allowances and server modes.</summary>
-    ValueTask<PromptSecuritySettings> GetSettingsAsync(CancellationToken cancellationToken);
+/// <summary>Set the gateway mode. A reason is required when it weakens scanning.</summary>
+public sealed record SetScanMode(ScanMode Mode, string? Reason, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.mode.changed";
 
-    /// <summary>Detections matching the query, newest first.</summary>
-    ValueTask<DetectionPage> ListDetectionsAsync(DetectionQuery query, CancellationToken cancellationToken);
-
-    /// <summary>Detection counts per rule since a point in time.</summary>
-    ValueTask<IReadOnlyDictionary<string, int>> CountByRuleAsync(DateTimeOffset since, CancellationToken cancellationToken);
-
-    /// <summary>Totals since a point in time.</summary>
-    ValueTask<DetectionSummary> GetSummaryAsync(DateTimeOffset since, CancellationToken cancellationToken);
-
-    /// <summary>Detection counts per server since a point in time.</summary>
-    ValueTask<IReadOnlyDictionary<Guid, int>> CountByServerAsync(DateTimeOffset since, CancellationToken cancellationToken);
-
-    /// <summary>This node's scanner health.</summary>
-    ScannerHealth Health { get; }
-
-    /// <summary>Checks a custom rule and runs it over sample text, without saving anything.</summary>
-    RuleTestResult TestCustomRule(CustomRuleDraft rule, string sample);
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
 }
 
-/// <summary>Set the gateway mode. A reason is required when it weakens scanning.</summary>
-public sealed record SetScanMode(ScanMode Mode, string? Reason, ScanActor Actor);
-
 /// <summary>Set what happens when the scanner fails. Letting calls through needs a reason.</summary>
-public sealed record SetScanFailMode(ScanFailMode FailMode, string? Reason, ScanActor Actor);
+public sealed record SetScanFailMode(ScanFailMode FailMode, string? Reason, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.failmode.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Set or clear a server's own mode. A reason is required when it weakens scanning.</summary>
-public sealed record SetServerScanMode(Guid ServerId, string Server, ScanMode? Mode, string? Reason, ScanActor Actor);
+public sealed record SetServerScanMode(Guid ServerId, string Server, ScanMode? Mode, string? Reason, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.server_mode.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>A rule's settings in a save.</summary>
 public sealed record ScanRuleSetting(string Id, bool Enabled, Risk Severity, ScanAction Action);
 
 /// <summary>Save rule settings.</summary>
-public sealed record SaveScanRules(IReadOnlyList<ScanRuleSetting> Rules, ScanActor Actor);
+public sealed record SaveScanRules(IReadOnlyList<ScanRuleSetting> Rules, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.rules.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Add a custom rule.</summary>
-public sealed record CreateCustomRule(CustomRuleDraft Rule, ScanActor Actor);
+public sealed record CreateCustomRule(CustomRuleDraft Rule, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.custom_rule.created";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Change a custom rule.</summary>
-public sealed record UpdateCustomRule(string Id, CustomRuleDraft Rule, ScanActor Actor);
+public sealed record UpdateCustomRule(string Id, CustomRuleDraft Rule, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.custom_rule.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Remove a custom rule and its exceptions. Its detections are kept.</summary>
-public sealed record DeleteCustomRule(string Id, ScanActor Actor);
+public sealed record DeleteCustomRule(string Id, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.custom_rule.deleted";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Move detections to a triage status.</summary>
-public sealed record SetDetectionStatus(IReadOnlyList<Guid> Ids, DetectionStatus Status, ScanActor Actor);
+public sealed record SetDetectionStatus(IReadOnlyList<Guid> Ids, DetectionStatus Status, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.detection.triaged";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Allow a detection's exact match for its rule on its server for a number of days.</summary>
-public sealed record CreateScanAllowance(Guid DetectionId, int Days, string Reason, ScanActor Actor);
+public sealed record CreateScanAllowance(Guid DetectionId, int Days, string Reason, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.allowance.created";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Remove an allowance.</summary>
-public sealed record RemoveScanAllowance(Guid Id, ScanActor Actor);
+public sealed record RemoveScanAllowance(Guid Id, ScanActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "promptsecurity.allowance.removed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Outcome of a prompt security command.</summary>
 public sealed record PromptSecurityResult(bool Succeeded, string? Error) {
@@ -233,3 +244,33 @@ public sealed record PromptSecurityResult(bool Succeeded, string? Error) {
 
 /// <summary>Prompt security settings changed; every node reloads its policy.</summary>
 public sealed record PromptSecurityChanged : IBroadcastMessage;
+
+/// <summary>Scans content passing through the gateway. Replies <see cref="ScanVerdict"/>.</summary>
+public sealed record ScanContent(ScanRequest Request);
+
+/// <summary>The prompt security settings. Replies <see cref="PromptSecuritySettings"/>.</summary>
+public sealed record GetPromptSecuritySettings;
+
+/// <summary>A page of detections. Replies <see cref="DetectionPage"/>.</summary>
+public sealed record ListDetections(DetectionQuery Query);
+
+/// <summary>Detections per rule since a time. Replies <see cref="DetectionCounts"/>.</summary>
+public sealed record CountDetectionsByRule(DateTimeOffset Since);
+
+/// <summary>Detections per server since a time. Replies <see cref="ServerDetectionCounts"/>.</summary>
+public sealed record CountDetectionsByServer(DateTimeOffset Since);
+
+/// <summary>Detections per rule id.</summary>
+public sealed record DetectionCounts(IReadOnlyDictionary<string, int> ByRule);
+
+/// <summary>Detections per server id.</summary>
+public sealed record ServerDetectionCounts(IReadOnlyDictionary<Guid, int> ByServer);
+
+/// <summary>Totals since a time. Replies <see cref="DetectionSummary"/>.</summary>
+public sealed record GetDetectionSummary(DateTimeOffset Since);
+
+/// <summary>This node's scanner health. Replies <see cref="ScannerHealth"/>.</summary>
+public sealed record GetScannerHealth;
+
+/// <summary>Tries a custom rule against a sample. Replies <see cref="RuleTestResult"/>.</summary>
+public sealed record TestCustomRule(CustomRuleDraft Rule, string Sample);

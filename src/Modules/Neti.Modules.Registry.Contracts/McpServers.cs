@@ -1,3 +1,4 @@
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
 namespace Neti.Modules.Registry.Contracts;
@@ -57,33 +58,30 @@ public sealed record McpServerAuthSettings(
         new(auth.Mode, auth.Issuer, auth.ClientId, null, auth.Scopes, auth.ApiKeyHeader, null);
 }
 
-/// <summary>Reads the registered servers. Cheap enough to call on every gateway refresh, not on every request.</summary>
-public interface IMcpServerDirectory {
-    /// <summary>All registered servers, by name.</summary>
-    ValueTask<IReadOnlyList<McpServerInfo>> ListAsync(CancellationToken cancellationToken);
-}
-
-/// <summary>Secrets stored with a server: its configured OAuth client's secret, or its API key.</summary>
-public interface IMcpServerSecrets {
-    /// <summary>The secret, or null when none is stored.</summary>
-    ValueTask<string?> GetClientSecretAsync(Guid serverId, CancellationToken cancellationToken);
-
-    /// <summary>The header value of an API key server, or null when none is stored.</summary>
-    ValueTask<string?> GetApiKeyAsync(Guid serverId, CancellationToken cancellationToken);
-}
-
 /// <summary>Who made a change, for the audit trail.</summary>
-public sealed record Actor(string Subject, string? Name);
+public sealed record Actor(string Subject, string? Name) : IAuditActor;
 
 /// <summary>Register a server. Answers with a <see cref="RegistryResult"/>.</summary>
-public sealed record CreateMcpServer(string Name, string? DisplayName, Uri Url, McpServerAuthSettings Auth, Actor Actor);
+public sealed record CreateMcpServer(string Name, string? DisplayName, Uri Url, McpServerAuthSettings Auth, Actor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "registry.server.created";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Change a server. Fails if it changed since <c>Version</c> was read.</summary>
 public sealed record UpdateMcpServer(
-    Guid Id, string? DisplayName, Uri Url, bool Enabled, McpServerAuthSettings Auth, uint Version, Actor Actor);
+    Guid Id, string? DisplayName, Uri Url, bool Enabled, McpServerAuthSettings Auth, uint Version, Actor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "registry.server.updated";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Remove a server.</summary>
-public sealed record DeleteMcpServer(Guid Id, Actor Actor);
+public sealed record DeleteMcpServer(Guid Id, Actor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "registry.server.deleted";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+}
 
 /// <summary>Outcome of a registry command.</summary>
 public sealed record RegistryResult(bool Succeeded, string? Error, McpServerInfo? Server) {
@@ -147,3 +145,24 @@ public static class McpServerNames {
     public static bool TryParseUrl(string? text, out Uri? uri) =>
         Uri.TryCreate(text?.Trim(), UriKind.Absolute, out uri) && IsAllowedUrl(uri);
 }
+
+/// <summary>Every registered server. Replies <see cref="McpServerList"/>.</summary>
+public sealed record ListServers;
+
+/// <summary>The registered servers.</summary>
+public sealed record McpServerList(IReadOnlyList<McpServerInfo> Items);
+
+/// <summary>Which secret stored with a server.</summary>
+public enum ServerSecretKind {
+    /// <summary>The configured OAuth client's secret.</summary>
+    ClientSecret,
+
+    /// <summary>The server's API key.</summary>
+    ApiKey,
+}
+
+/// <summary>A secret stored with a server, decrypted. Replies <see cref="ServerSecret"/>. Only the gateway and connections ask.</summary>
+public sealed record GetServerSecret(Guid ServerId, ServerSecretKind Kind);
+
+/// <summary>A server's secret, or null when none is stored.</summary>
+public sealed record ServerSecret(string? Value);

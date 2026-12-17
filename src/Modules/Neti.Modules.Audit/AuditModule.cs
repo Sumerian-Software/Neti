@@ -9,7 +9,6 @@ using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Modules;
 using Neti.Abstractions.Security;
-using Neti.Modules.Audit.Contracts;
 using Neti.Persistence;
 
 namespace Neti.Modules.Audit;
@@ -31,12 +30,10 @@ public sealed class AuditModule : INetiModule {
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<AuditMetrics>();
-        services.AddSingleton<AuditQueue>();
-        services.AddSingleton<IAuditWriter>(sp => sp.GetRequiredService<AuditQueue>());
         services.AddModuleDbContext<AuditDbContext>(configuration, AuditDbContext.Schema);
         services.TryAddSingleton<IAuditSink, PostgresAuditSink>();
+        services.AddSingleton(sp => new AuditBatchWriter(sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<AuditMetrics>()));
         services.AddSingleton<IAuditLog, PostgresAuditLog>();
-        services.AddHostedService<AuditPump>();
 
         var connectionString = ModuleDatabases.ConnectionString(configuration);
         services.AddSingleton(_ => new AuditExportDatabase(connectionString));
@@ -69,5 +66,6 @@ public sealed class AuditModule : INetiModule {
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) {
+        AuditDownload.Map(endpoints);
     }
 }

@@ -16,7 +16,7 @@ partial class ConnectionsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216161348_Initial";
+    public override string LastMigrationId => "20261217040946_Messaging";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -24,7 +24,8 @@ partial class ConnectionsDbContextModelSnapshot : ModelSnapshot
         modelBuilder
             .HasDefaultSchema("connections")
             .HasAnnotation("ProductVersion", "11.0.1")
-            .HasAnnotation("Relational:MaxIdentifierLength", 63);
+            .HasAnnotation("Relational:MaxIdentifierLength", 63)
+            .HasAnnotation("WolverineEnabled", "true");
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
@@ -175,6 +176,102 @@ partial class ConnectionsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ServerId");
 
                 b.ToTable("user_tokens", "connections");
+            });
+
+        modelBuilder.Entity("Wolverine.EntityFrameworkCore.Internals.IncomingMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<byte[]>("Body")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("body");
+
+                b.Property<DateTimeOffset?>("ExecutionTime")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("execution_time");
+
+                b.Property<string>("GroupId")
+                    .HasColumnType("text")
+                    .HasColumnName("group_id");
+
+                b.Property<DateTimeOffset?>("KeepUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("keep_until");
+
+                b.Property<string>("MessageType")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("message_type");
+
+                b.Property<int>("OwnerId")
+                    .HasColumnType("integer")
+                    .HasColumnName("owner_id");
+
+                b.Property<string>("ReceivedAt")
+                    .HasColumnType("text")
+                    .HasColumnName("received_at");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("status");
+
+                b.HasKey("Id");
+
+                b.ToTable("wolverine_incoming_envelopes", "wolverine", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Wolverine.EntityFrameworkCore.Internals.OutgoingMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempts");
+
+                b.Property<byte[]>("Body")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("body");
+
+                b.Property<DateTimeOffset?>("DeliverBy")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deliver_by");
+
+                b.Property<string>("Destination")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("destination");
+
+                b.Property<string>("MessageType")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("message_type");
+
+                b.Property<int>("OwnerId")
+                    .HasColumnType("integer")
+                    .HasColumnName("owner_id");
+
+                b.HasKey("Id");
+
+                b.ToTable("wolverine_outgoing_envelopes", "wolverine", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
             });
 #pragma warning restore 612, 618
     }

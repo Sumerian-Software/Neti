@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
-using Neti.Abstractions.Security;
+using Neti.Modules.Auth.Contracts;
 using Neti.Modules.Access.Contracts;
 using Wolverine;
 
@@ -115,7 +115,7 @@ internal static class FirstTimeSetup {
 
     /// <summary>The wizard's state if it is still valid: Neti has no owner and the code still checks out.</summary>
     private static async Task<(State? State, IResult? Stop)> GuardAsync(HttpContext http, bool post) {
-        var ownership = http.RequestServices.GetRequiredService<IOwnership>();
+        var ownership = http.RequestServices.GetRequiredService<AccessQueries>();
         if (await ownership.HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
             Forget(http);
             return (null, Results.Redirect("/admin"));
@@ -442,7 +442,7 @@ internal static class FirstTimeSetup {
 
     // ---- actions ----
 
-    private static async Task<IResult> CodeAsync(HttpContext http, IOwnership ownership, IAuditWriter audit) {
+    private static async Task<IResult> CodeAsync(HttpContext http, AccessQueries ownership, IAuditWriter audit) {
         var (_, stop) = await GuardAsync(http, post: true).ConfigureAwait(false);
         if (stop is not null) {
             return stop;
@@ -525,6 +525,7 @@ internal static class FirstTimeSetup {
         if (!result.Succeeded) {
             return ProviderForm(http, preset, name, display, tenant, clientId, exists, store, result.Error);
         }
+        await http.RequestServices.GetRequiredService<DynamicProviders>().ReloadAsync(http.RequestAborted).ConfigureAwait(false);
         Save(http, state with { Provider = name, Tested = null, Restricted = false, JustSaved = true });
         return Results.Redirect(Path);
     }
@@ -611,6 +612,7 @@ internal static class FirstTimeSetup {
             if (!result.Succeeded) {
                 return RestrictPage(http, provider, tested, record, result.Error);
             }
+            await http.RequestServices.GetRequiredService<DynamicProviders>().ReloadAsync(http.RequestAborted).ConfigureAwait(false);
             var updated = providers.Find(name)!;
             var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(updated.SubjectClaim, tested.Subject[(name.Length + 1)..]),
                 .. tested.Claims.Select(c => new Claim(c[0], c[1]))], name));

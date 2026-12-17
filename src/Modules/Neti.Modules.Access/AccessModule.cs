@@ -4,7 +4,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neti.Abstractions.Modules;
-using Neti.Modules.Access.Contracts;
 using Neti.Persistence;
 
 namespace Neti.Modules.Access;

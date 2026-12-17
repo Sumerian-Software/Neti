@@ -1,7 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
-using Neti.Modules.PromptSecurity.Contracts;
 using Wolverine;
+using Microsoft.EntityFrameworkCore;
+using Neti.Modules.PromptSecurity.Contracts;
 
 namespace Neti.Modules.PromptSecurity;
 
@@ -9,36 +9,33 @@ namespace Neti.Modules.PromptSecurity;
 public static class SetScanModeHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<PromptSecurityResult> Handle(
-        SetScanMode command, PromptSecurityStore store, IAuditWriter audit, IMessageContext messaging, TimeProvider time,
+        SetScanMode command, PromptSecurityDbContext db, AuditScope audit, IMessageContext messaging, TimeProvider time,
         CancellationToken cancellationToken) {
         var reason = SettingsChanges.Clean(command.Reason);
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        ScanMode previous;
-        await using (db.ConfigureAwait(false)) {
-            var settings = await db.Settings.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            if (settings is null) {
-                settings = new SettingsRecord();
-                db.Settings.Add(settings);
-            }
-            previous = settings.Mode;
-            if (previous == command.Mode) {
-                return PromptSecurityResult.Ok();
-            }
-            if (SettingsChanges.InvalidReason(reason, command.Mode < previous) is { } error) {
-                return PromptSecurityResult.Fail(error);
-            }
-            settings.Mode = command.Mode;
-            settings.ModeChangedAt = time.GetUtcNow();
-            settings.ModeChangedBy = SettingsChanges.Who(command.Actor);
-            settings.ModeReason = reason;
-            try {
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            } catch (DbUpdateConcurrencyException) {
-                return PromptSecurityResult.Fail("Someone else changed the mode at the same time. Reload and try again.");
-            }
+        var stored = await db.Settings.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var settings = stored ?? new SettingsRecord();
+        var previous = settings.Mode;
+        if (previous == command.Mode) {
+            audit.Unchanged();
+            return PromptSecurityResult.Ok();
         }
-        await SettingsChanges.ChangedAsync(audit, messaging, "promptsecurity.mode.changed", command.Actor, "gateway",
-            $"{previous} -> {command.Mode}" + (reason is null ? "" : $": {reason}"), cancellationToken).ConfigureAwait(false);
+        if (SettingsChanges.InvalidReason(reason, command.Mode < previous) is { } error) {
+            return audit.Refuse(error);
+        }
+        if (stored is null) {
+            db.Settings.Add(settings);
+        }
+        settings.Mode = command.Mode;
+        settings.ModeChangedAt = time.GetUtcNow();
+        settings.ModeChangedBy = SettingsChanges.Who(command.Actor);
+        settings.ModeReason = reason;
+        try {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        } catch (DbUpdateConcurrencyException) {
+            return audit.Refuse("Someone else changed the mode at the same time. Reload and try again.");
+        }
+        audit.Changed("gateway", $"{previous} -> {command.Mode}" + (reason is null ? "" : $": {reason}"));
+        await messaging.PublishAsync(new PromptSecurityChanged()).ConfigureAwait(false);
         return PromptSecurityResult.Ok();
     }
 }

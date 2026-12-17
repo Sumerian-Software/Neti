@@ -9,20 +9,17 @@ namespace Neti.Modules.Audit;
 public static class DeleteAuditDestinationHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AuditDestinationResult> Handle(
-        DeleteAuditDestination command, AuditDestinationStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        AuditDestinationRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Destinations.FirstOrDefaultAsync(d => d.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return AuditDestinationResult.Ok();
-            }
-            db.Destinations.Remove(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            var exporter = DestinationRules.ExporterName(record.Id);
-            await db.Database.ExecuteSqlAsync($"DELETE FROM audit.export_checkpoints WHERE exporter = {exporter}", cancellationToken).ConfigureAwait(false);
+        DeleteAuditDestination command, AuditDbContext db, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        var record = await db.Destinations.FirstOrDefaultAsync(d => d.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Unchanged();
+            return AuditDestinationResult.Ok();
         }
-        await DestinationChanges.ChangedAsync(audit, messaging, "audit.destination.deleted", command.Actor, record, cancellationToken).ConfigureAwait(false);
+        db.Destinations.Remove(record);
+        var exporter = DestinationRules.ExporterName(record.Id);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM audit.export_checkpoints WHERE exporter = {exporter}", cancellationToken).ConfigureAwait(false);
+        audit.Changed(record.Name, DestinationChanges.Describe(record));
+        await messaging.PublishAsync(new AuditDestinationsChanged()).ConfigureAwait(false);
         return AuditDestinationResult.Ok();
     }
 }

@@ -1,6 +1,6 @@
 @page "/admin/prompt-security"
 @using Neti.Modules.PromptSecurity.Contracts
-@inject IPromptSecurityQueries Queries
+@inject PromptSecurityClient Queries
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -530,7 +530,7 @@
         _rules = [.. _settings.Rules.Select(r => pending.GetValueOrDefault(r.Id) is { } edit && edit.Info == r
             ? new RuleEdit(r) { Enabled = edit.Enabled, Severity = edit.Severity, Action = edit.Action }
             : new RuleEdit(r))];
-        _health = Queries.Health;
+        _health = await Queries.HealthAsync(CancellationToken.None);
     }
 
     private async Task EditCustomRuleAsync(ScanRuleInfo? rule) {
@@ -587,7 +587,7 @@
             _serverCounts = await serverTask;
             _ruleCounts = await ruleTask;
         }
-        _health = Queries.Health;
+        _health = await Queries.HealthAsync(CancellationToken.None);
         _selected.IntersectWith(_groups.Select(g => g.Key));
         if (_focused is not null && !_groups.Any(g => g.Key == _focused.Key)) {
             _focused = null;

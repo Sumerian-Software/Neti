@@ -1,3 +1,5 @@
+using Wolverine.EntityFrameworkCore;
+using Neti.Persistence;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
@@ -8,8 +10,6 @@ using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
 using Neti.Abstractions.Web;
 using Neti.Modules.Connections.Contracts;
-using Neti.Modules.Registry.Contracts;
-using Wolverine;
 
 namespace Neti.Modules.Connections;
 
@@ -21,8 +21,8 @@ internal static class Disconnect {
             .WithMetadata(new RequireAntiforgeryTokenAttribute());
 
     public static async Task<IResult> HandleAsync(
-        string server, HttpContext http, IMcpServerDirectory directory, ConnectionsStore store, UpstreamClients clients,
-        UpstreamTokens tokens, ISecretProtector protector, IAntiforgery antiforgery, UserTokenCache cache, IMessageBus bus, IAuditWriter audit) {
+        string server, HttpContext http, RegistryServers directory, ConnectionsStore store, UpstreamClients clients,
+        UpstreamTokens tokens, ISecretProtector protector, IAntiforgery antiforgery, UserTokenCache cache, IDbContextOutbox outbox, IAuditWriter audit) {
         var ct = http.RequestAborted;
         if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
             return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
@@ -40,10 +40,9 @@ internal static class Disconnect {
                 return Results.Redirect(ConnectionUrls.Area);
             }
             db.UserTokens.Remove(grant);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await ModuleOutbox.SaveAsync(outbox, db, ct, new UserConnectionChanged(subject, info.Id)).ConfigureAwait(false);
         }
         cache.Forget(subject, info.Id);
-        await bus.PublishAsync(new UserConnectionChanged(subject, info.Id)).ConfigureAwait(false);
 
         var revoked = "not supported";
         if (grant.RevocationEndpoint is { } endpoint) {

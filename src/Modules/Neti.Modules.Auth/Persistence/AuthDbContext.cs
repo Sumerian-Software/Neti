@@ -37,12 +37,14 @@ internal sealed class ProviderRecord {
     public uint Version { get; set; }
 }
 
-internal sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(options) {
+/// <summary>The Auth module's database. Public only so Wolverine's generated handlers can take it.</summary>
+public sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "auth";
 
-    public DbSet<ProviderRecord> Providers => Set<ProviderRecord>();
+    internal DbSet<ProviderRecord> Providers => Set<ProviderRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<ProviderRecord>(e => {
             e.ToTable("providers");

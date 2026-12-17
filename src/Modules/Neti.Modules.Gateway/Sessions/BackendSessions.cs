@@ -11,9 +11,9 @@ namespace Neti.Modules.Gateway;
 /// generated handlers can reach it.
 /// </summary>
 public sealed partial class BackendSessions : IAsyncDisposable {
-    private readonly IMcpServerDirectory _directory;
-    private readonly IMcpServerSecrets _secrets;
-    private readonly IUserConnections _connections;
+    private readonly RegistryClient _directory;
+    private readonly RegistryClient _secrets;
+    private readonly ConnectionsClient _connections;
     private readonly GatewayOptions _options;
     private readonly TimeProvider _time;
     private readonly ILoggerFactory _loggers;
@@ -26,7 +26,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
     private DateTimeOffset _loadedAt = DateTimeOffset.MinValue;
 
     internal BackendSessions(
-        IMcpServerDirectory directory, IMcpServerSecrets secrets, IUserConnections connections, IOptions<GatewayOptions> options,
+        RegistryClient directory, RegistryClient secrets, ConnectionsClient connections, IOptions<GatewayOptions> options,
         TimeProvider time, ILoggerFactory loggers, BackendHealth health) {
         _health = health;
         health.OpenSessions = OpenSessions;

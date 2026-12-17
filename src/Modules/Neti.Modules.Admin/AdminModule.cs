@@ -29,6 +29,16 @@ public sealed class AdminModule : INetiModule {
         services.AddRazorComponents().AddInteractiveServerComponents();
         services.AddCascadingAuthenticationState();
         services.AddScoped<AdminSession>();
+        services.AddSingleton<AccessDirectoryClient>();
+        services.AddSingleton<PermissionsClient>();
+        services.AddSingleton<OwnershipClient>();
+        services.AddSingleton<ServerDirectoryClient>();
+        services.AddSingleton<AuditLogClient>();
+        services.AddSingleton<AuditExportsClient>();
+        services.AddSingleton<AuditDestinationsClient>();
+        services.AddSingleton<PromptSecurityClient>();
+        services.AddSingleton<SignInProvidersClient>();
+        services.AddSingleton<SignInStoreClient>();
         services.AddMudServices(o => o.SnackbarConfiguration.PositionClass = Defaults.Classes.Position.TopCenter);
     }
 
@@ -37,7 +47,6 @@ public sealed class AdminModule : INetiModule {
         if (!_enabled) {
             return;
         }
-        AuditDownload.Map(endpoints);
         endpoints.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode()
             .RequireAuthorization(NetiAuthorization.AdminPolicy);

@@ -10,7 +10,7 @@ namespace Neti.Modules.Connections;
 public static class ConnectionsCleanupHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task Handle(
-        McpServersChanged message, IMcpServerDirectory directory, ConnectionsStore store, UserTokenCache cache,
+        McpServersChanged message, RegistryServers directory, ConnectionsStore store, UserTokenCache cache,
         CancellationToken cancellationToken) {
         var servers = (await directory.ListAsync(cancellationToken).ConfigureAwait(false))
             .Where(s => s.Auth.Mode == McpAuthMode.OAuth)

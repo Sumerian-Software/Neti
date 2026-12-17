@@ -158,24 +158,26 @@ internal sealed class ScanCountRecord {
     public long Scanned { get; set; }
 }
 
-internal sealed class PromptSecurityDbContext(DbContextOptions<PromptSecurityDbContext> options) : DbContext(options) {
+/// <summary>The PromptSecurity module's database. Public only so Wolverine's generated handlers can take it.</summary>
+public sealed class PromptSecurityDbContext(DbContextOptions<PromptSecurityDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "prompt_security";
 
-    public DbSet<SettingsRecord> Settings => Set<SettingsRecord>();
+    internal DbSet<SettingsRecord> Settings => Set<SettingsRecord>();
 
-    public DbSet<RuleSettingRecord> RuleSettings => Set<RuleSettingRecord>();
+    internal DbSet<RuleSettingRecord> RuleSettings => Set<RuleSettingRecord>();
 
-    public DbSet<ServerModeRecord> ServerModes => Set<ServerModeRecord>();
+    internal DbSet<ServerModeRecord> ServerModes => Set<ServerModeRecord>();
 
-    public DbSet<AllowanceRecord> Allowances => Set<AllowanceRecord>();
+    internal DbSet<AllowanceRecord> Allowances => Set<AllowanceRecord>();
 
-    public DbSet<DetectionRecord> Detections => Set<DetectionRecord>();
+    internal DbSet<DetectionRecord> Detections => Set<DetectionRecord>();
 
-    public DbSet<ScanCountRecord> ScanCounts => Set<ScanCountRecord>();
+    internal DbSet<ScanCountRecord> ScanCounts => Set<ScanCountRecord>();
 
-    public DbSet<CustomRuleRecord> CustomRules => Set<CustomRuleRecord>();
+    internal DbSet<CustomRuleRecord> CustomRules => Set<CustomRuleRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.Entity<SettingsRecord>(e => {
             e.ToTable("settings");

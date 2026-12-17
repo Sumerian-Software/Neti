@@ -25,11 +25,5 @@ public sealed record ServerHealth(
     int OpenSessions,
     string Node);
 
-/// <summary>Reads backend health on this node.</summary>
-public interface IServerHealth {
-    /// <summary>Every server something has called on this node, by name.</summary>
-    IReadOnlyDictionary<string, ServerHealth> Snapshot();
-}
-
 /// <summary>Close every node's connections to a server so the next call opens fresh ones.</summary>
 public sealed record ReconnectServer(string Server, string Actor) : IBroadcastMessage;

@@ -1,6 +1,6 @@
 @page "/admin/welcome"
 @inject AdminSession Admin
-@inject ISignInProviders SignIn
+@inject SignInProvidersClient SignIn
 @inject NavigationManager Navigation
 
 <PageTitle>Welcome · Neti admin</PageTitle>
@@ -33,7 +33,7 @@
 
     protected override async Task OnInitializedAsync() {
         _can = await Admin.CurrentAsync();
-        _providers = SignIn.All.Where(p => !p.IsDev).ToList();
+        _providers = (await SignIn.AllAsync(CancellationToken.None)).Where(p => !p.IsDev).ToList();
         _mcp = Navigation.BaseUri.TrimEnd('/') + "/mcp";
     }
 }

@@ -1,24 +1,11 @@
-using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
 using Neti.Modules.Registry.Contracts;
-using Wolverine;
 
 namespace Neti.Modules.Registry;
 
 /// <summary>What every registry command shares: validating and applying authentication settings, and announcing a change.</summary>
 internal static class ServerRules {
-    public static async Task ChangedAsync(
-        IAuditWriter audit, IMessageContext messaging, string action, Actor actor, McpServerRecord record, CancellationToken ct) {
-        await audit.WriteAsync(new AuditEvent {
-            Action = action,
-            Outcome = AuditOutcome.Success,
-            Actor = actor.Subject,
-            ActorName = actor.Name,
-            Target = record.Name,
-            Reason = $"url={record.Url} enabled={record.Enabled} auth={record.AuthMode}",
-        }, ct).ConfigureAwait(false);
-        await messaging.PublishAsync(new McpServersChanged()).ConfigureAwait(false);
-    }
+    public static string Describe(McpServerRecord record) => $"url={record.Url} enabled={record.Enabled} auth={record.AuthMode}";
 
     internal static string SecretContext(Guid serverId) => $"registry.oauth_client_secret:{serverId:N}";
 

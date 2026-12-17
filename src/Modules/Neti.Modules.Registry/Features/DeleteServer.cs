@@ -9,20 +9,16 @@ namespace Neti.Modules.Registry;
 public static class DeleteServerHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<RegistryResult> Handle(
-        DeleteMcpServer command, RegistryStore store, IAuditWriter audit, IMessageContext messaging,
+        DeleteMcpServer command, RegistryDbContext db, AuditScope audit, IMessageContext messaging,
         CancellationToken cancellationToken) {
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        McpServerRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.McpServers.FirstOrDefaultAsync(s => s.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return RegistryResult.Ok();
-            }
-            db.McpServers.Remove(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var record = await db.McpServers.FirstOrDefaultAsync(s => s.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Unchanged();
+            return RegistryResult.Ok();
         }
-
-        await ServerRules.ChangedAsync(audit, messaging, "registry.server.deleted", command.Actor, record, cancellationToken).ConfigureAwait(false);
+        db.McpServers.Remove(record);
+        audit.Changed(record.Name, ServerRules.Describe(record));
+        await messaging.PublishAsync(new McpServersChanged()).ConfigureAwait(false);
         return RegistryResult.Ok();
     }
 }

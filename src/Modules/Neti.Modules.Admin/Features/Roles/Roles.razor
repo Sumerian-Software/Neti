@@ -1,8 +1,8 @@
 @page "/admin/roles"
 @inject AdminSession Admin
-@inject IPermissions Permissions
-@inject IAccessDirectory Directory
-@inject IOwnership Ownership
+@inject PermissionsClient Permissions
+@inject AccessDirectoryClient Directory
+@inject OwnershipClient Ownership
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -47,15 +47,15 @@
                     @foreach (var owner in _claimedOwners) {
                         <div class="d-flex align-center">
                             <span>@(owner.Name ?? owner.Subject)</span>
-                            @if (_can?.Owner == true && _claimedOwners.Count + Permissions.Owners.Subjects.Count(s => _claimedOwners.All(o => o.Subject != s)) > 1) {
+                            @if (_can?.Owner == true && _claimedOwners.Count + _ownerRules.Subjects.Count(s => _claimedOwners.All(o => o.Subject != s)) > 1) {
                                 <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Close" Class="neti-delete" aria-label="@($"Remove {owner.Name ?? owner.Subject} as owner")" OnClick="() => RemoveOwnerAsync(owner)" />
                             }
                         </div>
                     }
-                    @foreach (var subject in Permissions.Owners.Subjects.Where(s => _claimedOwners.All(o => o.Subject != s))) {
+                    @foreach (var subject in _ownerRules.Subjects.Where(s => _claimedOwners.All(o => o.Subject != s))) {
                         <MudText Typo="Typo.body2">@(_people.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject) <MudText Typo="Typo.caption" Inline="true">· configuration</MudText></MudText>
                     }
-                    @foreach (var rule in Permissions.Owners.Claims) {
+                    @foreach (var rule in _ownerRules.Claims) {
                         <code class="d-block">@rule.Claim = @rule.Value</code>
                     }
                 </MudTd>
@@ -114,6 +114,7 @@
     private IReadOnlyList<PersonInfo> _people = [];
     private List<string> _owners = [];
     private IReadOnlyList<OwnerInfo> _claimedOwners = [];
+    private OwnerRules _ownerRules = new([], []);
 
     private bool CanRead => _can?.Has(NetiPermissions.RolesRead) == true || CanManage;
 
@@ -130,6 +131,7 @@
         _roles = await Permissions.ListRolesAsync(CancellationToken.None);
         _people = await Directory.ListPeopleAsync(CancellationToken.None);
         _claimedOwners = await Ownership.ListOwnersAsync(CancellationToken.None);
+        _ownerRules = await Permissions.OwnersAsync(CancellationToken.None);
         _rows = [null, .. _roles];
         var owners = new List<string>();
         foreach (var person in _people) {
@@ -137,12 +139,12 @@
                 owners.Add(person.Name ?? person.Subject);
             }
         }
-        owners.AddRange(Permissions.Owners.Subjects.Where(s => _people.All(p => p.Subject != s)));
+        owners.AddRange(_ownerRules.Subjects.Where(s => _people.All(p => p.Subject != s)));
         _owners = owners;
     }
 
     private async Task AddOwnerAsync() {
-        var candidates = _people.Where(p => _claimedOwners.All(o => o.Subject != p.Subject) && !Permissions.Owners.Subjects.Contains(p.Subject)).ToList();
+        var candidates = _people.Where(p => _claimedOwners.All(o => o.Subject != p.Subject) && !_ownerRules.Subjects.Contains(p.Subject)).ToList();
         var dialog = await Dialogs.ShowAsync<AddOwnerDialog>("Add an owner", new DialogParameters<AddOwnerDialog> { { d => d.People, candidates } }, NetiDialogs.Options());
         if (await dialog.Result is not { Canceled: false, Data: PersonInfo person }) {
             return;

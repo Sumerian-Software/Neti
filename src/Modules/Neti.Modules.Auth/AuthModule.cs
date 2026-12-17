@@ -54,6 +54,7 @@ public sealed class AuthModule : INetiModule {
             sp.GetService<IConnectionMultiplexer>() is { } redis
                 ? new RedisClientStore(redis)
                 : new InMemoryClientStore(sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<AccessQueries>();
         services.AddSingleton<AccessTokenValidator>();
         services.AddSingleton<ClientRegistry>();
         services.AddSingleton<ClientMetadataResolver>();
@@ -70,7 +71,7 @@ public sealed class AuthModule : INetiModule {
             Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectPostConfigureOptions>());
         services.AddHostedService<DynamicProvidersLoader>();
         services.AddSingleton(sp => new AuthProviderStore(
-            sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISignInProviderStore, SignInProviderStore>();
         services.AddSingleton<ProviderRegistry>();
         services.AddSingleton<ISignInProviders, SignInProviders>();

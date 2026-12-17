@@ -3,7 +3,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neti.Abstractions.Modules;
-using Neti.Modules.Registry.Contracts;
 using Neti.Persistence;
 
 namespace Neti.Modules.Registry;
@@ -19,7 +18,6 @@ public sealed class RegistryModule : INetiModule {
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IMcpServerDirectory, McpServerDirectory>();
         services.AddSingleton<IMcpServerSecrets, McpServerSecrets>();
-        services.AddSingleton(sp => new RegistryStore(sp.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<RegistryDbContext>>()));
     }
 
     /// <inheritdoc />

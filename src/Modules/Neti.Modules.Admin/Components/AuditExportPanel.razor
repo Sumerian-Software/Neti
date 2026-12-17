@@ -1,7 +1,7 @@
 @using Neti.Modules.Admin.Features.AuditLog
 @inject AdminSession Admin
-@inject IAuditExportStatus ExportStatus
-@inject IAuditDestinations Destinations
+@inject AuditExportsClient ExportStatus
+@inject AuditDestinationsClient Destinations
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar

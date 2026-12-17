@@ -2,7 +2,7 @@
 @inject AdminSession Admin
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
-@inject IAuditLog AuditLog
+@inject AuditLogClient AuditLog
 
 <PageTitle>Audit log · Neti admin</PageTitle>
 
@@ -18,8 +18,8 @@
     <MudSpacer />
     <MudMenu Label="Download" Disabled="!Can(NetiPermissions.AuditDownload)" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
              aria-label="Download the events matching the filters">
-        <MudMenuItem Href="@AuditDownload.Url("csv", Query())" download="">CSV, for spreadsheets</MudMenuItem>
-        <MudMenuItem Href="@AuditDownload.Url("jsonl", Query())" download="">JSON Lines, for tools</MudMenuItem>
+        <MudMenuItem Href="@AuditDownloadLink.Url("csv", Query()).ToString()" download="">CSV, for spreadsheets</MudMenuItem>
+        <MudMenuItem Href="@AuditDownloadLink.Url("jsonl", Query()).ToString()" download="">JSON Lines, for tools</MudMenuItem>
     </MudMenu>
 </MudStack>
 

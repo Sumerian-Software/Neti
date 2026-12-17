@@ -11,7 +11,6 @@ using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
 using Neti.Abstractions.Web;
-using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Connections;
 
@@ -22,7 +21,7 @@ internal static class StartConnect {
             .RequireAuthorization(NetiAuthorization.AccountPolicy).RequireRateLimiting(ConnectionsModule.RateLimitPolicy);
 
     public static async Task<IResult> HandleAsync(
-        string server, HttpContext http, IMcpServerDirectory directory, UpstreamDiscovery discovery, UpstreamClients clients,
+        string server, HttpContext http, RegistryServers directory, UpstreamDiscovery discovery, UpstreamClients clients,
         ISecretProtector protector, IDataProtectionProvider dataProtection, ConnectionUrls urls, IAuditWriter audit,
         IOptions<ConnectionsOptions> options, TimeProvider time) {
         var ct = http.RequestAborted;

@@ -1,8 +1,8 @@
-using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
+using Wolverine;
+using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Security;
 using Neti.Modules.Access.Contracts;
-using Wolverine;
 
 namespace Neti.Modules.Access;
 
@@ -51,26 +51,21 @@ internal static class RoleRules {
 public static class CreateRoleHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        CreateRole command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        CreateRole command, AccessDbContext db, AccessStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
         if (RoleRules.Invalid(command.Settings) is { } error) {
-            return AccessResult.Fail(error);
+            return audit.Refuse(error);
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        RoleRecord record;
-        await using (db.ConfigureAwait(false)) {
-            var names = await db.Roles.Select(r => r.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
-            if (names.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
-                return AccessResult.Fail("Another role already has that name.");
-            }
-            var now = store.Time.GetUtcNow();
-            var who = AccessChanges.Who(command.Actor);
-            record = new RoleRecord { Id = Guid.CreateVersion7(), CreatedAt = now, CreatedBy = who, UpdatedAt = now, UpdatedBy = who };
-            RoleRules.Apply(record, command.Settings);
-            db.Roles.Add(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var names = await db.Roles.Select(r => r.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (names.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
+            return audit.Refuse("Another role already has that name.");
         }
-        await AccessChanges.ChangedAsync(audit, messaging, "access.role.created", command.Actor, record.Name, RoleRules.Describe(record), cancellationToken)
-            .ConfigureAwait(false);
+        var now = store.Time.GetUtcNow();
+        var who = AccessChanges.Who(command.Actor);
+        var record = new RoleRecord { Id = Guid.CreateVersion7(), CreatedAt = now, CreatedBy = who, UpdatedAt = now, UpdatedBy = who };
+        RoleRules.Apply(record, command.Settings);
+        db.Roles.Add(record);
+        audit.Changed(record.Name, RoleRules.Describe(record));
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 }
@@ -79,32 +74,28 @@ public static class CreateRoleHandler {
 public static class UpdateRoleHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        UpdateRole command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        UpdateRole command, AccessDbContext db, AccessStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
         if (RoleRules.Invalid(command.Settings) is { } error) {
-            return AccessResult.Fail(error);
+            return audit.Refuse(error);
         }
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        RoleRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Roles.FirstOrDefaultAsync(r => r.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return AccessResult.Fail("That role no longer exists.");
-            }
-            var others = await db.Roles.Where(r => r.Id != command.Id).Select(r => r.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
-            if (others.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
-                return AccessResult.Fail("Another role already has that name.");
-            }
-            RoleRules.Apply(record, command.Settings);
-            record.UpdatedAt = store.Time.GetUtcNow();
-            record.UpdatedBy = AccessChanges.Who(command.Actor);
-            try {
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            } catch (DbUpdateConcurrencyException) {
-                return AccessResult.Fail("Someone else changed this role; reload and try again.");
-            }
+        var record = await db.Roles.FirstOrDefaultAsync(r => r.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            return audit.Refuse("That role no longer exists.");
         }
-        await AccessChanges.ChangedAsync(audit, messaging, "access.role.changed", command.Actor, record.Name, RoleRules.Describe(record), cancellationToken)
-            .ConfigureAwait(false);
+        var others = await db.Roles.Where(r => r.Id != command.Id).Select(r => r.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (others.Contains(command.Settings.Name.Trim(), StringComparer.OrdinalIgnoreCase)) {
+            return audit.Refuse("Another role already has that name.");
+        }
+        RoleRules.Apply(record, command.Settings);
+        record.UpdatedAt = store.Time.GetUtcNow();
+        record.UpdatedBy = AccessChanges.Who(command.Actor);
+        try {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        } catch (DbUpdateConcurrencyException) {
+            return audit.Refuse("Someone else changed this role; reload and try again.");
+        }
+        audit.Changed(record.Name, RoleRules.Describe(record));
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 }
@@ -113,18 +104,15 @@ public static class UpdateRoleHandler {
 public static class DeleteRoleHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
-        DeleteRole command, AccessStore store, IAuditWriter audit, IMessageContext messaging, CancellationToken cancellationToken) {
-        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        RoleRecord? record;
-        await using (db.ConfigureAwait(false)) {
-            record = await db.Roles.FirstOrDefaultAsync(r => r.Id == command.Id, cancellationToken).ConfigureAwait(false);
-            if (record is null) {
-                return AccessResult.Ok();
-            }
-            db.Roles.Remove(record);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        DeleteRole command, AccessDbContext db, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        var record = await db.Roles.FirstOrDefaultAsync(r => r.Id == command.Id, cancellationToken).ConfigureAwait(false);
+        if (record is null) {
+            audit.Unchanged();
+            return AccessResult.Ok();
         }
-        await AccessChanges.ChangedAsync(audit, messaging, "access.role.deleted", command.Actor, record.Name, null, cancellationToken).ConfigureAwait(false);
+        db.Roles.Remove(record);
+        audit.Changed(record.Name);
+        await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
 }

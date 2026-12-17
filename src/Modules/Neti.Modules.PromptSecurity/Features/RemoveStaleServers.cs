@@ -7,7 +7,7 @@ namespace Neti.Modules.PromptSecurity;
 public static class PromptSecurityCleanupHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task Handle(
-        McpServersChanged message, IMcpServerDirectory directory, PromptSecurityStore store, PolicyCache policies,
+        McpServersChanged message, RegistryServers directory, PromptSecurityStore store, PolicyCache policies,
         CancellationToken cancellationToken) {
         var ids = (await directory.ListAsync(cancellationToken).ConfigureAwait(false)).Select(s => s.Id).ToList();
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);

@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Neti.Modules.Access.Contracts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
@@ -75,7 +74,7 @@ internal sealed class WebSignIn {
     }
 
     private async Task<IResult> StartAsync(HttpContext http, ProviderRegistry providers) {
-        if (!await http.RequestServices.GetRequiredService<IOwnership>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
+        if (!await http.RequestServices.GetRequiredService<AccessQueries>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
             return AdministratorsOnly
                 ? Results.Redirect(FirstTimeSetup.Path)
                 : HtmlPage.Message(http, "Neti isn't set up yet", "Nobody can sign in until an administrator finishes first-time setup.",
@@ -166,7 +165,7 @@ internal sealed class WebSignIn {
         }
         await SignIns.RecordAsync(http, provider, user, principal).ConfigureAwait(false);
         var administrator = options.Administrators.IsAdministrator(user.Subject, principal)
-            || (AdministratorsOnly && (await http.RequestServices.GetRequiredService<IPermissions>().ForAsync(user.Subject, ct).ConfigureAwait(false)).Any)
+            || (AdministratorsOnly && (await http.RequestServices.GetRequiredService<AccessQueries>().ForAsync(user.Subject, ct).ConfigureAwait(false)).Any)
 ;
         if (AdministratorsOnly && !administrator) {
             await Denied(audit, user.Subject, user.Name, "not_administrator", ct).ConfigureAwait(false);

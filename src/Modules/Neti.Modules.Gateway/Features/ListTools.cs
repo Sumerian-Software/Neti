@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using Neti.Modules.Access.Contracts;
-using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
 
@@ -11,7 +10,7 @@ namespace Neti.Modules.Gateway;
 /// <summary>tools/list: every enabled server's tools as <c>&lt;server&gt;__&lt;tool&gt;</c>, as the calling user sees them.</summary>
 internal static partial class ListTools {
     public static async ValueTask<ListToolsResult> HandleAsync(
-        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, IAccessPolicy policy, ClaimsPrincipal? user,
+        BackendSessions sessions, ConnectionsClient connections, ScannerClient scanner, AccessRules policy, ClaimsPrincipal? user,
         string? clientName, CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var caller = ContentScanning.Caller.From(user, clientName);
@@ -28,7 +27,7 @@ internal static partial class ListTools {
     }
 
     private static async Task<IEnumerable<Tool>> ListOneAsync(
-        BackendSessions sessions, IUserConnections connections, IAccessPolicy policy, BackendSessions.ServerEntry server, string? subject,
+        BackendSessions sessions, ConnectionsClient connections, AccessRules policy, BackendSessions.ServerEntry server, string? subject,
         CancellationToken cancellationToken) {
         var info = server.Info;
         try {
@@ -56,7 +55,7 @@ internal static partial class ListTools {
     }
 
     private static async Task<IEnumerable<Tool>> OfferedAsync(
-        IAccessPolicy policy, McpServerInfo info, IReadOnlyList<Tool> tools, CancellationToken cancellationToken) {
+        AccessRules policy, McpServerInfo info, IReadOnlyList<Tool> tools, CancellationToken cancellationToken) {
         await policy.RecordToolsAsync(info.Id, [.. tools.Select(t => (t.Name, t.Description))], cancellationToken).ConfigureAwait(false);
         var offered = new List<Tool>(tools.Count);
         foreach (var tool in tools) {

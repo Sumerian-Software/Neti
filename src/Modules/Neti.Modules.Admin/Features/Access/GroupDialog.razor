@@ -142,7 +142,7 @@
     }
 
     [Inject]
-    private IAccessDirectory Directory { get; set; } = null!;
+    private AccessDirectoryClient Directory { get; set; } = null!;
 
     private async Task<Guid?> GroupIdAsync() => Group?.Id
         ?? (await Directory.ListGroupsAsync(CancellationToken.None)).FirstOrDefault(g => string.Equals(g.Name, _name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id;

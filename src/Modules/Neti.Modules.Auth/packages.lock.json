@@ -360,10 +360,36 @@
         "resolved": "1.7.4",
         "contentHash": "2VJGKUdPjA59aqv/ehvBS+oVoFQqqsiVZlbcyDmuwypgy96Ss1/b8U13Yufk0TXtzveMWAPQAfnZzH+bs1r7Vw=="
       },
+      "Weasel.Core": {
+        "type": "Transitive",
+        "resolved": "10.0.2",
+        "contentHash": "8vRwfnlz+KlsYOpikbNeazhvbWS5Q9Ja7YNnahq1aeAf9OEuOocjAYPUGRHjUR5XLGzplGxNaybQkGG7gbpmXg==",
+        "dependencies": {
+          "JasperFx": "3.20.1"
+        }
+      },
+      "Weasel.EntityFrameworkCore": {
+        "type": "Transitive",
+        "resolved": "10.0.2",
+        "contentHash": "gQedrU2x7HPuCXdqvwcbFD2gUQfUnFgIFIvejoLKjtPrwkLl2RuHlKAXloQKoj6eSXtrnvCaNn5drzS3PLy55A==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Relational": "11.0.0",
+          "Weasel.Core": "10.0.2"
+        }
+      },
       "WolverineFx.Analyzers": {
         "type": "Transitive",
         "resolved": "7.0.2",
         "contentHash": "oTvK1Q2uLwRkl094mJmm/TNq/k6HBnBfCbJZ9B49lJb/T2qvP2U+5PTBCugDDvQlsIHXGUk0lgFdh2i1Xs7BSg=="
+      },
+      "WolverineFx.RDBMS": {
+        "type": "Transitive",
+        "resolved": "7.0.2",
+        "contentHash": "gPm+c1z3LnC17/xCuS5dzX76t82tf/dSpq7DjLXHWIMfveuaXY2AtIatGJ6eUP14kljV0LkffDFhFBK3RZfrxw==",
+        "dependencies": {
+          "Weasel.Core": "10.0.2",
+          "WolverineFx": "7.0.2"
+        }
       },
       "neti.abstractions": {
         "type": "Project"
@@ -374,11 +400,19 @@
           "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
+      "neti.modules.auth.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
       "neti.persistence": {
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Relational": "[11.0.1, )",
-          "Npgsql.EntityFrameworkCore.PostgreSQL": "[11.0.0, )"
+          "Neti.Abstractions": "[0.0.0-dev, )",
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[11.0.0, )",
+          "WolverineFx.EntityFrameworkCore": "[7.0.2, )"
         }
       },
       "Microsoft.Bcl.Cryptography": {
@@ -415,6 +449,21 @@
           "Microsoft.EntityFrameworkCore": "[11.0.0, 12.0.0)",
           "Microsoft.EntityFrameworkCore.Relational": "[11.0.0, 12.0.0)",
           "Npgsql": "11.0.0"
+        }
+      },
+      "WolverineFx.EntityFrameworkCore": {
+        "type": "CentralTransitive",
+        "requested": "[7.0.2, )",
+        "resolved": "7.0.2",
+        "contentHash": "Eau6TOX0pdVDm+CjZTlxsh56MsqCMClvyNX6UzhzvE3aJ+6C0E1Wf2ALEGSUlkps61slkebZ1tszuXhJAkIX3w==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp.Workspaces": "5.9.0",
+          "Microsoft.CodeAnalysis.Workspaces.MSBuild": "5.9.0",
+          "Microsoft.EntityFrameworkCore": "11.0.0",
+          "Microsoft.EntityFrameworkCore.Design": "11.0.0",
+          "Microsoft.EntityFrameworkCore.Relational": "11.0.0",
+          "Weasel.EntityFrameworkCore": "10.0.2",
+          "WolverineFx.RDBMS": "7.0.2"
         }
       }
     }

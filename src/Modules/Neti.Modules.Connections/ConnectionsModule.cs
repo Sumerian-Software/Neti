@@ -11,7 +11,6 @@ using Microsoft.Extensions.Options;
 using Neti.Abstractions.Modules;
 using Neti.Abstractions.Security;
 using Neti.Abstractions.Web;
-using Neti.Modules.Connections.Contracts;
 using Neti.Modules.Registry.Contracts;
 using Neti.Persistence;
 
@@ -61,6 +60,7 @@ public sealed class ConnectionsModule : INetiModule {
 
         services.AddSingleton(sp => new ConnectionsStore(sp.GetRequiredService<IDbContextFactory<ConnectionsDbContext>>()));
         services.AddSingleton(new UserTokenCache());
+        services.AddSingleton<RegistryServers>();
         services.AddSingleton<UpstreamHttp>();
         services.AddSingleton<UpstreamDiscovery>();
         services.AddSingleton<UpstreamTokens>();

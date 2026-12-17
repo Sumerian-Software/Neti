@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Modules;
-using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Persistence;
 
 namespace Neti.Modules.PromptSecurity;
@@ -28,6 +27,7 @@ public sealed class PromptSecurityModule : INetiModule {
             .ValidateOnStart();
         services.AddModuleDbContext<PromptSecurityDbContext>(configuration, PromptSecurityDbContext.Schema);
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<RegistryServers>();
         services.AddSingleton(sp => new PromptSecurityStore(sp.GetRequiredService<IDbContextFactory<PromptSecurityDbContext>>()));
         services.AddSingleton(sp => new PolicyCache(
             sp.GetRequiredService<PromptSecurityStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptions<PromptSecurityOptions>>()));

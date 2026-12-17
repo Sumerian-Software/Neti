@@ -8,34 +8,15 @@ using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
 using Neti.Modules.Audit.Contracts;
 
-namespace Neti.Modules.Admin;
+namespace Neti.Modules.Audit;
 
 /// <summary>Streams the filtered audit trail as CSV or JSON Lines, oldest first, and records who downloaded what.</summary>
 internal static class AuditDownload {
-    public const string Path = "/admin/audit/download";
-
     private static readonly string[] Header =
         ["id", "time", "action", "outcome", "actor", "actor_name", "client_id", "target", "reason", "duration_ms", "trace_id"];
 
     public static void Map(IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet(Path, DownloadAsync).RequireAuthorization(NetiPermissions.Policy(NetiPermissions.AuditDownload)).ExcludeFromDescription();
-
-    /// <summary>The download link for the given filters.</summary>
-    public static string Url(string format, AuditQuery query) {
-        var parts = new List<string> { $"format={format}" };
-        void Add(string name, string? value) {
-            if (!string.IsNullOrWhiteSpace(value)) {
-                parts.Add($"{name}={Uri.EscapeDataString(value.Trim())}");
-            }
-        }
-        Add("action", query.Action);
-        Add("actor", query.Actor);
-        Add("target", query.Target);
-        Add("outcome", query.Outcome?.ToString());
-        Add("from", query.From?.ToString("O", CultureInfo.InvariantCulture));
-        Add("to", query.To?.ToString("O", CultureInfo.InvariantCulture));
-        return $"{Path}?{string.Join('&', parts)}";
-    }
+        endpoints.MapGet(AuditDownloadLink.Path, DownloadAsync).RequireAuthorization(NetiPermissions.Policy(NetiPermissions.AuditDownload)).ExcludeFromDescription();
 
     private static async Task DownloadAsync(HttpContext http, IAuditLog log, IAuditWriter audit, TimeProvider time) {
         var q = http.Request.Query;

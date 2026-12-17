@@ -10,12 +10,7 @@ using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Neti.Abstractions.Modules;
-using Neti.Modules.Access.Contracts;
-using Neti.Modules.Gateway.Contracts;
 using Neti.Abstractions.Security;
-using Neti.Modules.Connections.Contracts;
-using Neti.Modules.PromptSecurity.Contracts;
-using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Gateway;
 
@@ -45,12 +40,19 @@ public sealed class GatewayModule : INetiModule {
         services.AddSingleton<McpRateLimit>();
         services.AddOptions<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>()
             .Configure<IServiceProvider>((o, sp) => o.AddPolicy(McpRateLimit.Policy, sp.GetRequiredService<McpRateLimit>()));
+        services.AddSingleton<RegistryClient>();
+        services.AddSingleton<ConnectionsClient>();
+        services.AddSingleton<ScannerClient>();
+        services.AddSingleton<AccessRules>();
+        services.AddSingleton<AccessClient>();
+        services.AddSingleton<AuditClient>();
+        services.AddSingleton<PromptSecurityClient>();
         services.AddSingleton(sp => new BackendHealth(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IServerHealth>(sp => sp.GetRequiredService<BackendHealth>());
         services.AddSingleton(sp => new BackendSessions(
-            sp.GetRequiredService<IMcpServerDirectory>(),
-            sp.GetRequiredService<IMcpServerSecrets>(),
-            sp.GetRequiredService<IUserConnections>(),
+            sp.GetRequiredService<RegistryClient>(),
+            sp.GetRequiredService<RegistryClient>(),
+            sp.GetRequiredService<ConnectionsClient>(),
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>(),
@@ -126,15 +128,15 @@ public sealed class GatewayModule : INetiModule {
         FullListAsync(context.Services, context.User, context.Server.ClientInfo?.Name, ct);
 
     private static async ValueTask<ListToolsResult> FullListAsync(IServiceProvider? services, System.Security.Claims.ClaimsPrincipal? user, string? client, CancellationToken ct) {
-        var result = await ListTools.HandleAsync(Service<BackendSessions>(services), Service<IUserConnections>(services), Service<IPromptScanner>(services),
-            Service<IAccessPolicy>(services), user, client, ct).ConfigureAwait(false);
+        var result = await ListTools.HandleAsync(Service<BackendSessions>(services), Service<ConnectionsClient>(services), Service<ScannerClient>(services),
+            Service<AccessRules>(services), user, client, ct).ConfigureAwait(false);
         result.Tools = [.. result.Tools, .. await NetiTools.ListAsync(services!, user, ct).ConfigureAwait(false)];
         return result;
     }
 
     private static ValueTask<CallToolResult> RealCallAsync(RequestContext<CallToolRequestParams> context, CallToolRequestParams request, CancellationToken ct) =>
-        NetiTools.IsNeti(request.Name) ? NetiTools.CallAsync(context.Services!, context.User, request, ct) : CallTool.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
-            Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, request,
+        NetiTools.IsNeti(request.Name) ? NetiTools.CallAsync(context.Services!, context.User, request, ct) : CallTool.HandleAsync(Service<BackendSessions>(context.Services), Service<ConnectionsClient>(context.Services), Service<ScannerClient>(context.Services),
+            Service<AccessRules>(context.Services), context.User, context.Server.ClientInfo?.Name, request,
             context.Server.ClientCapabilities?.Elicitation?.Url is not null, context.Server, ct);
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

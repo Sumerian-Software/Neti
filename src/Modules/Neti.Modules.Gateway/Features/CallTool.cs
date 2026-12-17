@@ -7,9 +7,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
-using Neti.Modules.Access.Contracts;
 using Neti.Modules.Connections.Contracts;
-using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Gateway;
@@ -17,7 +15,7 @@ namespace Neti.Modules.Gateway;
 /// <summary>tools/call: routes <c>&lt;server&gt;__&lt;tool&gt;</c> to the server, as the calling user where the server acts as them.</summary>
 internal static partial class CallTool {
     public static async ValueTask<CallToolResult> HandleAsync(
-        BackendSessions sessions, IUserConnections connections, IPromptScanner scanner, IAccessPolicy policy, ClaimsPrincipal? user,
+        BackendSessions sessions, ConnectionsClient connections, ScannerClient scanner, AccessRules policy, ClaimsPrincipal? user,
         string? clientName, CallToolRequestParams request, bool urlElicitation, McpServer client, CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var separator = request.Name.IndexOf(McpServerNames.ToolSeparator, StringComparison.Ordinal);
@@ -63,7 +61,7 @@ internal static partial class CallTool {
                 return ConnectTools.Error($"The sign-in service of \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
             }
             if (access.State != ConnectionState.Connected) {
-                return ConnectTools.ConnectionRequired(connections, info, access.State, forwarded.Name, urlElicitation);
+                return await ConnectTools.ConnectionRequiredAsync(connections, info, access.State, forwarded.Name, urlElicitation, cancellationToken).ConfigureAwait(false);
             }
             backend = sessions.UserBackend(info, subject);
             if (forwarded.Name == ConnectTools.ConnectTool && !await HasToolAsync(backend, ConnectTools.ConnectTool, cancellationToken).ConfigureAwait(false)) {
@@ -100,7 +98,7 @@ internal static partial class CallTool {
             if (subject is not null) {
                 var access = await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false);
                 if (access is { State: not ConnectionState.Connected }) {
-                    return ConnectTools.ConnectionRequired(connections, info, access.State, forwarded.Name, urlElicitation);
+                    return await ConnectTools.ConnectionRequiredAsync(connections, info, access.State, forwarded.Name, urlElicitation, cancellationToken).ConfigureAwait(false);
                 }
             }
             LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);

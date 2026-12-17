@@ -7,7 +7,6 @@ using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
 using Neti.Modules.Access.Contracts;
 using Neti.Modules.Audit.Contracts;
-using Neti.Modules.Gateway.Contracts;
 using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Registry.Contracts;
 
@@ -52,7 +51,7 @@ internal static class NetiTools {
         new("destination_status", NetiPermissions.AuditRead,
             "Where the audit log is exported: each destination's status, backlog and last error.",
             """{"type":"object","properties":{}}""",
-            async c => await c.Service<IAuditExportStatus>().ListAsync(c.Ct).ConfigureAwait(false)),
+            async c => await c.Service<AuditClient>().ListExportsAsync(c.Ct).ConfigureAwait(false)),
         new("list_servers", NetiPermissions.ServersRead,
             "The MCP servers behind Neti: enabled, how Neti authenticates, health on this node, and who may use them.",
             """{"type":"object","properties":{}}""",
@@ -89,7 +88,7 @@ internal static class NetiTools {
         if (user?.FindFirst(NetiClaims.Subject)?.Value is not { } subject) {
             return [];
         }
-        var held = await services.GetRequiredService<IPermissions>().ForAsync(subject, ct).ConfigureAwait(false);
+        var held = await services.GetRequiredService<AccessClient>().ForAsync(subject, ct).ConfigureAwait(false);
         return Tools.Where(t => held.Has(t.Permission)).Select(t => new Tool {
             Name = McpServerNames.Reserved + McpServerNames.ToolSeparator + t.Name,
             Title = "Neti: " + t.Name.Replace('_', ' '),
@@ -103,7 +102,7 @@ internal static class NetiTools {
         var name = request.Name[(McpServerNames.Reserved.Length + McpServerNames.ToolSeparator.Length)..];
         var tool = Tools.FirstOrDefault(t => t.Name == name);
         var subject = user?.FindFirst(NetiClaims.Subject)?.Value;
-        var held = subject is null ? null : await services.GetRequiredService<IPermissions>().ForAsync(subject, ct).ConfigureAwait(false);
+        var held = subject is null ? null : await services.GetRequiredService<AccessClient>().ForAsync(subject, ct).ConfigureAwait(false);
         if (tool is null || held is null || !held.Has(tool.Permission)) {
             if (tool is not null) {
                 ToolCallAudit.Deny("permission_missing");
@@ -120,7 +119,7 @@ internal static class NetiTools {
 
     private static async ValueTask<object> SearchAuditAsync(Context c) {
         var limit = c.Int("limit", 25, MaxRows);
-        var page = await c.Service<IAuditLog>().QueryAsync(new AuditQuery(
+        var page = await c.Service<AuditClient>().QueryAsync(new AuditQuery(
             c.Text("action"), c.Text("who"), c.Text("target"), Outcome(c.Text("outcome")), c.Time("since"), c.Time("until"),
             c.Int("offset", 0, 100_000), Math.Max(1, limit)), c.Ct).ConfigureAwait(false);
         return new { total = page.Total, events = page.Entries.Select(e => new {
@@ -135,7 +134,7 @@ internal static class NetiTools {
         var query = new AuditQuery(Action: c.Text("action") ?? "mcp.tool.call", From: since, To: c.Time("until"));
         var counts = new Dictionary<string, (int Total, int Failed, int Denied)>(StringComparer.Ordinal);
         var seen = 0;
-        await foreach (var e in c.Service<IAuditLog>().StreamAsync(query, c.Ct).ConfigureAwait(false)) {
+        await foreach (var e in c.Service<AuditClient>().StreamAsync(query, c.Ct).ConfigureAwait(false)) {
             if (++seen > MaxSummaryEvents) {
                 break;
             }
@@ -156,11 +155,11 @@ internal static class NetiTools {
     }
 
     private static async ValueTask<object> ListServersAsync(Context c) {
-        var servers = await c.Service<IMcpServerDirectory>().ListAsync(c.Ct).ConfigureAwait(false);
+        var servers = await c.Service<RegistryClient>().ListAsync(c.Ct).ConfigureAwait(false);
         var health = c.Service<IServerHealth>().Snapshot();
         var showAccess = c.Held.Has(NetiPermissions.AccessRead);
-        var access = showAccess ? (await c.Service<IAccessDirectory>().ListServersAsync(c.Ct).ConfigureAwait(false)).ToDictionary(a => a.ServerId) : [];
-        var groups = showAccess ? (await c.Service<IAccessDirectory>().ListGroupsAsync(c.Ct).ConfigureAwait(false)).ToDictionary(g => g.Id, g => g.Name) : [];
+        var access = showAccess ? (await c.Service<AccessClient>().ListServersAsync(c.Ct).ConfigureAwait(false)).ToDictionary(a => a.ServerId) : [];
+        var groups = showAccess ? (await c.Service<AccessClient>().ListGroupsAsync(c.Ct).ConfigureAwait(false)).ToDictionary(g => g.Id, g => g.Name) : [];
         return servers.Select(s => new {
             s.Name, s.DisplayName, url = s.Url.GetLeftPart(UriPartial.Path), s.Enabled, auth = s.Auth.Mode.ToString(),
             health = health.GetValueOrDefault(s.Name) is { } h ? new { state = h.State.ToString(), h.LastSuccessAt, h.LastError, h.ConsecutiveFailures, node = h.Node } : null,
@@ -171,7 +170,7 @@ internal static class NetiTools {
 
     private static async ValueTask<object> ListServerToolsAsync(Context c) {
         var server = await ServerAsync(c).ConfigureAwait(false);
-        var tools = await c.Service<IAccessDirectory>().ListToolsAsync(server.Id, c.Ct).ConfigureAwait(false);
+        var tools = await c.Service<AccessClient>().ListToolsAsync(server.Id, c.Ct).ConfigureAwait(false);
         return tools.Select(t => new {
             name = server.Name + McpServerNames.ToolSeparator + t.Name, t.Offered, choice = t.Choice, t.FirstSeenAt,
             description = Clip(t.Override.Description ?? t.Description, 300), overridden = t.Override.IsSet ? t.Override : null,
@@ -179,20 +178,20 @@ internal static class NetiTools {
     }
 
     private static async ValueTask<object> SecurityStatusAsync(Context c) {
-        var queries = c.Service<IPromptSecurityQueries>();
+        var queries = c.Service<PromptSecurityClient>();
         var settings = await queries.GetSettingsAsync(c.Ct).ConfigureAwait(false);
         var summary = await queries.GetSummaryAsync(DateTimeOffset.UtcNow.AddDays(-1), c.Ct).ConfigureAwait(false);
         return new {
             mode = settings.Mode.ToString(), failMode = settings.FailMode.ToString(), settings.ModeChangedAt, settings.ModeChangedBy,
             serverOverrides = settings.Servers.Where(s => s.Mode is not null).Select(s => new { s.Server, mode = s.Mode.ToString() }),
             enabledRules = settings.Rules.Count(r => r.Enabled), exceptions = settings.Allowances.Count,
-            scanner = queries.Health, last24Hours = summary,
+            scanner = await queries.HealthAsync(c.Ct).ConfigureAwait(false), last24Hours = summary,
         };
     }
 
     private static async ValueTask<object> ListDetectionsAsync(Context c) {
         Guid? serverId = c.Text("server") is { } name ? (await ServerAsync(c, name).ConfigureAwait(false)).Id : null;
-        var page = await c.Service<IPromptSecurityQueries>().ListDetectionsAsync(new DetectionQuery(
+        var page = await c.Service<PromptSecurityClient>().ListDetectionsAsync(new DetectionQuery(
             c.Time("since") ?? DateTimeOffset.UtcNow.AddDays(-7), Status: Parse<DetectionStatus>(c.Text("status")),
             Severities: Parse<Risk>(c.Text("severity")) is { } risk ? [risk] : null, ServerId: serverId, Search: c.Text("search"),
             Take: Math.Max(1, c.Int("limit", 25, MaxRows))), c.Ct).ConfigureAwait(false);
@@ -208,7 +207,7 @@ internal static class NetiTools {
         if (!Guid.TryParse(c.Text("id"), out var id)) {
             throw new ArgumentException("Give the detection id from list_detections.");
         }
-        var page = await c.Service<IPromptSecurityQueries>().ListDetectionsAsync(
+        var page = await c.Service<PromptSecurityClient>().ListDetectionsAsync(
             new DetectionQuery(DateTimeOffset.MinValue, Id: id, Take: 1), c.Ct).ConfigureAwait(false);
         return page.Items.Count > 0 && page.Items[0] is { } d
             ? d with { Excerpt = Clip(d.Excerpt, 2000)!, Match = Clip(d.Match, 500)! }
@@ -216,9 +215,9 @@ internal static class NetiTools {
     }
 
     private static async ValueTask<object> ListPeopleAsync(Context c) {
-        var groups = (await c.Service<IAccessDirectory>().ListGroupsAsync(c.Ct).ConfigureAwait(false)).ToDictionary(g => g.Id, g => g.Name);
+        var groups = (await c.Service<AccessClient>().ListGroupsAsync(c.Ct).ConfigureAwait(false)).ToDictionary(g => g.Id, g => g.Name);
         var search = c.Text("search");
-        var people = await c.Service<IAccessDirectory>().ListPeopleAsync(c.Ct).ConfigureAwait(false);
+        var people = await c.Service<AccessClient>().ListPeopleAsync(c.Ct).ConfigureAwait(false);
         return people
             .Where(p => search is null || (p.Name ?? "").Contains(search, StringComparison.OrdinalIgnoreCase) || p.Subject.Contains(search, StringComparison.OrdinalIgnoreCase))
             .Take(MaxRows)
@@ -226,8 +225,8 @@ internal static class NetiTools {
     }
 
     private static async ValueTask<object> ListGroupsAsync(Context c) {
-        var directory = c.Service<IAccessDirectory>();
-        var servers = (await c.Service<IMcpServerDirectory>().ListAsync(c.Ct).ConfigureAwait(false)).ToDictionary(s => s.Id, s => s.Name);
+        var directory = c.Service<AccessClient>();
+        var servers = (await c.Service<RegistryClient>().ListAsync(c.Ct).ConfigureAwait(false)).ToDictionary(s => s.Id, s => s.Name);
         var access = await directory.ListServersAsync(c.Ct).ConfigureAwait(false);
         return (await directory.ListGroupsAsync(c.Ct).ConfigureAwait(false)).Select(g => new {
             g.Name, g.Description, people = g.Subjects, claimRules = g.Claims.Select(r => $"{r.Claim} = {r.Value}"),
@@ -237,7 +236,7 @@ internal static class NetiTools {
 
     private static async ValueTask<McpServerInfo> ServerAsync(Context c, string? name = null) {
         name ??= c.Text("server") ?? throw new ArgumentException("Give a server name.");
-        var servers = await c.Service<IMcpServerDirectory>().ListAsync(c.Ct).ConfigureAwait(false);
+        var servers = await c.Service<RegistryClient>().ListAsync(c.Ct).ConfigureAwait(false);
         return servers.FirstOrDefault(s => s.Name == name)
             ?? throw new ArgumentException($"No server is named \"{name}\". Servers: {string.Join(", ", servers.Select(s => s.Name))}.");
     }
