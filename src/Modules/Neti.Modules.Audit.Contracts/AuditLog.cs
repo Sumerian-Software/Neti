@@ -25,7 +25,8 @@ public sealed record AuditQuery(
     DateTimeOffset? From = null,
     DateTimeOffset? To = null,
     int Skip = 0,
-    int Take = 50);
+    int Take = 50,
+    IReadOnlyList<string>? ExcludeReasons = null);
 
 /// <summary>One page of audit events, newest first.</summary>
 public sealed record AuditPage(IReadOnlyList<AuditEntry> Entries, int Total);

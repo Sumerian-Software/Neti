@@ -2,7 +2,7 @@
 <MudTd DataLabel="Action">
     <button type="button" class="neti-row-link" @onclick="() => Open.InvokeAsync(Entry)" @onclick:stopPropagation="true"><code>@Entry.Action</code></button>
 </MudTd>
-<MudTd DataLabel="Outcome"><MudChip T="string" Size="Size.Small" Color="@AuditTable.OutcomeColor(Entry.Outcome)">@Entry.Outcome</MudChip></MudTd>
+<MudTd DataLabel="Outcome"><OutcomeChip Entry="Entry" /></MudTd>
 <MudTd DataLabel="Who">
     @(Entry.ActorName ?? Entry.Actor)
     @if (Entry.ClientId is { } client) {
@@ -11,7 +11,10 @@
 </MudTd>
 <MudTd DataLabel="Target and reason" Class="neti-audit-detail">
     @Entry.Target
-    @if (AuditView.Reason(Entry.Reason) is { } reason) {
+    @if (AuditView.Meaning(Entry.Reason) is { } meaning) {
+        <MudText Typo="Typo.body2" Class="d-block">@meaning</MudText>
+        <MudText Typo="Typo.caption" Class="d-block neti-code-caption">@Entry.Reason</MudText>
+    } else if (AuditView.Reason(Entry.Reason) is { } reason) {
         <MudText Typo="Typo.caption" Class="d-block">@reason</MudText>
     }
 </MudTd>

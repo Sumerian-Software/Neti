@@ -6,11 +6,11 @@
             <SeverityChip Severity="Detection.Severity" />
             <MudText Typo="Typo.h6">@Detection.Rule</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                · @PromptSecurityView.Label(Detection.Status)@(Count > 1 ? $" · {Count} identical" : "")
+                · @PromptSecurityView.Label(Detection.Status)@(Count > 1 ? $" · {Count} identical hits, decided together" : "")
             </MudText>
             <MudSpacer />
             @if (Total > 1) {
-                <MudText Typo="Typo.caption">@Position of @Total</MudText>
+                <MudText Typo="Typo.caption">Detection @Position of @Total</MudText>
             }
         </MudStack>
     </TitleContent>

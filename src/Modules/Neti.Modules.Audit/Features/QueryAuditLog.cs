@@ -55,16 +55,21 @@ internal sealed class PostgresAuditLog(IDbContextFactory<AuditDbContext> databas
         }
         if (!string.IsNullOrWhiteSpace(query.Target)) {
             var target = $"%{Escape(query.Target)}%";
-            events = events.Where(e => EF.Functions.ILike(e.Target!, target, "\\") || EF.Functions.ILike(e.ClientId!, target, "\\"));
+            events = events.Where(e => EF.Functions.ILike(e.Target!, target, "\\") || EF.Functions.ILike(e.ClientId!, target, "\\")
+                || EF.Functions.ILike(e.Reason!, target, "\\"));
         }
         if (query.Outcome is { } outcome) {
             var value = outcome.ToString();
             events = events.Where(e => e.Outcome == value);
         }
-        if (query.From is { } from) {
+        if (query.ExcludeReasons is { Count: > 0 } excluded) {
+            var reasons = excluded.ToList();
+            events = events.Where(e => e.Reason == null || !reasons.Contains(e.Reason));
+        }
+        if (query.From?.ToUniversalTime() is { } from) {
             events = events.Where(e => e.OccurredAt >= from);
         }
-        if (query.To is { } to) {
+        if (query.To?.ToUniversalTime() is { } to) {
             events = events.Where(e => e.OccurredAt < to);
         }
         return events;

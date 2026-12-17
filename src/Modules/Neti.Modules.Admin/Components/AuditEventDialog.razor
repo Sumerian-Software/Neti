@@ -5,11 +5,18 @@
     <DialogContent>
         <dl class="neti-facts">
             <dt>When</dt><dd>@AuditView.When(Entry.OccurredAt)</dd>
-            <dt>Outcome</dt><dd><MudChip T="string" Size="Size.Small" Color="@AuditTable.OutcomeColor(Entry.Outcome)">@Entry.Outcome</MudChip></dd>
+            <dt>Outcome</dt><dd><OutcomeChip Entry="Entry" /></dd>
             <dt>Who</dt><dd>@(Entry.ActorName ?? "—")@if (Entry.Actor is { } actor) {<MudText Typo="Typo.caption" Class="d-block"><code>@actor</code></MudText>}</dd>
             <dt>Client</dt><dd>@if (Entry.ClientId is { } client) {<code>@client</code>} else {<span>—</span>}</dd>
             <dt>Target</dt><dd>@(Entry.Target ?? "—")</dd>
-            <dt>Reason</dt><dd style="white-space:pre-wrap">@(Entry.Reason ?? "—")</dd>
+            <dt>Reason</dt>
+            <dd style="white-space:pre-wrap">
+                @if (AuditView.Meaning(Entry.Reason) is { } meaning) {
+                    @meaning<br /><code>@Entry.Reason</code>
+                } else {
+                    @(Entry.Reason ?? "—")
+                }
+            </dd>
             @if (AuditView.Duration(Entry) is { } ms) {
                 <dt>Took</dt><dd>@ms</dd>
             }

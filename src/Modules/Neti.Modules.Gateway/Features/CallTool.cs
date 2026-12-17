@@ -16,7 +16,8 @@ namespace Neti.Modules.Gateway;
 internal static partial class CallTool {
     public static async ValueTask<CallToolResult> HandleAsync(
         BackendSessions sessions, ConnectionsClient connections, ScannerClient scanner, AccessRules policy, ClaimsPrincipal? user,
-        string? clientName, CallToolRequestParams request, bool urlElicitation, McpServer client, CancellationToken cancellationToken) {
+        string? clientName, CallToolRequestParams request, bool urlElicitation, McpServer client, ApprovalsClient approvals, ApprovalWaiters waiters,
+        CancellationToken cancellationToken) {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var separator = request.Name.IndexOf(McpServerNames.ToolSeparator, StringComparison.Ordinal);
         if (separator <= 0 || !servers.TryGetValue(request.Name[..separator], out var server)) {
@@ -75,6 +76,11 @@ internal static partial class CallTool {
             return refused;
         }
         forwarded.Arguments = arguments;
+
+        if (await ApprovalGate.CheckAsync(approvals, waiters, policy, info, backend, forwarded, request.Name, user, clientName, client, request.ProgressToken,
+                cancellationToken).ConfigureAwait(false) is { } held) {
+            return held;
+        }
 
         Func<ProgressNotificationValue, ValueTask>? onProgress = request.ProgressToken is { } clientToken
             ? async value => await client.NotifyProgressAsync(clientToken, value, null, cancellationToken).ConfigureAwait(false)
@@ -164,6 +170,13 @@ internal static class ToolCallAudit {
         }
     }
 
+    /// <summary>Records the approval that let the call run, so the audit entry names it.</summary>
+    public static void Approved(Guid approval) {
+        if (Current.Value is { } note) {
+            note.Approval = $"approval {approval}";
+        }
+    }
+
     /// <summary>Audits the call under the real tool it ran, for calls made through the lean endpoint.</summary>
     public static void Target(string tool) {
         if (Current.Value is { } note) {
@@ -177,6 +190,8 @@ internal static class ToolCallAudit {
         public string? Target { get; set; }
 
         public string? Failure { get; set; }
+
+        public string? Approval { get; set; }
     }
 
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(
@@ -193,7 +208,7 @@ internal static class ToolCallAudit {
             try {
                 var result = await next(context, cancellationToken).ConfigureAwait(false);
                 outcome = denial.Reason is not null ? AuditOutcome.Denied : result.IsError == true ? AuditOutcome.Failure : AuditOutcome.Success;
-                reason = denial.Reason ?? (result.IsError == true ? denial.Failure ?? "tool_error" : null);
+                reason = denial.Reason ?? (result.IsError == true ? denial.Failure ?? "tool_error" : denial.Approval);
                 return result;
             } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                 reason = "cancelled";

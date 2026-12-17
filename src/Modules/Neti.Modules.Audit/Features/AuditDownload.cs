@@ -28,7 +28,8 @@ internal static class AuditDownload {
         var query = new AuditQuery(
             q["action"], q["actor"], q["target"],
             Enum.TryParse<AuditOutcome>(q["outcome"], out var outcome) ? outcome : null,
-            Date(q["from"]), Date(q["to"]));
+            Date(q["from"]), Date(q["to"]),
+            ExcludeReasons: q["exclude"].ToString() is { Length: > 0 } exclude ? exclude.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null);
         var ct = http.RequestAborted;
         var subject = http.User.FindFirst(NetiClaims.Subject)?.Value;
         var stamp = time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
@@ -66,6 +67,7 @@ internal static class AuditDownload {
             q.Outcome is { } o ? $"outcome={o}" : null,
             q.From is { } f ? $"from={f:O}" : null,
             q.To is { } t ? $"to={t:O}" : null,
+            q.ExcludeReasons is { Count: > 0 } x ? $"exclude={string.Join(',', x)}" : null,
         }.OfType<string>().ToList();
         return $"{format}: {(filters.Count == 0 ? "everything" : string.Join(' ', filters))}";
     }

@@ -7,26 +7,32 @@ namespace Neti.Abstractions.Web;
 public static class HtmlPage {
     public static HtmlEncoder Encoder => HtmlEncoder.Default;
 
-    public static IResult Render(HttpContext http, string title, string body, int status = StatusCodes.Status200OK, bool wide = false) {
+    /// <summary>
+    /// Renders a server page. A <paramref name="script"/> path, same-origin only, is the one script the page may load; with
+    /// it, <paramref name="refreshSeconds"/> applies only when scripts are off.
+    /// </summary>
+    public static IResult Render(
+        HttpContext http, string title, string body, int status = StatusCodes.Status200OK, bool wide = false, int? refreshSeconds = null, string? script = null) {
         var headers = http.Response.Headers;
         headers.CacheControl = "no-store";
         headers.Pragma = "no-cache";
         headers.XFrameOptions = "DENY";
-        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+            + (script is null ? "" : "; script-src 'self'; connect-src 'self'");
         headers["Referrer-Policy"] = "no-referrer";
         var html = $$"""
             <!DOCTYPE html>
             <html lang="en">
             <head>
             <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="viewport" content="width=device-width, initial-scale=1">{{(refreshSeconds is { } every ? script is null ? $"\n            <meta http-equiv=\"refresh\" content=\"{every}\">" : $"\n            <noscript><meta http-equiv=\"refresh\" content=\"{every}\"></noscript>" : "")}}{{(script is null ? "" : $"\n            <script src=\"{Encoder.Encode(script)}\" defer></script>")}}
             <link rel="icon" type="image/svg+xml" href="/_content/Neti.Modules.Admin/favicon.svg">
             <title>{{Encoder.Encode(title)}}</title>
             <style>
               @font-face { font-family: "Neti Fira Code"; src: url("/_content/Neti.Modules.Admin/fonts/FiraCode-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
               @font-face { font-family: "Neti Fira Code"; src: url("/_content/Neti.Modules.Admin/fonts/FiraCode-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
-              :root { --bg: #F3F4F1; --surface: #FFFFFF; --text: #1F2528; --muted: #5A6266; --line: #D5D9D4; --field: #8E968F; --primary: #1D6A63; --on-primary: #FFFFFF; --error: #9E3A32; }
-              @media (prefers-color-scheme: dark) { :root { --bg: #191714; --surface: #221F1B; --text: #E9E4DA; --muted: #A79F92; --line: #3A352F; --field: #6E665B; --primary: #4DB6A9; --on-primary: #10201E; --error: #E2675C; } }
+              :root { --bg: #F3F4F1; --surface: #FFFFFF; --text: #1F2528; --muted: #5A6266; --line: #D5D9D4; --field: #858D86; --primary: #1D6A63; --on-primary: #FFFFFF; --error: #9E3A32; }
+              @media (prefers-color-scheme: dark) { :root { --bg: #191714; --surface: #221F1B; --text: #E9E4DA; --muted: #A79F92; --line: #3A352F; --field: #786F63; --primary: #4DB6A9; --on-primary: #10201E; --error: #E2675C; } }
               body { font: 14px/1.5 "Neti Fira Code", "FiraCode Nerd Font", "Fira Code", ui-monospace, monospace; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1.5rem 0; box-sizing: border-box; background: var(--bg); color: var(--text); }
               .frame { width: min(26rem, 92vw); }
               .frame.wide { width: min(46rem, 94vw); }
@@ -46,6 +52,12 @@ public static class HtmlPage {
               .ok { color: var(--text); border: 1px solid var(--line); padding: .5rem .6rem; border-radius: 2px; }
               input.copy { font-size: .78rem; }
               .copy { display: block; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; font-size: .78rem; word-break: break-all; user-select: all; }
+              pre.copy { font: inherit; font-size: .78rem; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; margin: 0 0 1rem; user-select: text; }
+              pre.copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+              details summary { cursor: pointer; color: var(--primary); margin: .5rem 0; }
+              button.link.tall { min-height: 44px; }
+              .notice { display: flex; gap: .5rem; align-items: flex-start; }
+              .notice svg { flex: none; width: 1.1em; height: 1.1em; margin-top: .15em; }
               dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
               dl dd { margin: 0; }
               .warn, .choice small.warn { color: #A8641C; }

@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @inject IJSRuntime Js
+@inject SignInProvidersClient Providers
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_isDark" />
 <MudPopoverProvider />
@@ -11,7 +12,7 @@
     <MudAppBar Elevation="0">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
                        aria-label="Toggle navigation" OnClick="() => _drawerOpen = !_drawerOpen" />
-        <MudText Typo="Typo.h6" HtmlTag="span" Class="ml-2 neti-brand"><span class="neti-prompt" aria-hidden="true">&gt;_</span>neti admin</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="span" Class="ml-2 neti-brand"><span class="neti-prompt" aria-hidden="true">&gt;_</span><span class="neti-brand-text">neti admin</span></MudText>
         <MudSpacer />
         <MudTooltip Text="@(_isDark ? "Switch to light mode" : "Switch to dark mode")">
             <MudIconButton Icon="@(_isDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit"
@@ -31,6 +32,13 @@
         <NavMenu />
     </MudDrawer>
     <MudMainContent>
+        @if (_devSignIn) {
+            <div class="neti-dev-strip" role="status">
+                <MudIcon Icon="@Icons.Material.Filled.GppBad" Size="Size.Small" />
+                <span><b>Dev sign-in is on.</b> Anyone with its shared passphrase can sign in as anyone. Turn it off before real use.</span>
+                <a href="/admin/identity">Sign-in settings</a>
+            </div>
+        }
         <main id="main-content" tabindex="-1">
             <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
                 @Body
@@ -51,6 +59,15 @@
     private bool _isDark;
     private bool _systemDark;
     private string? _choice;
+    private bool _devSignIn;
+
+    protected override async Task OnInitializedAsync() {
+        try {
+            _devSignIn = (await Providers.AllAsync(CancellationToken.None)).Any(p => p.IsDev && p.Configured);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _devSignIn = false;
+        }
+    }
 
     [CascadingParameter]
     private ThemeMode? Saved { get; set; }

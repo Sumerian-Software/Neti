@@ -1,3 +1,4 @@
+using Neti.Modules.Admin.Components;
 using System.Globalization;
 using MudBlazor;
 using Neti.Modules.PromptSecurity.Contracts;
@@ -56,7 +57,7 @@ internal static class PromptSecurityView {
             : $"{(int)span.TotalDays} d ago";
     }
 
-    public static string Exact(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'zzz", CultureInfo.InvariantCulture);
+    public static string Exact(DateTimeOffset at) => NetiTime.Seconds(at);
 
     /// <summary>Who received the scanned content: the server for arguments, the model otherwise.</summary>
     public static string ReceiverLabel(DetectionInfo detection) => detection.Point == ScanPoint.ToolArguments ? "Server received" : "Model saw";
@@ -98,7 +99,7 @@ internal static class PromptSecurityView {
     public static string History(string entry) {
         var tab = entry.IndexOf('\t', StringComparison.Ordinal);
         return tab > 0 && DateTimeOffset.TryParse(entry[..tab], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
-            ? $"{at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} · {entry[(tab + 1)..]}"
+            ? $"{NetiTime.Minutes(at)} · {entry[(tab + 1)..]}"
             : entry;
     }
 

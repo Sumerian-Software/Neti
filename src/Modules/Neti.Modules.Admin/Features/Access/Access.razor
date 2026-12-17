@@ -37,7 +37,7 @@
             } else if (_groups.Count == 0) {
                 <MudText Typo="Typo.body2" Class="pa-4">No groups yet. Every server is open to everyone who can sign in until you add one and limit a server to it.</MudText>
             } else {
-                <MudTable Items="_groups" Dense="true" Elevation="0" Hover="true">
+                <MudTable Class="neti-stack-cards" Items="_groups" Dense="true" Elevation="0" Hover="true">
                     <HeaderContent>
                         <MudTh>Group</MudTh>
                         <MudTh>Members</MudTh>
@@ -64,7 +64,14 @@
                                 <code class="d-block">@rule.Claim = @rule.Value</code>
                             }
                         </MudTd>
-                        <MudTd DataLabel="Servers">@ServersOf(context.Id)</MudTd>
+                        <MudTd DataLabel="Servers">
+                            @if (ServersFor(context.Id).Any()) {
+                                @ServersOf(context.Id)
+                            } else {
+                                <span class="mud-warning-text">Grants no servers</span>
+                                <MudText Typo="Typo.caption" Class="d-block">Add it to a server under MCP servers → Access and tools.</MudText>
+                            }
+                        </MudTd>
                         <MudTd Class="neti-row-actions">
                             @if (CanManage) {
                                 <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {context.Name}")" OnClick="() => EditAsync(context)" />
@@ -82,7 +89,7 @@
             } else if (_people.Count == 0) {
                 <MudText Typo="Typo.body2" Class="pa-4">Nobody has signed in yet. People appear here at their first sign-in.</MudText>
             } else {
-                <MudTable Items="_people" Dense="true" Elevation="0" Hover="true" Filter="Matches" OnRowClick="@((TableRowClickEventArgs<PersonInfo> e) => OpenPersonAsync(e.Item!))" T="PersonInfo">
+                <MudTable Class="neti-stack-cards" Items="_people" Dense="true" Elevation="0" Hover="true" Filter="Matches" OnRowClick="@((TableRowClickEventArgs<PersonInfo> e) => OpenPersonAsync(e.Item!))" RowClass="neti-clickable" T="PersonInfo">
                     <ToolBarContent>
                         <MudTextField @bind-Value="_search" Placeholder="Search people" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Clearable="true" Class="mt-0" />
                     </ToolBarContent>
@@ -106,7 +113,7 @@
                             }
                         </MudTd>
                         <MudTd DataLabel="Admin roles">@RolesOf(context.Subject)</MudTd>
-                        <MudTd DataLabel="Last sign-in">@context.LastSignInAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+                        <MudTd DataLabel="Last sign-in">@NetiTime.Minutes(context.LastSignInAt)</MudTd>
                     </RowTemplate>
                     <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
                 </MudTable>

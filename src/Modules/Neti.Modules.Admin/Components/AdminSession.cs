@@ -24,6 +24,9 @@ internal sealed class AdminSession : IDisposable {
             : new PersonPermissions(false, new HashSet<string>(), []);
     }
 
+    /// <summary>The signed-in person's subject, or null.</summary>
+    public async Task<string?> SubjectAsync() => (await _state.ConfigureAwait(false)).User.FindFirst(NetiClaims.Subject)?.Value;
+
     public async Task<bool> CanAsync(string permission) => (await CurrentAsync().ConfigureAwait(false)).Has(permission);
 
     public void Dispose() => _authentication.AuthenticationStateChanged -= Changed;

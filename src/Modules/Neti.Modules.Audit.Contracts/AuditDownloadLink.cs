@@ -22,6 +22,7 @@ public static class AuditDownloadLink {
         Add("outcome", query.Outcome?.ToString());
         Add("from", query.From?.ToString("O", CultureInfo.InvariantCulture));
         Add("to", query.To?.ToString("O", CultureInfo.InvariantCulture));
+        Add("exclude", query.ExcludeReasons is { Count: > 0 } excluded ? string.Join(',', excluded) : null);
         return new Uri($"{Path}?{string.Join('&', parts)}", UriKind.Relative);
     }
 }

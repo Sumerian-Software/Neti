@@ -47,6 +47,8 @@ public sealed class GatewayModule : INetiModule {
         services.AddSingleton<AccessClient>();
         services.AddSingleton<AuditClient>();
         services.AddSingleton<PromptSecurityClient>();
+        services.AddSingleton<ApprovalsClient>();
+        services.AddSingleton<ApprovalWaiters>();
         services.AddSingleton(sp => new BackendHealth(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IServerHealth>(sp => sp.GetRequiredService<BackendHealth>());
         services.AddSingleton(sp => new BackendSessions(
@@ -137,7 +139,8 @@ public sealed class GatewayModule : INetiModule {
     private static ValueTask<CallToolResult> RealCallAsync(RequestContext<CallToolRequestParams> context, CallToolRequestParams request, CancellationToken ct) =>
         NetiTools.IsNeti(request.Name) ? NetiTools.CallAsync(context.Services!, context.User, request, ct) : CallTool.HandleAsync(Service<BackendSessions>(context.Services), Service<ConnectionsClient>(context.Services), Service<ScannerClient>(context.Services),
             Service<AccessRules>(context.Services), context.User, context.Server.ClientInfo?.Name, request,
-            context.Server.ClientCapabilities?.Elicitation?.Url is not null, context.Server, ct);
+            context.Server.ClientCapabilities?.Elicitation?.Url is not null, context.Server, Service<ApprovalsClient>(context.Services),
+            Service<ApprovalWaiters>(context.Services), ct);
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

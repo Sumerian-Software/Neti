@@ -1,0 +1,246 @@
+@inject IDialogService Dialogs
+@inject IJSRuntime Js
+
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <RiskChip Risk="Approval.Risk" />
+            <MudText Typo="Typo.h6"><code>@ApprovalView.Tool(Approval)</code></MudText>
+            @if (Approval.Client is not null) {
+                <MudText Typo="Typo.h6">on @Approval.Client</MudText>
+            }
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        <div tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"Approval request for {ApprovalView.Tool(Approval)}")">
+            <dl class="neti-decision-facts">
+                @if (Approval.Client is not null) {
+                    <dt>Client</dt>
+                    <dd><b>@Approval.Client</b></dd>
+                }
+                <dt>Person</dt>
+                <dd>
+                    <span title="@Approval.Subject">@ApprovalView.Person(Approval)</span>
+                    @if (Approval.ClientName is not null) {
+                        <span class="mud-text-secondary"> · using @Approval.ClientName</span>
+                    }
+                </dd>
+                <dt>Why it's held</dt>
+                <dd>
+                    @if (Approval.Reasons.Count == 0) {
+                        <span>@ApprovalView.Label(Approval.Risk) risk</span>
+                    } else {
+                        <ul class="neti-help">
+                            @foreach (var reason in Approval.Reasons) {
+                                <li>@(reason.Length == 0 ? reason : char.ToUpperInvariant(reason[0]) + reason[1..])</li>
+                            }
+                        </ul>
+                    }
+                </dd>
+                @if (Approval.RequesterReason is { } said) {
+                    <dt>Their reason</dt>
+                    <dd class="neti-requester-reason">“@said”</dd>
+                }
+                <dt>Requested</dt>
+                <dd>@ApprovalView.Exact(Approval.RequestedAt) <span class="mud-text-secondary">(@ApprovalView.Ago(Approval.RequestedAt))</span></dd>
+                @if (Approval.State is ApprovalState.Pending or ApprovalState.Approved) {
+                    <dt>Expires</dt>
+                    <dd>@ApprovalView.Exact(Approval.ExpiresAt) <span class="mud-text-secondary">(@ApprovalView.Until(Approval.ExpiresAt))</span></dd>
+                }
+                @if (Approval.State != ApprovalState.Pending) {
+                    <dt>State</dt>
+                    <dd><MudChip T="string" Size="Size.Small" Color="ApprovalView.Color(Approval.State)">@ApprovalView.Label(Approval)</MudChip></dd>
+                }
+                @if (Approval.RevokedAt is { } revokedAt) {
+                    <dt>Revoked</dt>
+                    <dd>
+                        by @(Approval.RevokedByName ?? "an approver") <span class="mud-text-secondary">· @ApprovalView.Exact(revokedAt)</span>
+                        @if (Approval.RevokeComment is not null) {
+                            <MudText Typo="Typo.body2" Class="d-block">“@Approval.RevokeComment”</MudText>
+                        }
+                    </dd>
+                }
+                @if (Approval.DecidedAt is { } decidedAt) {
+                    <dt>Decision</dt>
+                    <dd>
+                        @(Approval.State == ApprovalState.Denied ? "Denied" : "Approved") by @(Approval.DecidedByName ?? Approval.DecidedBy ?? "the requester")
+                        <span class="mud-text-secondary">· @ApprovalView.Exact(decidedAt)</span>
+                        @if (Approval.Comment is not null) {
+                            <MudText Typo="Typo.body2" Class="d-block">“@Approval.Comment”</MudText>
+                        }
+                    </dd>
+                }
+            </dl>
+
+            <MudText Typo="Typo.subtitle2" Class="mb-1 mt-3">Arguments</MudText>
+            @if (ApprovalView.Bulk(Approval.ArgumentsJson) is { } bulk) {
+                <MudText Typo="Typo.body2" Class="mb-1"><code>@bulk.Name</code> names @bulk.Items.Count items:</MudText>
+                <ol class="neti-excerpt neti-arguments neti-bulk-list" tabindex="0" aria-label="@($"{bulk.Items.Count} items in {bulk.Name}")">
+                    @foreach (var item in bulk.Items) {
+                        <li>@item</li>
+                    }
+                </ol>
+                <details class="neti-raw mt-1">
+                    <summary>Show the raw arguments</summary>
+                    <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
+                </details>
+            } else {
+                <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
+            }
+            <MudText Typo="Typo.caption" Class="d-block mt-1">An approval covers exactly these arguments, once.</MudText>
+
+            @if (Deciding && !Own && CanDecide && Intent is "approve" or "deny") {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                    You followed @(Intent == "approve" ? "an Approve" : "a Deny") link from a notification. Read the arguments above, then @(Intent == "approve" ? "approve" : "deny") it below.
+                </MudAlert>
+            }
+            @if (Deciding) {
+                @if (Own) {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+                        You can't decide your own request; another approver has to.
+                        @if (Approvers is { Count: > 0 }) {
+                            <span>Who can: @string.Join(", ", Approvers).</span>
+                        } else {
+                            <span>Nobody else can approve requests yet: give someone the @NetiPermissions.Display(NetiPermissions.ApprovalsDecide) permission in Roles.</span>
+                        }
+                    </MudAlert>
+                    @if (ReviewLink is not null) {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3">
+                            <MudTextField T="string" Value="ReviewLink" ReadOnly="true" Label="Review link for an approver" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1" />
+                            <MudButton Variant="Variant.Outlined" OnClick="CopyLinkAsync">@(_copied ? "Copied" : "Copy link")</MudButton>
+                        </MudStack>
+                    }
+                } else if (!CanDecide) {
+                    <div class="mt-4"><ReadOnlyNote Permission="@NetiPermissions.ApprovalsDecide" /></div>
+                } else {
+                    <MudTextField @ref="_reason" @bind-Value="_comment" Label="@(Intent == "deny" ? "Reason (required to deny)" : "Comment")" Lines="2" MaxLength="1000"
+                                  Variant="Variant.Outlined" Class="mt-4" Error="_needReason" ErrorText="Say why you're denying it; the requester is shown your reason."
+                                  HelperText="Optional when approving. Required when denying: it's shown to the requester, and the same call is then refused for an hour." />
+                }
+            } else if (Revocable) {
+                <MudTextField @bind-Value="_comment" Label="Comment (optional)" Lines="2" MaxLength="1000" Variant="Variant.Outlined" Class="mt-4"
+                              HelperText="Approved, not run yet. Revoking it stops the call from running; your comment is shown to the requester." />
+            } else if (Approval is { State: ApprovalState.Pending, Tier: ApprovalTier.Requester }) {
+                <MudText Typo="Typo.body2" Class="mt-4 mud-text-secondary">
+                    Waiting for @(Own ? "you" : ApprovalView.Person(Approval)) to confirm or cancel it in @(Own ? "your" : "their") AI client. Nobody else decides it.
+                </MudText>
+            }
+
+        </div>
+    </DialogContent>
+    <DialogActions>
+        @if (Deciding && !Own && CanDecide) {
+            <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+            <MudButton Variant="@(Intent == "deny" ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="Deny"
+                       Class="@(Intent == "deny" ? "neti-intent" : null)">Deny</MudButton>
+            <MudButton Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="ApproveAsync" Class="@(Intent == "approve" ? "neti-intent" : null)">
+                @(Approval.Risk == RiskLevel.High ? "Approve…" : "Approve")
+            </MudButton>
+        } else if (Revocable) {
+            <MudButton OnClick="() => Dialog.Cancel()">Close</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="RevokeAsync">Revoke approval</MudButton>
+        } else {
+            @if (CanReadAudit && Approval.State != ApprovalState.Pending) {
+                <MudButton Href="@AuditLink" Variant="Variant.Text">See it in the audit log</MudButton>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private ElementReference _content;
+    private string? _comment;
+    private bool _needReason;
+    private MudTextField<string?> _reason = default!;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ApprovalInfo Approval { get; set; } = default!;
+
+    [Parameter]
+    public bool CanDecide { get; set; }
+
+    [Parameter, EditorRequired]
+    public ApprovalActor Actor { get; set; } = default!;
+
+    private bool Deciding => Approval is { State: ApprovalState.Pending, Tier: ApprovalTier.SecondPerson } && Approval.ExpiresAt > DateTimeOffset.UtcNow;
+
+    private bool Own => Approval.Subject is not null && Approval.Subject == Actor.Subject;
+
+    [Parameter]
+    public string? Intent { get; set; }
+
+    [Parameter]
+    public bool CanReadAudit { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string>? Approvers { get; set; }
+
+    [Parameter]
+    public string? ReviewLink { get; set; }
+
+    private bool _copied;
+
+    private string AuditLink =>
+        $"/admin/audit?target={Approval.Id}&holds=show&days={Math.Clamp((int)Math.Ceiling((DateTimeOffset.UtcNow - Approval.RequestedAt).TotalDays) + 1, 1, 3650)}";
+
+    private async Task CopyLinkAsync() {
+        try {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", ReviewLink);
+            _copied = true;
+        } catch (JSException) {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await _content.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+
+        }
+    }
+
+    private async Task ApproveAsync() {
+        _needReason = false;
+        var who = ApprovalView.Person(Approval);
+        if (Approval.Risk == RiskLevel.High && !await Dialogs.ConfirmAsync(
+                $"Approve {ApprovalView.Tool(Approval)} for {who}{(Approval.Client is null ? "" : $" on {Approval.Client}")}?",
+                $"{ApprovalView.Label(Approval.Risk)} risk: {ApprovalView.Reasons(Approval)}. It runs: {ApprovalView.Gist(Approval)}", "Approve once", [
+                    $"{who} can run it once, with exactly the arguments shown, before the approval expires.",
+                    "Your name and comment are recorded with the approval and in the audit log.",
+                ], destructive: false)) {
+            return;
+        }
+        Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Approve, Trimmed())));
+    }
+
+    private async Task Deny() {
+        if (Trimmed() is not { } reason) {
+            _needReason = true;
+            await _reason.FocusAsync();
+            return;
+        }
+        Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Deny, reason)));
+    }
+
+    private bool Revocable => CanDecide && Approval.State == ApprovalState.Approved && Approval.ExpiresAt > DateTimeOffset.UtcNow;
+
+    private async Task RevokeAsync() {
+        var who = ApprovalView.Person(Approval);
+        if (await Dialogs.ConfirmAsync(
+                $"Revoke {who}'s approval for {ApprovalView.Tool(Approval)}{(Approval.Client is null ? "" : $" on {Approval.Client}")}?",
+                $"{who} can no longer run this call: {ApprovalView.Gist(Approval)}", "Revoke approval", [
+                $"If {who} runs it again, it needs a new approval.",
+                "Your name and comment are recorded with the request and in the audit log.",
+            ])) {
+            Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Revoke, Trimmed())));
+        }
+    }
+
+    private string? Trimmed() => string.IsNullOrWhiteSpace(_comment) ? null : _comment.Trim();
+}

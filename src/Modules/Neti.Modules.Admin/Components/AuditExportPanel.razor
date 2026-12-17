@@ -173,5 +173,5 @@
     };
 
     private static string Format(DateTimeOffset? value) =>
-        value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) ?? "never";
+        (value is { } at ? NetiTime.Seconds(at) : "never");
 }

@@ -71,7 +71,8 @@
                     <MudTd DataLabel="Tool">
                         <code>@context.Name</code>
                         @if (_flagged.GetValueOrDefault(context.Name) is > 0 and var flagged) {
-                            <a class="neti-flag ml-1" href="/admin/prompt-security" title="Open prompt-security detections on this tool's description">Flagged · @flagged</a>
+                            <a class="neti-flag ml-1" href="@($"/admin/prompt-security?server={Server.Id}&serverName={Uri.EscapeDataString(Server.Name)}&days=30&q={Uri.EscapeDataString(context.Name)}")"
+                               title="Prompt security found this in the tool's description">flagged · review</a>
                         }
                         @if (!_choices.ContainsKey(context.Name) && !change.Retired) {
                             <MudText Typo="Typo.caption"> · follows the tool policy</MudText>

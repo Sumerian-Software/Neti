@@ -1,3 +1,4 @@
+using Neti.Modules.Approvals;
 using Neti.Abstractions.Modules;
 using Neti.Modules.Access;
 using Neti.Modules.Admin;
@@ -18,6 +19,7 @@ internal static class NetiModules {
         new AccessModule(),
         new ConnectionsModule(),
         new PromptSecurityModule(),
+        new ApprovalsModule(),
         new GatewayModule(),
         new AdminModule(),
     ];

@@ -33,7 +33,8 @@
         <ReadOnlyNote Permission="@NetiPermissions.ServersManage" />
     }
 
-    <MudTable Items="_servers" Hover="true" Elevation="0" Outlined="true" Loading="_servers is null" Class="neti-servers">
+    <MudTable Items="_servers" Hover="true" Elevation="0" Outlined="true" Loading="_servers is null" Class="neti-servers neti-stack-cards"
+              T="McpServerInfo" OnRowClick="@(e => RowClickAsync(e.Item!))" RowClass="@(Can(NetiPermissions.AccessRead) ? "neti-clickable" : null)">
         <HeaderContent>
             <MudTh>Server</MudTh>
             <MudTh>Authentication</MudTh>
@@ -50,11 +51,11 @@
                     <span> · @context.DisplayName</span>
                 }
                 <MudText Typo="Typo.caption" Class="d-block">@context.Url.GetLeftPart(UriPartial.Path)</MudText>
-                <MudText Typo="Typo.caption" Class="d-block">changed @context.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)@(context.UpdatedBy is { } by ? $" by {by}" : "")</MudText>
+                <MudText Typo="Typo.caption" Class="d-block">changed @NetiTime.Minutes(context.UpdatedAt)@(context.UpdatedBy is { } by ? $" by {by}" : "")</MudText>
             </MudTd>
             <MudTd DataLabel="Authentication">
                 @if (context.Auth.Mode == McpAuthMode.OAuth) {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Info">OAuth, per user</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">OAuth, per user</MudChip>
                 } else if (context.Auth.Mode == McpAuthMode.ApiKey) {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">API key</MudChip>
                 } else {
@@ -83,7 +84,8 @@
                     <MudText Typo="Typo.caption">not listed yet</MudText>
                 }
                 @if (_flagged.GetValueOrDefault(context.Name) is > 0 and var flagged) {
-                    <a class="neti-flag d-inline-block mt-1" href="/admin/prompt-security" title="Open detections on this server's tool descriptions">Flagged · @flagged</a>
+                    <a class="neti-flag d-inline-block mt-1" @onclick:stopPropagation="true" href="@($"/admin/prompt-security?server={context.Id}&serverName={Uri.EscapeDataString(context.Name)}&days=30")"
+                       title="Prompt security found these in this server's tool descriptions">@flagged flagged @(flagged == 1 ? "description" : "descriptions") · review</a>
                 }
             </MudTd>
             <MudTd DataLabel="Health">
@@ -102,16 +104,18 @@
             </MudTd>
             <MudTd DataLabel="Enabled">
                 @if (Can(NetiPermissions.ServersManage)) {
-                    <MudSwitch T="bool" Value="context.Enabled" ValueChanged="enabled => SetEnabledAsync(context, enabled)" Color="Color.Primary"
-                               aria-label="@($"{context.Name} enabled")" />
+                    <span @onclick:stopPropagation="true">
+                        <MudSwitch T="bool" Value="context.Enabled" ValueChanged="enabled => SetEnabledAsync(context, enabled)" Color="Color.Primary"
+                                   aria-label="@($"{context.Name} enabled")" />
+                    </span>
                 } else {
                     <MudText Typo="Typo.body2">@(context.Enabled ? "Yes" : "No")</MudText>
                 }
             </MudTd>
-            <MudTd Class="neti-sticky-actions neti-row-actions">
+            <MudTd Class="neti-sticky-actions neti-row-actions" @onclick:stopPropagation="true">
                 @if (Can(NetiPermissions.AccessRead)) {
-                    <MudTooltip Text="Access and tools">
-                        <MudIconButton Icon="@Icons.Material.Filled.Lock" Size="Size.Small" aria-label="@($"Access and tools for {context.Name}")" OnClick="() => AccessAsync(context)" />
+                    <MudTooltip Text="Access and tools: who can use it and which tools it offers">
+                        <MudIconButton Icon="@Icons.Material.Filled.Tune" Size="Size.Small" aria-label="@($"Access and tools for {context.Name}")" OnClick="() => AccessAsync(context)" />
                     </MudTooltip>
                 }
                 @if (Can(NetiPermissions.ServersManage) || Can(NetiPermissions.ServersReconnect)) {
@@ -213,6 +217,12 @@
     }
 
     private async Task<Actor> ActorAsync() => await AdminActor.FromAsync(AuthenticationState);
+
+    private async Task RowClickAsync(McpServerInfo server) {
+        if (Can(NetiPermissions.AccessRead)) {
+            await AccessAsync(server);
+        }
+    }
 
     private async Task AccessAsync(McpServerInfo server) {
         if (!await AllowedAsync(NetiPermissions.AccessRead)) {

@@ -1,0 +1,241 @@
+using Neti.Abstractions.Audit;
+using Neti.Abstractions.Messaging;
+using Neti.Abstractions.Security;
+
+namespace Neti.Modules.Approvals.Contracts;
+
+/// <summary>How high-impact tool calls are handled.</summary>
+public enum ApprovalMode {
+    /// <summary>Calls aren't assessed.</summary>
+    Off,
+
+    /// <summary>Calls are assessed and what would have needed approval is recorded, but nothing is held.</summary>
+    Monitor,
+
+    /// <summary>Calls that need approval are held until confirmed or approved.</summary>
+    Enforce,
+}
+
+/// <summary>How much harm a call could do.</summary>
+public enum RiskLevel {
+    /// <summary>Nothing suggests impact.</summary>
+    None,
+
+    /// <summary>Some impact, contained.</summary>
+    Medium,
+
+    /// <summary>Wide or hard-to-undo impact, such as mass changes or scripts across many targets.</summary>
+    High,
+}
+
+/// <summary>Who must agree before a call runs.</summary>
+public enum ApprovalTier {
+    /// <summary>Nobody: the call runs.</summary>
+    None,
+
+    /// <summary>The person making the call confirms it, with a button in their AI client.</summary>
+    Requester,
+
+    /// <summary>Someone else with the approvals permission approves it in Neti.</summary>
+    SecondPerson,
+}
+
+/// <summary>Where an approval request stands.</summary>
+public enum ApprovalState {
+    /// <summary>Waiting for the requester or an approver.</summary>
+    Pending,
+
+    /// <summary>Approved; the call can run once with exactly these arguments.</summary>
+    Approved,
+
+    /// <summary>Approved and used: the call ran.</summary>
+    Used,
+
+    /// <summary>Refused by an approver or cancelled by the requester.</summary>
+    Denied,
+
+    /// <summary>Nobody decided in time, or an approval wasn't used in time.</summary>
+    Expired,
+
+    /// <summary>Recorded in Monitor mode only: this call would have needed approval.</summary>
+    Monitored,
+
+    /// <summary>Approved, then taken back by an approver before it ran.</summary>
+    Revoked,
+
+    /// <summary>Withdrawn by the requester before anyone decided.</summary>
+    Withdrawn,
+}
+
+/// <summary>
+/// What an MCP server said about a tool: its annotations, a risk level in its metadata if it sent one, and which argument
+/// names the client tenant the call acts on, if it said.
+/// </summary>
+public sealed record ToolRiskHints(bool? ReadOnly, bool? Destructive, bool? OpenWorld, string? DeclaredRisk, string? ClientArgument = null);
+
+/// <summary>
+/// The gateway asks before running a tool call. Neti assesses it, and either lets it run, finds an approval already
+/// granted for exactly this call, or opens an approval request. Replies <see cref="ToolCallCheck"/>.
+/// </summary>
+public sealed record CheckToolCall(
+    Guid ServerId, string Server, string Tool, string? Subject, string? PersonName, string? ClientName, ToolRiskHints Hints, string ArgumentsJson,
+    bool CanAskReason = false);
+
+/// <summary>What the gateway should do with a call.</summary>
+public enum ToolCallVerdict {
+    /// <summary>Run it.</summary>
+    Run,
+
+    /// <summary>Ask the requester to confirm it.</summary>
+    Confirm,
+
+    /// <summary>Wait for someone else to approve it.</summary>
+    AwaitApproval,
+
+    /// <summary>Refuse it: it was denied.</summary>
+    Refuse,
+}
+
+/// <summary>
+/// The gateway's answer for a call, with the request it opened or used. <c>Link</c> is where the requester confirms, or
+/// where an approver reviews; <c>HoldSeconds</c> is how long the gateway waits for an approver before answering.
+/// </summary>
+public sealed record ToolCallCheck(
+    ToolCallVerdict Verdict, Guid? ApprovalId, RiskLevel Risk, IReadOnlyList<string> Reasons, string? Link, DateTimeOffset? ExpiresAt, int HoldSeconds = 0,
+    int NotifiedChannels = 0, string? StatusLink = null, bool AskReason = false);
+
+/// <summary>The requester confirms their own call, from their AI client or the confirm page. Replies <see cref="ApprovalResult"/>.</summary>
+public sealed record ConfirmApproval(Guid Id, string Subject, bool Confirm);
+
+/// <summary>
+/// The requester's own words on why they need a held call, asked once when it's created; approvers are notified after it.
+/// Replies <see cref="ApprovalResult"/>.
+/// </summary>
+public sealed record SubmitApprovalReason(Guid Id, string Subject, string? Reason);
+
+/// <summary>The requester withdraws their own request while it waits for an approver. Replies <see cref="ApprovalResult"/>.</summary>
+public sealed record WithdrawApproval(Guid Id, string Subject);
+
+/// <summary>An approver takes back an approval that hasn't been used, so the call can no longer run.</summary>
+public sealed record RevokeApproval(Guid Id, string? Comment, ApprovalActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "approval.revoked";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ApprovalsDecide;
+}
+
+/// <summary>Uses an approval for the call it was granted for, once. Replies <see cref="ApprovalResult"/>.</summary>
+public sealed record UseApproval(Guid Id);
+
+/// <summary>Outcome of an approval action, with a message for people when refused.</summary>
+public sealed record ApprovalResult(bool Succeeded, string? Error) {
+    /// <summary>Success.</summary>
+    public static ApprovalResult Ok() => new(true, null);
+
+    /// <summary>Refusal with a reason.</summary>
+    public static ApprovalResult Fail(string error) => new(false, error);
+}
+
+/// <summary>Who decided.</summary>
+public sealed record ApprovalActor(string Subject, string? Name) : IAuditActor;
+
+/// <summary>An approver approves or denies a request. Nobody can decide their own request, and a denial needs a reason for the requester.</summary>
+public sealed record DecideApproval(Guid Id, bool Approve, string? Comment, ApprovalActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => Approve ? "approval.approved" : "approval.denied";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ApprovalsDecide;
+}
+
+/// <summary>A request was decided, confirmed, cancelled or expired; every node wakes calls waiting on it.</summary>
+public sealed record ApprovalDecided(Guid Id, ApprovalState State) : IBroadcastMessage;
+
+/// <summary>A request needs a second person; the Approvals module notifies approvers.</summary>
+public sealed record ApprovalRequested(Guid Id);
+
+/// <summary>An approval request as people see it.</summary>
+public sealed record ApprovalInfo(
+    Guid Id, DateTimeOffset RequestedAt, string? Subject, string? PersonName, string? ClientName, Guid ServerId, string Server, string Tool,
+    string ArgumentsJson, RiskLevel Risk, ApprovalTier Tier, IReadOnlyList<string> Reasons, ApprovalState State, DateTimeOffset ExpiresAt,
+    string? DecidedBy, string? DecidedByName, DateTimeOffset? DecidedAt, string? Comment, string? Client = null,
+    string? RevokedByName = null, DateTimeOffset? RevokedAt = null, string? RevokeComment = null, string? RequesterReason = null);
+
+/// <summary>A page of requests, newest first. Replies <see cref="ApprovalPage"/>.</summary>
+public sealed record ListApprovals(
+    IReadOnlyList<ApprovalState>? States = null, int Skip = 0, int Take = 50, string? Search = null, DateTimeOffset? Since = null);
+
+/// <summary>A page of requests and how many match.</summary>
+public sealed record ApprovalPage(IReadOnlyList<ApprovalInfo> Items, int Total);
+
+/// <summary>
+/// How many requests are waiting and still valid, leaving out the viewer's own requests from those waiting for an
+/// approver, and whether approvers are being notified. Replies <see cref="PendingApprovalCounts"/>.
+/// </summary>
+public sealed record CountPendingApprovals(string? Viewer = null);
+
+/// <summary>
+/// Requests the viewer could decide, the viewer's own requests waiting for someone else, requests waiting for their
+/// requester, and the notification channels: how many deliver, and the names of those failing.
+/// </summary>
+public sealed record PendingApprovalCounts(
+    int AwaitingApprover, int AwaitingRequester, int Yours = 0, int DeliveringChannels = 0, IReadOnlyList<string>? FailingChannels = null);
+
+/// <summary>One request. Replies <see cref="ApprovalDetail"/>.</summary>
+public sealed record GetApproval(Guid Id);
+
+/// <summary>One request, or null when there is none.</summary>
+public sealed record ApprovalDetail(ApprovalInfo? Approval);
+
+/// <summary>A rule for one tool, overriding the assessment.</summary>
+public enum ToolApprovalRule {
+    /// <summary>Follow the assessment.</summary>
+    Assess,
+
+    /// <summary>Never ask.</summary>
+    Never,
+
+    /// <summary>Always ask the requester to confirm.</summary>
+    AlwaysConfirm,
+
+    /// <summary>Always need a second person.</summary>
+    AlwaysApprove,
+}
+
+/// <summary>A per-tool rule.</summary>
+public sealed record ToolRuleInfo(Guid ServerId, string Server, string Tool, ToolApprovalRule Rule);
+
+/// <summary>
+/// The approval policy. <c>ValidHours</c> is how long a request waits for a decision; <c>UseHours</c> is how long an
+/// approval, once granted, can be used.
+/// </summary>
+public sealed record ApprovalSettings(
+    ApprovalMode Mode, ApprovalTier MediumTier, ApprovalTier HighTier, int BulkMedium, int BulkHigh, int HoldSeconds, int ValidHours,
+    IReadOnlyList<ToolRuleInfo> ToolRules, DateTimeOffset? ChangedAt, string? ChangedBy, int UseHours = 1);
+
+/// <summary>The approval policy. Replies <see cref="ApprovalSettings"/>.</summary>
+public sealed record GetApprovalSettings;
+
+/// <summary>Change the approval policy.</summary>
+public sealed record SaveApprovalSettings(
+    ApprovalMode Mode, ApprovalTier MediumTier, ApprovalTier HighTier, int BulkMedium, int BulkHigh, int HoldSeconds, int ValidHours,
+    ApprovalActor Actor, int UseHours = 1) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "approval.settings.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ApprovalsManage;
+}
+
+/// <summary>Set, or with <see cref="ToolApprovalRule.Assess"/> clear, one tool's rule.</summary>
+public sealed record SetToolApprovalRule(Guid ServerId, string Server, string Tool, ToolApprovalRule Rule, ApprovalActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "approval.rule.changed";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ApprovalsManage;
+}
+
+/// <summary>The approval policy changed; every node reloads it.</summary>
+public sealed record ApprovalSettingsChanged : IBroadcastMessage;

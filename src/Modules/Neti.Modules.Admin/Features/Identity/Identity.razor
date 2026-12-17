@@ -5,6 +5,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject IJSRuntime Js
 
 <PageTitle>Sign-in · Neti admin</PageTitle>
 
@@ -18,18 +19,30 @@
         <MudText Typo="Typo.h4" HtmlTag="h1">Sign-in</MudText>
         <MudSpacer />
         @if (_can.Owner) {
-        <MudMenu Label="Add provider" StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <div id="add-provider-menu">
+        <MudMenu Label="Add provider" StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                 OpenChanged="MenuOpenChangedAsync">
             <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Entra))">Microsoft Entra ID</MudMenuItem>
             <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Google))">Google Workspace</MudMenuItem>
             <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Oidc))">Other OpenID Connect</MudMenuItem>
         </MudMenu>
+        </div>
         }
     </MudStack>
     <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
         The identity providers people sign in with, to the admin interface and from MCP clients. Only owners can change them; changes apply on every node within seconds.
     </MudText>
+    @if (_rows.Any(r => r.Kind == "development sign-in")) {
+        <div class="neti-banner neti-banner-off mb-4" role="status">
+            <MudIcon Icon="@Icons.Material.Filled.GppBad" Size="Size.Small" />
+            <div>
+                <b>Dev sign-in is on.</b> Anyone with its shared passphrase can sign in as any email address.
+                Turn it off in configuration (<code>Neti:Auth:DevSignIn</code>) before real people or clients use this deployment.
+            </div>
+        </div>
+    }
 
-    <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true">
+    <MudTable Class="neti-stack-cards" Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true">
         <HeaderContent>
             <MudTh>Provider</MudTh>
             <MudTh>Who can sign in</MudTh>
@@ -101,6 +114,15 @@
     }
 
     private void Later(Func<Task> action) => _ = InvokeAsync(action);
+
+    private async Task MenuOpenChangedAsync(bool open) {
+        if (!open) {
+            try {
+                await Js.InvokeVoidAsync("netiDialogs.focusWhenClear", "#add-provider-menu button");
+            } catch (JSDisconnectedException) {
+            }
+        }
+    }
 
     private async Task<bool> AllowedAsync() {
         _can = await Admin.CurrentAsync();

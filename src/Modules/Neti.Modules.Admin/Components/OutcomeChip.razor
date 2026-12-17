@@ -1,0 +1,10 @@
+@if (AuditView.IsHold(Entry)) {
+    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="neti-severity" title="Held for an approval; not a refusal">Held</MudChip>
+} else {
+    <MudChip T="string" Size="Size.Small" Color="@AuditTable.OutcomeColor(Entry.Outcome)">@Entry.Outcome</MudChip>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public AuditEntry Entry { get; set; } = null!;
+}

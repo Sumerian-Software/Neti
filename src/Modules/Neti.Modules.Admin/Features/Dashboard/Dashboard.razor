@@ -4,7 +4,9 @@
 @inject AuditLogClient AuditLog
 @inject AuditExportsClient Exports
 @inject PromptSecurityClient Security
+@inject ApprovalsClient Approvals
 @inject AdminSession Admin
+@inject SignInProvidersClient Providers
 
 <PageTitle>Neti admin</PageTitle>
 
@@ -15,6 +17,14 @@
         What needs attention in the last 24 hours:
     </MudText>
 
+    @if (_devSignIn) {
+        <div class="neti-banner neti-banner-off mb-3" role="status">
+            <MudIcon Icon="@Icons.Material.Filled.GppBad" Size="Size.Small" />
+            <div><b>Dev sign-in is on.</b> Anyone with its shared passphrase can sign in as any email address, including as an owner.</div>
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" Href="/admin/identity">Sign-in</MudButton>
+        </div>
+    }
+
     @if (can.Owner) {
         <SetupChecklist />
     }
@@ -23,7 +33,7 @@
         <nav class="neti-summary" aria-label="Needs attention">
             @foreach (var item in _items) {
                 <a class="@($"neti-summary-item{(item.Count == 0 ? " quiet" : "")}")" href="@item.Href">
-                    <span class="@($"neti-summary-count{(item.Count > 0 ? $" mud-{item.Color}-text" : "")}")">@item.Count</span>
+                    <span class="@($"neti-summary-count{(item.Count > 0 || item.Text is not null ? $" mud-{item.Color}-text" : "")}")">@(item.Text ?? item.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))</span>
                     <span>@item.Label</span>
                 </a>
             }
@@ -32,12 +42,14 @@
 
     @if (can.Has(NetiPermissions.AuditRead)) {
         <MudStack Row="true" AlignItems="AlignItems.Baseline" Class="mb-2 mt-4">
-            <MudText Typo="Typo.h6" HtmlTag="h2">Refused and failed, last 24 hours</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Tool calls refused or failed, last 24 hours</MudText>
             <MudSpacer />
-            <MudLink Href="/admin/audit" Typo="Typo.body2" Underline="Underline.Always">Open the audit log</MudLink>
+            <MudLink Href="/admin/audit?action=mcp.tool.call&days=1" Typo="Typo.body2" Underline="Underline.Always">
+                @(_attentionTotal > _attention.Count ? $"{_attention.Count} of {_attentionTotal} · open all in the audit log" : "Open the audit log")
+            </MudLink>
         </MudStack>
         @if (_attention.Count == 0) {
-            <MudText Typo="Typo.body2" Class="neti-quiet-panel">Nothing was refused and nothing failed in the last 24 hours.</MudText>
+            <MudText Typo="Typo.body2" Class="neti-quiet-panel">No tool call was refused or failed in the last 24 hours.</MudText>
         } else {
             <AuditTable Entries="_attention" />
         }
@@ -45,7 +57,10 @@
 }
 
 @code {
-    private sealed record Item(int Count, string Label, string Href, string Color);
+    private sealed record Item(int Count, string Label, string Href, string Color, string? Text = null);
+
+    private bool _devSignIn;
+    private int _attentionTotal;
 
     private PersonPermissions? _can;
     private List<Item> _items = [];
@@ -53,22 +68,35 @@
 
     protected override async Task OnInitializedAsync() {
         _can = await Admin.CurrentAsync();
+        _devSignIn = (await Providers.AllAsync(CancellationToken.None)).Any(p => p.IsDev && p.Configured);
         var since = DateTimeOffset.UtcNow.AddDays(-1);
         var items = new List<Item>();
         if (_can.Has(NetiPermissions.AuditRead)) {
-            var denied = (await AuditLog.QueryAsync(new AuditQuery(Outcome: AuditOutcome.Denied, From: since, Take: 1), CancellationToken.None)).Total;
+            var denied = (await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Outcome: AuditOutcome.Denied, From: since, Take: 1, ExcludeReasons: AuditView.ApprovalHolds), CancellationToken.None)).Total;
             var failed = (await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Outcome: AuditOutcome.Failure, From: since, Take: 1), CancellationToken.None)).Total;
-            items.Add(new(denied, "refused", "/admin/audit?outcome=Denied&days=1", "warning"));
+            items.Add(new(denied, "refused tool calls", "/admin/audit?action=mcp.tool.call&outcome=Denied&days=1", "error"));
             items.Add(new(failed, "failed tool calls", "/admin/audit?action=mcp.tool.call&outcome=Failure&days=1", "error"));
             var destinations = await Exports.ListAsync(CancellationToken.None);
-            items.Add(new(destinations.Count(d => d.Enabled && d.ConsecutiveFailures > 0), "failing destinations", "/admin/audit", "error"));
-            var denials = await AuditLog.QueryAsync(new AuditQuery(Outcome: AuditOutcome.Denied, From: since, Take: 10), CancellationToken.None);
-            var failures = await AuditLog.QueryAsync(new AuditQuery(Outcome: AuditOutcome.Failure, From: since, Take: 10), CancellationToken.None);
+            items.Add(destinations.Count == 0
+                ? new(0, "no destination: events stay in Neti", "/admin/audit", "warning", "—")
+                : new(destinations.Count(d => d.Enabled && d.ConsecutiveFailures > 0), "failing destinations", "/admin/audit", "error"));
+            var denials = await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Outcome: AuditOutcome.Denied, From: since, Take: 15, ExcludeReasons: AuditView.ApprovalHolds), CancellationToken.None);
+            var failures = await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Outcome: AuditOutcome.Failure, From: since, Take: 15), CancellationToken.None);
             _attention = [.. denials.Entries.Concat(failures.Entries).OrderByDescending(e => e.OccurredAt).Take(15)];
+            _attentionTotal = denials.Total + failures.Total;
         }
         if (_can.Has(NetiPermissions.SecurityRead)) {
             var open = (await Security.GetSummaryAsync(since, CancellationToken.None)).Open;
             items.Add(new(open, "open detections", "/admin/prompt-security", "warning"));
+        }
+        if (_can.Has(NetiPermissions.ApprovalsRead)) {
+            var approvals = await Approvals.CountsAsync(await Admin.SubjectAsync(), CancellationToken.None);
+            if (_can.Has(NetiPermissions.ApprovalsDecide)) {
+                items.Add(new(approvals.AwaitingApprover, "waiting for your approval", "/admin/approvals", "warning"));
+            }
+            if (approvals.DeliveringChannels == 0 && approvals.FailingChannels is { Count: > 0 }) {
+                items.Add(new(approvals.FailingChannels.Count, "approval notifications failing", "/admin/approvals", "warning"));
+            }
         }
         if (_can.Has(NetiPermissions.ServersRead)) {
             var servers = await Directory.ListAsync(CancellationToken.None);

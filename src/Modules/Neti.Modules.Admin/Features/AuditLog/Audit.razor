@@ -3,6 +3,8 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject AuditLogClient AuditLog
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
 
 <PageTitle>Audit log · Neti admin</PageTitle>
 
@@ -25,46 +27,60 @@
 
 @if (_storage is { } storage) {
     <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
-        @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {oldest.ToLocalTime():yyyy-MM-dd}" : "").
+        @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {NetiTime.Date(oldest)}" : "").
         @(storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set the retention period in configuration to prune them.")
         The database refuses to change an event, or delete one younger than 30 days.
     </MudText>
 }
 
-<AuditExportPanel />
+<div class="neti-range mb-2" role="group" aria-label="Time range">
+    @foreach (var (days, label) in Ranges) {
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(RangeIs(days) ? Color.Primary : Color.Default)"
+                 Icon="@(RangeIs(days) ? Icons.Material.Filled.Check : null)" OnClick="() => RangeAsync(days)">@label</MudChip>
+    }
+</div>
 
 <MudPaper Class="pa-4 mb-4" Elevation="1">
     <MudGrid>
         <MudItem xs="12" sm="3">
-            <MudTextField @bind-Value="_action" Label="Action" Placeholder="e.g. mcp.tool.call" Immediate="false" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+            <MudTextField @bind-Value="_action" ShrinkLabel="true" Label="Action" Placeholder="e.g. mcp.tool.call" Immediate="false" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField @bind-Value="_actor" Label="Who" Placeholder="subject or name" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+            <MudTextField @bind-Value="_actor" ShrinkLabel="true" Label="Who" Placeholder="subject or name" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField @bind-Value="_target" Label="Target or client" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+            <MudTextField @bind-Value="_target" ShrinkLabel="true" Label="Target, client or reason" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudSelect T="AuditOutcome?" Value="_outcome" ValueChanged="OutcomeChangedAsync" Label="Outcome" Clearable="true">
+            <MudSelect T="AuditOutcome?" Value="_outcome" ValueChanged="OutcomeChangedAsync" ShrinkLabel="true" Label="Outcome" Clearable="true">
                 <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Success">Success</MudSelectItem>
                 <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Failure">Failure</MudSelectItem>
                 <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Denied">Denied</MudSelectItem>
             </MudSelect>
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudDatePicker Date="_from" DateChanged="FromChangedAsync" Label="From" Clearable="true" MaxDate="_to" DateFormat="yyyy-MM-dd" />
+            <MudDatePicker Date="_from" DateChanged="FromChangedAsync" ShrinkLabel="true" Label="From (UTC)" Clearable="true" MaxDate="_to" DateFormat="yyyy-MM-dd" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudDatePicker Date="_to" DateChanged="ToChangedAsync" Label="To (inclusive)" Clearable="true" MinDate="_from" DateFormat="yyyy-MM-dd" />
+            <MudDatePicker Date="_to" DateChanged="ToChangedAsync" ShrinkLabel="true" Label="To (UTC, inclusive)" Clearable="true" MinDate="_from" DateFormat="yyyy-MM-dd" />
         </MudItem>
-        <MudItem xs="12" sm="6" Class="d-flex align-end">
+        <MudItem xs="12" sm="6" Class="d-flex align-end flex-wrap gap-2">
+            <MudCheckBox T="bool" Value="_hideHolds" ValueChanged="HideHoldsChangedAsync" Label="Hide approval holds" Dense="true"
+                         title="Calls held while waiting for an approval, or cancelled or withdrawn by the person who made them" />
             <MudText Typo="Typo.caption">Downloads include every event matching these filters, oldest first. Each download is itself recorded here.</MudText>
         </MudItem>
     </MudGrid>
 </MudPaper>
 
+@if (Filtered) {
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.caption">Filtered. The address bar holds these filters, so you can bookmark or share this view.</MudText>
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.FilterAltOff" OnClick="ClearFiltersAsync">Clear all filters</MudButton>
+    </MudStack>
+}
+<div @ref="_rows">
 <MudTable @ref="_table" T="AuditEntry" ServerData="LoadAsync" Dense="true" Hover="true" Elevation="0" Outlined="true" RowsPerPage="50"
-          OnRowClick="@((TableRowClickEventArgs<AuditEntry> e) => AuditEventDialog.ShowAsync(Dialogs, e.Item!))" RowClass="neti-clickable">
+          OnRowClick="@((TableRowClickEventArgs<AuditEntry> e) => AuditEventDialog.ShowAsync(Dialogs, e.Item!))" RowClass="neti-clickable" Class="neti-stack-cards">
     <HeaderContent>
         <AuditHeader />
     </HeaderContent>
@@ -74,6 +90,12 @@
     <NoRecordsContent><MudText>No matching events.</MudText></NoRecordsContent>
     <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100, 200 }" /></PagerContent>
 </MudTable>
+</div>
+<MudText Typo="Typo.caption" Class="d-block mt-2 neti-keys mud-text-secondary">Keys: <kbd>j</kbd>/<kbd>k</kbd> move between events, <kbd>Enter</kbd> opens one.</MudText>
+
+<div class="mt-6">
+    <AuditExportPanel />
+</div>
 
 }
 
@@ -111,6 +133,16 @@
     [SupplyParameterFromQuery(Name = "outcome")]
     public string? InitialOutcome { get; set; }
 
+    [SupplyParameterFromQuery(Name = "holds")]
+    public string? InitialHolds { get; set; }
+
+    private bool _hideHolds;
+
+    private async Task HideHoldsChangedAsync(bool hide) {
+        _hideHolds = hide;
+        await ReloadAsync();
+    }
+
     [SupplyParameterFromQuery(Name = "days")]
     public int? InitialDays { get; set; }
 
@@ -125,7 +157,10 @@
         _target = InitialTarget;
         _actor = InitialWho;
         _outcome = Enum.TryParse<AuditOutcome>(InitialOutcome, ignoreCase: true, out var outcome) ? outcome : null;
-        _from = InitialDays is > 0 and <= 3650 ? DateTime.Today.AddDays(-InitialDays.Value + 1) : null;
+        _hideHolds = InitialHolds != "show";
+        _from = InitialDays is > 0 and <= 3650 ? DateTime.UtcNow.Date.AddDays(-InitialDays.Value + 1) : null;
+        _from = DateTime.TryParseExact(InitialFrom, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from) ? from : _from;
+        _to = DateTime.TryParseExact(InitialTo, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var to) ? to : null;
         _storage = await AuditLog.StorageAsync(CancellationToken.None);
     }
 
@@ -141,8 +176,9 @@
     }
 
     private AuditQuery Query() => new(_action, _actor, _target, _outcome,
-        _from is { } from ? new DateTimeOffset(from.Date, TimeZoneInfo.Local.GetUtcOffset(from.Date)) : null,
-        _to is { } to ? new DateTimeOffset(to.Date.AddDays(1), TimeZoneInfo.Local.GetUtcOffset(to.Date.AddDays(1))) : null);
+        _from is { } from ? new DateTimeOffset(from.Date, TimeSpan.Zero) : null,
+        _to is { } to ? new DateTimeOffset(to.Date.AddDays(1), TimeSpan.Zero) : null,
+        ExcludeReasons: _hideHolds ? AuditView.ApprovalHolds : null);
 
     private Task FromChangedAsync(DateTime? date) {
         _from = date;
@@ -154,7 +190,54 @@
         return ReloadAsync();
     }
 
-    private Task ReloadAsync() => _table?.ReloadServerData() ?? Task.CompletedTask;
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? InitialFrom { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    public string? InitialTo { get; set; }
+
+    private ElementReference _rows;
+    private bool _rowsAttached;
+
+    private bool Filtered => !string.IsNullOrWhiteSpace(_action) || !string.IsNullOrWhiteSpace(_actor) || !string.IsNullOrWhiteSpace(_target)
+        || _outcome is not null || _from is not null || _to is not null || !_hideHolds;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!_rowsAttached && _can?.Has(NetiPermissions.AuditRead) == true && !string.IsNullOrEmpty(_rows.Id)) {
+            _rowsAttached = true;
+            try {
+                await Js.InvokeVoidAsync("netiRows.attach", _rows);
+            } catch (JSDisconnectedException) {
+            }
+        }
+    }
+
+    private static readonly (int Days, string Label)[] Ranges = [(1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days"), (0, "Any time")];
+
+    private bool RangeIs(int days) => _to is null && (days == 0 ? _from is null : _from == DateTime.UtcNow.Date.AddDays(-days + 1));
+
+    private async Task RangeAsync(int days) {
+        (_from, _to) = (days == 0 ? null : DateTime.UtcNow.Date.AddDays(-days + 1), null);
+        await ReloadAsync();
+    }
+
+    private async Task ClearFiltersAsync() {
+        (_action, _actor, _target, _outcome, _from, _to, _hideHolds) = (null, null, null, null, null, null, true);
+        await ReloadAsync();
+    }
+
+    private Task ReloadAsync() {
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters("/admin/audit", new Dictionary<string, object?> {
+            ["action"] = string.IsNullOrWhiteSpace(_action) ? null : _action,
+            ["who"] = string.IsNullOrWhiteSpace(_actor) ? null : _actor,
+            ["target"] = string.IsNullOrWhiteSpace(_target) ? null : _target,
+            ["outcome"] = _outcome?.ToString(),
+            ["holds"] = _hideHolds ? null : "show",
+            ["from"] = _from?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            ["to"] = _to?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        }), replace: true);
+        return _table?.ReloadServerData() ?? Task.CompletedTask;
+    }
 
     private Task OutcomeChangedAsync(AuditOutcome? outcome) {
         _outcome = outcome;

@@ -174,6 +174,33 @@ Registering a server is trusting it with the calls it receives. Without the allo
 
 Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, which includes Claude Desktop) keep a session with the gateway, and when the user connects or disconnects a server, or an administrator changes the server list, the gateway sends their sessions `notifications/tools/list_changed` so the new tools appear without restarting the client. Clients on the stateless 2026-07-28 revision are served without a session. With Redis configured, a session can continue on another node, but only for the user who opened it.
 
+## Approvals
+
+High-impact tool calls, such as mass changes, bulk deletions or scripts across many machines, can wait for a person before they run. Approvals are managed under **Approvals** in the admin interface.
+
+- **Assessment.** A risk level the server declares for a tool (`risk`, `impact` or `io.neti/risk` in the tool's `_meta`: low, medium, high) is used first. Otherwise Neti assesses the call itself, offline and deterministically:
+  - the tool's destructive and read-only hints, including an administrator's override;
+  - verbs in its name (delete, remove, purge, reset, disable…);
+  - how many items its arguments name, against configurable bulk thresholds;
+  - whether the call targets everything (`*`, `all`, `allDevices: true`);
+  - what any script in its arguments does: destructive cmdlets or commands, run in a loop or on remote machines, or SQL that changes every row.
+
+  Each request records the reasons in plain words. Per-tool rules can always ask, always need a second person, or never ask.
+- **Who agrees.** By default medium risk is confirmed by the requester and high risk needs a second person with `approvals.decide`; nobody can approve their own request.
+  - **Requester confirms:** the requester's AI client shows a confirm button through MCP form elicitation. A client that can't show a form gets a link to `/account/approvals/<id>`, through URL elicitation or in the tool's answer.
+  - **Second person approves:** the call is held for a few minutes (180 seconds by default), with progress notifications. If nobody decides in that time, the AI is told to run exactly the same call again once it's approved.
+- **Approvals are exact and single-use.** An approval is bound to the person, server, tool and exact arguments. It runs the call once and must be used within an hour of being granted (configurable); a request waits up to 24 hours for a decision. The tool-call audit entry names the approval it used.
+- **Modes.** *Off*, *Monitor* (the default) and *Enforce*. Monitor records what would have needed approval without holding anything.
+- **Notifications.** Approvers are notified on every enabled channel, each retried on its own:
+  - email through SMTP;
+  - email from a Microsoft 365 mailbox through Microsoft Graph (the app registration needs the `Mail.Send` application permission);
+  - a signed webhook (`X-Neti-Signature: sha256=<HMAC-SHA256 of "<X-Neti-Timestamp>.<body>">`);
+  - an Adaptive Card to a Microsoft Teams workflow.
+
+  Webhook, Graph and Teams traffic only reaches public addresses unless `Neti:Approvals:AllowPrivateNotificationTargets` is true.
+
+Every request, confirmation, decision and policy change is audited (`approval.*`).
+
 ## Prompt security
 
 The gateway scans what passes through it for prompt injection: tool arguments on the way to a server, tool results on the way back, and the tool descriptions servers publish. Administrators run it from **Prompt security** in the admin UI.

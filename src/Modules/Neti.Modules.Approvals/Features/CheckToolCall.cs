@@ -1,0 +1,168 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Neti.Abstractions.Audit;
+using Neti.Modules.Approvals.Contracts;
+using Neti.Persistence;
+using Wolverine.EntityFrameworkCore;
+
+namespace Neti.Modules.Approvals;
+
+/// <summary>
+/// Decides what the gateway does with a tool call: runs it, uses an approval already granted for exactly this call, or
+/// opens a request for the requester to confirm or someone else to approve. Calls that need nothing never touch the database.
+/// </summary>
+public static class CheckToolCallHandler {
+    private const int MaxArguments = 64 * 1024;
+    private static readonly TimeSpan RecentDenial = TimeSpan.FromHours(1);
+
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<ToolCallCheck> Handle(
+        CheckToolCall call, ApprovalPolicy policy, ApprovalsStore store, IDbContextOutbox outbox, ApprovalLinks links, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(store);
+        var (settings, rules) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        if (settings.Mode == ApprovalMode.Off) {
+            return Run();
+        }
+        var assessment = RiskAssessor.Assess(call.Tool, call.Hints, call.ArgumentsJson, settings.BulkMedium, settings.BulkHigh);
+        var reasons = assessment.Reasons.ToList();
+        var rule = rules.GetValueOrDefault((call.ServerId, call.Tool));
+        var tier = rule switch {
+            ToolApprovalRule.Never => ApprovalTier.None,
+            ToolApprovalRule.AlwaysConfirm => ApprovalTier.Requester,
+            ToolApprovalRule.AlwaysApprove => ApprovalTier.SecondPerson,
+            _ => assessment.Risk switch {
+                RiskLevel.High => settings.HighTier,
+                RiskLevel.Medium => settings.MediumTier,
+                _ => ApprovalTier.None,
+            },
+        };
+        if (tier == ApprovalTier.None) {
+            return Run(assessment.Risk, reasons);
+        }
+        if (rule is ToolApprovalRule.AlwaysConfirm or ToolApprovalRule.AlwaysApprove) {
+            reasons.Insert(0, "an administrator requires approval for this tool");
+        }
+        if (tier == ApprovalTier.Requester && call.Subject is null) {
+            tier = ApprovalTier.SecondPerson;
+        }
+
+        var arguments = Canonical(call.ArgumentsJson);
+        var hash = Hash(call.Subject, call.ServerId, call.Tool, arguments);
+        var now = store.Time.GetUtcNow();
+        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false)) {
+            if (settings.Mode == ApprovalMode.Monitor) {
+                db.Approvals.Add(NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Monitored, now, now));
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.monitored", call, tier, reasons)).ConfigureAwait(false);
+                return Run(assessment.Risk, reasons);
+            }
+
+            var denied = await db.Approvals
+                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Denied && a.DecidedAt > now - RecentDenial && a.DecidedBy != a.Subject)
+                .OrderByDescending(a => a.DecidedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (denied is not null) {
+                return new ToolCallCheck(ToolCallVerdict.Refuse, denied.Id, denied.Risk, denied.Reasons,
+                    $"{denied.DecidedByName ?? "An approver"} denied it at {denied.DecidedAt?.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
+                    + (denied.Comment is null ? "" : $" with the note \"{denied.Comment}\""), null);
+            }
+
+            var used = await db.Approvals
+                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now)
+                .OrderBy(a => a.RequestedAt).Select(a => a.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (used != Guid.Empty && await UseAsync(db, used, now, cancellationToken).ConfigureAwait(false)) {
+                return new ToolCallCheck(ToolCallVerdict.Run, used, assessment.Risk, reasons, null, null);
+            }
+
+            var pending = await db.Approvals
+                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Pending && a.ExpiresAt > now)
+                .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            var channels = await db.Channels.CountAsync(c => c.Enabled && c.LastError == null, cancellationToken).ConfigureAwait(false);
+            if (pending is not null) {
+                return Waiting(pending.Id, pending.Tier, pending.Risk, pending.Reasons, pending.ExpiresAt, links, settings.HoldSeconds, channels);
+            }
+
+            var expires = now.AddHours(settings.ValidHours);
+            var record = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Pending, now, expires);
+            db.Approvals.Add(record);
+            List<object> messages = [Audit("approval.requested", call, tier, reasons, record.Id)];
+            var askReason = tier == ApprovalTier.SecondPerson && call.CanAskReason && call.Subject is not null;
+            if (tier == ApprovalTier.SecondPerson) {
+                messages.Add(askReason ? new DelayedMessage(new ApprovalRequested(record.Id), ReasonWait) : new ApprovalRequested(record.Id));
+            }
+            await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, [.. messages]).ConfigureAwait(false);
+            return Waiting(record.Id, tier, assessment.Risk, reasons, expires, links, settings.HoldSeconds, channels) with { AskReason = askReason };
+        }
+    }
+
+    /// <summary>How long approvers wait for the requester's reason before they're notified without it.</summary>
+    internal static readonly TimeSpan ReasonWait = TimeSpan.FromMinutes(2);
+
+    internal static async Task<bool> UseAsync(ApprovalsDbContext db, Guid id, DateTimeOffset now, CancellationToken ct) =>
+        await db.Approvals.Where(a => a.Id == id && a.State == ApprovalState.Approved && a.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Used).SetProperty(a => a.UsedAt, now), ct).ConfigureAwait(false) == 1;
+
+    private static ToolCallCheck Run(RiskLevel risk = RiskLevel.None, IReadOnlyList<string>? reasons = null) =>
+        new(ToolCallVerdict.Run, null, risk, reasons ?? [], null, null);
+
+    private static ToolCallCheck Waiting(
+        Guid id, ApprovalTier tier, RiskLevel risk, IReadOnlyList<string> reasons, DateTimeOffset expires, ApprovalLinks links, int holdSeconds, int channels) =>
+        tier == ApprovalTier.Requester
+            ? new(ToolCallVerdict.Confirm, id, risk, reasons, links.Confirm(id).ToString(), expires)
+            : new(ToolCallVerdict.AwaitApproval, id, risk, reasons, links.Review(id).ToString(), expires, holdSeconds, channels, links.Confirm(id).ToString());
+
+    private static ApprovalRecord NewRecord(
+        CheckToolCall call, string arguments, string hash, RiskLevel risk, ApprovalTier tier, List<string> reasons, ApprovalState state,
+        DateTimeOffset now, DateTimeOffset expires) => new() {
+            Id = Guid.CreateVersion7(),
+            RequestedAt = now,
+            Subject = call.Subject,
+            PersonName = Trim(call.PersonName, 256),
+            ClientName = Trim(call.ClientName, 256),
+            ServerId = call.ServerId,
+            Server = call.Server,
+            Tool = Trim(call.Tool, 128)!,
+            ArgumentsJson = arguments.Length <= MaxArguments ? arguments : JsonSerializer.Serialize(new { truncated = arguments[..4000] }),
+            ArgumentsHash = hash,
+            Client = ClientFinder.Find(arguments, call.Hints.ClientArgument),
+            Risk = risk,
+            Tier = tier,
+            Reasons = reasons,
+            State = state,
+            ExpiresAt = expires,
+        };
+
+    private static AuditRecorded Audit(string action, CheckToolCall call, ApprovalTier tier, IReadOnlyList<string> reasons, Guid? id = null) => new(new AuditEvent {
+        Action = action,
+        Outcome = AuditOutcome.Success,
+        Actor = call.Subject,
+        ActorName = call.PersonName,
+        ClientId = call.ClientName,
+        Target = $"{call.Server}__{call.Tool}",
+        Reason = $"{(id is null ? "" : $"request {id}: ")}{(tier == ApprovalTier.Requester ? "requester confirms" : "second person approves")}; {string.Join("; ", reasons)}",
+    });
+
+    internal static string Canonical(string json) {
+        try {
+            return Sort(JsonNode.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json))?.ToJsonString() ?? "{}";
+        } catch (JsonException) {
+            return json;
+        }
+    }
+
+    private static JsonNode? Sort(JsonNode? node) => node switch {
+        JsonObject o => new JsonObject(o.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, Sort(p.Value?.DeepClone())))),
+        JsonArray a => new JsonArray([.. a.Select(i => Sort(i?.DeepClone()))]),
+        null => null,
+        _ => node.DeepClone(),
+    };
+
+    private static string Hash(string? subject, Guid serverId, string tool, string arguments) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{subject}\n{serverId}\n{tool}\n{arguments}")));
+
+    private static string? Trim(string? value, int max) => value is null || value.Length <= max ? value : value[..max];
+}

@@ -8,6 +8,8 @@
     <Project Path="src/Modules/Neti.Modules.Access/Neti.Modules.Access.csproj" />
     <Project Path="src/Modules/Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
     <Project Path="src/Modules/Neti.Modules.Auth.Contracts/Neti.Modules.Auth.Contracts.csproj" />
+    <Project Path="src/Modules/Neti.Modules.Approvals/Neti.Modules.Approvals.csproj" />
+    <Project Path="src/Modules/Neti.Modules.Approvals.Contracts/Neti.Modules.Approvals.Contracts.csproj" />
     <Project Path="src/Modules/Neti.Modules.Admin/Neti.Modules.Admin.csproj" />
     <Project Path="src/Modules/Neti.Modules.Audit/Neti.Modules.Audit.csproj" />
     <Project Path="src/Modules/Neti.Modules.Audit.Contracts/Neti.Modules.Audit.Contracts.csproj" />

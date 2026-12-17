@@ -6,6 +6,8 @@ COPY .editorconfig global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Neti.Abstractions/*.csproj src/Neti.Abstractions/packages.lock.json src/Neti.Abstractions/
 COPY src/Modules/Neti.Modules.Access/*.csproj src/Modules/Neti.Modules.Access/packages.lock.json src/Modules/Neti.Modules.Access/
 COPY src/Modules/Neti.Modules.Access.Contracts/*.csproj src/Modules/Neti.Modules.Access.Contracts/packages.lock.json src/Modules/Neti.Modules.Access.Contracts/
+COPY src/Modules/Neti.Modules.Approvals/*.csproj src/Modules/Neti.Modules.Approvals/packages.lock.json src/Modules/Neti.Modules.Approvals/
+COPY src/Modules/Neti.Modules.Approvals.Contracts/*.csproj src/Modules/Neti.Modules.Approvals.Contracts/packages.lock.json src/Modules/Neti.Modules.Approvals.Contracts/
 COPY src/Modules/Neti.Modules.Audit/*.csproj src/Modules/Neti.Modules.Audit/packages.lock.json src/Modules/Neti.Modules.Audit/
 COPY src/Modules/Neti.Modules.Auth/*.csproj src/Modules/Neti.Modules.Auth/packages.lock.json src/Modules/Neti.Modules.Auth/
 COPY src/Modules/Neti.Modules.Auth.Contracts/*.csproj src/Modules/Neti.Modules.Auth.Contracts/packages.lock.json src/Modules/Neti.Modules.Auth.Contracts/

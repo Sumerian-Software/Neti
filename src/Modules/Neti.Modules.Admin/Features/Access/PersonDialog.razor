@@ -93,5 +93,5 @@
         }
     }
 
-    private static string Date(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Date(DateTimeOffset at) => NetiTime.Minutes(at);
 }

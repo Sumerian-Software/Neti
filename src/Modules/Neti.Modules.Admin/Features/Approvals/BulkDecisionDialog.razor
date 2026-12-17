@@ -1,0 +1,54 @@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(Approve ? "Approve" : "Deny") @Items.Count @(Items.Count == 1 ? "request" : "requests")?</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (Approve && Items.Count(a => a.Risk == RiskLevel.High) is > 0 and var high) {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                @high of them @(high == 1 ? "is" : "are") high risk. Each runs once, with exactly its own arguments; open any you haven't read.
+            </MudAlert>
+        }
+        <ul class="neti-bulk-items">
+            @foreach (var item in Items) {
+                <li>
+                    <RiskChip Risk="item.Risk" />
+                    <code>@ApprovalView.Tool(item)</code>
+                    <span>for @ApprovalView.Person(item)@(item.Client is null ? "" : $" on {item.Client}")</span>
+                    <span class="d-block mud-text-secondary neti-small">@ApprovalView.Gist(item)</span>
+                </li>
+            }
+        </ul>
+        <MudTextField @bind-Value="_comment" Label="@(Approve ? "Comment (optional)" : "Reason (required to deny)")" Lines="2" MaxLength="1000"
+                      Variant="Variant.Outlined" Class="mt-3" Error="_needReason" ErrorText="Say why you're denying them; each requester is shown your reason."
+                      HelperText="@(Approve ? "Shown to each requester." : "Shown to each requester; the same calls are then refused for an hour.")" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@(Approve ? Color.Primary : Color.Error)" OnClick="Submit">
+            @(Approve ? $"Approve {Items.Count}" : $"Deny {Items.Count}")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ApprovalInfo> Items { get; set; } = [];
+
+    [Parameter]
+    public bool Approve { get; set; }
+
+    private string? _comment;
+    private bool _needReason;
+
+    private void Submit() {
+        var comment = string.IsNullOrWhiteSpace(_comment) ? null : _comment.Trim();
+        if (!Approve && comment is null) {
+            _needReason = true;
+            return;
+        }
+        Dialog.Close(DialogResult.Ok(comment));
+    }
+}

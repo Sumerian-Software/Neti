@@ -26,8 +26,15 @@ public static class NetiPermissions {
     public const string Owner = "owner";
     public const string RolesRead = "roles.read";
     public const string RolesManage = "roles.manage";
+    public const string ApprovalsRead = "approvals.read";
+    public const string ApprovalsDecide = "approvals.decide";
+    public const string ApprovalsManage = "approvals.manage";
 
     /// <summary>The catalog, in display order.</summary>
+    /// <summary>How the Roles page names a permission, such as "Approvals: Approve or deny".</summary>
+    public static string Display(string permission) =>
+        All.FirstOrDefault(p => p.Name == permission) is { } info ? $"{info.Category}: {info.Label}" : permission;
+
     public static IReadOnlyList<PermissionInfo> All { get; } = [
         new(AuditRead, "Audit", "Read the audit log", "Search the audit log and see destination status."),
         new(AuditDownload, "Audit", "Download audit events", "Download audit events as CSV or JSON Lines."),
@@ -44,6 +51,9 @@ public static class NetiPermissions {
         new(SignInManage, "Sign-in", "See sign-in settings", "See the identity providers and who may sign in with them. Only owners can change them, since a provider decides who people are."),
         new(RolesRead, "Roles", "See roles", "See roles, who holds them and who the owners are."),
         new(RolesManage, "Roles", "Manage roles", "Create and change roles and who holds them. Anyone with this can grant themselves anything."),
+        new(ApprovalsRead, "Approvals", "See approvals", "See approval requests, decisions, the approval policy and notification channels."),
+        new(ApprovalsDecide, "Approvals", "Approve or deny", "Approve or deny other people's high-impact tool calls."),
+        new(ApprovalsManage, "Approvals", "Manage approvals", "Change the approval policy, per-tool rules and where approvers are notified."),
     ];
 
     /// <summary>Policy name requiring one permission.</summary>

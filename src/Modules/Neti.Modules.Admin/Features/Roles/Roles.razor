@@ -29,7 +29,7 @@
         <ReadOnlyNote Permission="@NetiPermissions.RolesManage" />
     }
 
-    <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true" Loading="_roles is null">
+    <MudTable Class="neti-stack-cards" Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true" Loading="_roles is null">
         <HeaderContent>
             <MudTh>Role</MudTh>
             <MudTh>Permissions</MudTh>
@@ -53,7 +53,7 @@
                         </div>
                     }
                     @foreach (var subject in _ownerRules.Subjects.Where(s => _claimedOwners.All(o => o.Subject != s))) {
-                        <MudText Typo="Typo.body2">@(_people.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject) <MudText Typo="Typo.caption" Inline="true">· configuration</MudText></MudText>
+                        <MudText Typo="Typo.body2">@(_people.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject) <MudText Typo="Typo.caption" Inline="true">(named in configuration)</MudText></MudText>
                     }
                     @foreach (var rule in _ownerRules.Claims) {
                         <code class="d-block">@rule.Claim = @rule.Value</code>

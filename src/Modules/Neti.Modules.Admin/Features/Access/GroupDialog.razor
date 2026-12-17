@@ -22,7 +22,7 @@
                       HelperText="One per line, as provider:id, for someone who hasn't signed in yet." />
         <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="3" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
                       Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
-                      HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member." />
+                      HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member, from their next sign-in. A claim is a field your identity provider puts in the sign-in, such as groups (Entra group ids) or tid (tenant id). A person's dialog under People lists the claims they arrive with." />
 
         <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Servers limited to this group</MudText>
         <MudSelect T="Guid" Label="Servers" MultiSelection="true" @bind-SelectedValues="_servers" Variant="Variant.Outlined" Disabled="Servers.Count == 0"

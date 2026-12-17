@@ -1,4 +1,5 @@
 using Neti.Modules.Access.Contracts;
+using Neti.Modules.Approvals.Contracts;
 using Neti.Modules.Audit.Contracts;
 using Neti.Modules.Auth.Contracts;
 using Neti.Modules.PromptSecurity.Contracts;
@@ -101,6 +102,24 @@ internal sealed class PromptSecurityClient(IWolverineRuntime runtime) : PeerClie
 
     public async ValueTask<RuleTestResult> TestCustomRuleAsync(CustomRuleDraft rule, string sample, CancellationToken cancellationToken) =>
         await AskAsync<RuleTestResult>(new TestCustomRule(rule, sample), cancellationToken).ConfigureAwait(false);
+}
+
+/// <summary>The Approvals module's requests, policy and notification channels.</summary>
+internal sealed class ApprovalsClient(IWolverineRuntime runtime) : PeerClient(runtime) {
+    public async ValueTask<ApprovalPage> ListAsync(ListApprovals query, CancellationToken cancellationToken) =>
+        await AskAsync<ApprovalPage>(query, cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<ApprovalInfo?> GetAsync(Guid id, CancellationToken cancellationToken) =>
+        (await AskAsync<ApprovalDetail>(new GetApproval(id), cancellationToken).ConfigureAwait(false)).Approval;
+
+    public async ValueTask<PendingApprovalCounts> CountsAsync(string? viewer, CancellationToken cancellationToken) =>
+        await AskAsync<PendingApprovalCounts>(new CountPendingApprovals(viewer), cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<ApprovalSettings> SettingsAsync(CancellationToken cancellationToken) =>
+        await AskAsync<ApprovalSettings>(new GetApprovalSettings(), cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<IReadOnlyList<NotificationChannelInfo>> ChannelsAsync(CancellationToken cancellationToken) =>
+        (await AskAsync<NotificationChannels>(new ListNotificationChannels(), cancellationToken).ConfigureAwait(false)).Items;
 }
 
 /// <summary>The Auth module's identity providers.</summary>

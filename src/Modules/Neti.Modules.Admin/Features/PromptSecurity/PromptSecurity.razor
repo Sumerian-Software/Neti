@@ -17,6 +17,22 @@
 } else {
 
 <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-3">Prompt security</MudText>
+<MudText Typo="Typo.body2" Class="neti-measure mb-3">
+    Scans what passes through the gateway for prompt injection: tool arguments on the way in, tool results on the way out,
+    and the tool descriptions servers publish.
+    @if (_settings?.Mode == ScanMode.Enforce) {
+        <span> Enforce applies each rule's action: log, redact the match, or block the call.</span>
+    }
+    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _help = !_help" aria-expanded="@(_help ? "true" : "false")">How scanning works</MudButton>
+</MudText>
+<MudCollapse Expanded="_help">
+    <ul class="neti-help neti-measure">
+        <li><b>Modes.</b> Off scans nothing. Monitor records detections and changes nothing; they show as “would block” or “would redact”. Enforce applies each rule's action. A server's own mode wins over the gateway mode.</li>
+        <li><b>Actions.</b> Log records the match. Redact replaces it with <code>[redacted by Neti: rule]</code> before the model or server sees it. Block refuses the call and tells the client why; a tool whose description is blocked is left out of the tool list.</li>
+        <li><b>Severity.</b> How serious a match is, for triage. The action, not the severity, decides what happens.</li>
+        <li><b>Exceptions.</b> Allow one exact text for one rule on one server, until they expire. Credentials can't be excepted.</li>
+    </ul>
+</MudCollapse>
 @if (!CanManage) {
     <ReadOnlyNote Permission="@NetiPermissions.SecuritySettingsManage" />
 }
@@ -45,43 +61,25 @@
         <div>
             <b>@(settings.Mode == ScanMode.Off ? "Scanning is off" : "Monitor only: nothing is redacted or blocked")@(EnforcingServers > 0 ? $", except on {EnforcingServers} {(EnforcingServers == 1 ? "server" : "servers")} set to Enforce." : ".")</b>
             @if (settings.ModeChangedAt is { } at) {
-                <span> Since @at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) (@PromptSecurityView.Ago(at)), set by @settings.ModeChangedBy@(settings.ModeReason is null ? "." : $": “{settings.ModeReason}”")</span>
+                <span> Since @NetiTime.Clock(at) (@PromptSecurityView.Ago(at)), set by @settings.ModeChangedBy@(settings.ModeReason is null ? "." : $": “{settings.ModeReason}”")</span>
             }
         </div>
         @if (EnforcingServers > 0) {
-            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="() => _tab = 2">Server overrides</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="() => _tab = 3">Server overrides</MudButton>
         }
-@if (CanManage) {
-        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" OnClick="() => RequestModeAsync(ScanMode.Enforce)">Turn on enforcement</MudButton>
-}
     </div>
 }
 
-<MudText Typo="Typo.body2" Class="neti-measure">
-    Scans what passes through the gateway for prompt injection: tool arguments on the way in, tool results on the way out,
-    and the tool descriptions servers publish.
-    @if (_settings?.Mode == ScanMode.Enforce) {
-        <span> Enforce applies each rule's action: log, redact the match, or block the call.</span>
-    }
-    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _help = !_help" aria-expanded="@(_help ? "true" : "false")">How scanning works</MudButton>
-</MudText>
-<MudCollapse Expanded="_help">
-    <ul class="neti-help neti-measure">
-        <li><b>Modes.</b> Off scans nothing. Monitor records detections and changes nothing; they show as “would block” or “would redact”. Enforce applies each rule's action. A server's own mode wins over the gateway mode.</li>
-        <li><b>Actions.</b> Log records the match. Redact replaces it with <code>[redacted by Neti: rule]</code> before the model or server sees it. Block refuses the call and tells the client why; a tool whose description is blocked is left out of the tool list.</li>
-        <li><b>Severity.</b> How serious a match is, for triage. The action, not the severity, decides what happens.</li>
-        <li><b>Exceptions.</b> Allow one exact text for one rule on one server, until they expire. Credentials can't be excepted.</li>
-    </ul>
-</MudCollapse>
 
 <div class="neti-health" role="status">
     @if (_health.Healthy) {
-        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" Color="Color.Success" />
+        <MudIcon Icon="@(_health.P95Milliseconds > 0 ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.Schedule)" Size="Size.Small"
+                 Color="@(_health.P95Milliseconds > 0 ? Color.Success : Color.Default)" />
         <span>
-            Scanner healthy ·
+            @(_health.P95Milliseconds > 0 ? "Scanner healthy" : "Scanner ready") ·
             @(_health.P95Milliseconds > 0
                 ? $"p95 adds {_health.P95Milliseconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} ms on this node"
-                : $"no scans on this node since it started at {_health.NodeStartedAt.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}")
+                : $"no scans on this node since it started at {NetiTime.Clock(_health.NodeStartedAt)}")
         </span>
     } else {
         <MudIcon Icon="@Icons.Material.Filled.Error" Size="Size.Small" Color="Color.Error" />
@@ -102,7 +100,7 @@
             <MudSelectItem Value="7">in the last 7 days</MudSelectItem>
             <MudSelectItem Value="30">in the last 30 days</MudSelectItem>
         </MudSelect>
-        <span class="neti-summary-of">@_summary.Scanned.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) calls scanned</span>
+        <span class="neti-summary-of">@_summary.Scanned.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) calls scanned across every node</span>
     </span>
     @foreach (var (label, count, filter, color) in Totals) {
         var under = filter is QuickFilter.Blocked or QuickFilter.Redacted && _settings?.Mode != ScanMode.Enforce;
@@ -117,7 +115,13 @@
     }
 </div>
 
-<MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs">
+<MudSelect T="int" @bind-Value="_tab" Label="Show" Variant="Variant.Outlined" Dense="true" Class="neti-tab-select mb-2" AnchorOrigin="Origin.BottomLeft">
+    <MudSelectItem T="int" Value="0">Detections</MudSelectItem>
+    <MudSelectItem T="int" Value="1">Rules</MudSelectItem>
+    <MudSelectItem T="int" Value="2">Exceptions</MudSelectItem>
+    <MudSelectItem T="int" Value="3">Server overrides</MudSelectItem>
+</MudSelect>
+<MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs neti-tabs-collapsible" KeepPanelsAlive="true">
     <MudTabPanel Text="Detections">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Detections</MudText>
         <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Spacing="2" Wrap="Wrap.Wrap">
@@ -209,7 +213,7 @@
                         }
                     </MudTd>
                     <MudTd DataLabel="Tool">
-                        <code>@d.Server&#95;&#95;@d.Tool</code>
+                        <code>@d.Server&#95;&#95;<wbr />@d.Tool</code>
                         <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.Label(d.Point)</MudText>
                     </MudTd>
                     <MudTd DataLabel="User">
@@ -293,6 +297,9 @@
                         @if (context.Info.Custom) {
                             <span class="neti-count" title="@(context.Info.Kind == CustomRuleKind.Pattern ? "Custom rule: regular expression" : "Custom rule: phrases")">custom</span>
                         }
+                        @if (context.Changed) {
+                            <span class="neti-unsaved">unsaved</span>
+                        }
                     </MudText>
                     <MudText Typo="Typo.caption" Class="d-block">@context.Info.Description</MudText>
                     @if (Impact(context) is { } impact) {
@@ -327,8 +334,23 @@
             </RowTemplate>
         </MudTable>
 
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1">Exceptions</MudText>
-        <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">Exact text one rule ignores on one server. Create one from a detection.</MudText>
+
+        @if (RuleChanges > 0) {
+            <div class="neti-savebar" role="region" aria-label="Unsaved rule changes">
+                <span>@RuleChanges unsaved @(RuleChanges == 1 ? "change" : "changes")</span>
+                @if (_saveError is not null) {
+                    <span class="mud-error-text" role="alert">@_saveError</span>
+                }
+                <MudSpacer />
+                <MudButton OnClick="DiscardRules">Discard</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanManage" OnClick="SaveRulesAsync">Save rules</MudButton>
+            </div>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="@($"Exceptions{(_settings?.Allowances.Count is > 0 and var n ? $" · {n}" : "")}")">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Exceptions</MudText>
+        <MudText Typo="Typo.body2" Class="px-3 pt-3 pb-2 mud-text-secondary neti-measure">Exact text one rule ignores on one server. Create one from a detection.</MudText>
         <MudTable Items="_settings?.Allowances" Dense="true" Elevation="0" Class="neti-left-empty">
             <HeaderContent>
                 <MudTh>Rule</MudTh>
@@ -351,18 +373,6 @@
             </RowTemplate>
             <NoRecordsContent><MudText Typo="Typo.body2" Class="mud-text-secondary">No exceptions. Every match is handled by its rule.</MudText></NoRecordsContent>
         </MudTable>
-
-        @if (RuleChanges > 0) {
-            <div class="neti-savebar" role="region" aria-label="Unsaved rule changes">
-                <span>@RuleChanges unsaved @(RuleChanges == 1 ? "change" : "changes")</span>
-                @if (_saveError is not null) {
-                    <span class="mud-error-text" role="alert">@_saveError</span>
-                }
-                <MudSpacer />
-                <MudButton OnClick="DiscardRules">Discard</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanManage" OnClick="SaveRulesAsync">Save rules</MudButton>
-            </div>
-        }
     </MudTabPanel>
 
     <MudTabPanel Text="Server overrides">
@@ -499,10 +509,32 @@
         return false;
     }
 
+    [SupplyParameterFromQuery(Name = "server")]
+    public Guid? InitialServer { get; set; }
+
+    [SupplyParameterFromQuery(Name = "serverName")]
+    public string? InitialServerName { get; set; }
+
+    [SupplyParameterFromQuery(Name = "days")]
+    public int? InitialDays { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? InitialSearch { get; set; }
+
     protected override async Task OnInitializedAsync() {
         _can = await Admin.CurrentAsync();
         if (!_can.Has(NetiPermissions.SecurityRead)) {
             return;
+        }
+        if (InitialServer is { } serverId && !string.IsNullOrWhiteSpace(InitialServerName)) {
+            _server = (serverId, InitialServerName);
+            _status = DetectionStatus.Open;
+        }
+        if (InitialDays is 1 or 7 or 30) {
+            _rangeDays = InitialDays.Value;
+        }
+        if (!string.IsNullOrWhiteSpace(InitialSearch)) {
+            _search = InitialSearch;
         }
         await LoadSettingsAsync();
         await LoadDetectionsAsync(Refresh.All);
@@ -1036,5 +1068,5 @@
     private string GroupRowClass(DetectionGroup group, int _) =>
         (group.First.Status == DetectionStatus.Open ? "" : "neti-row-done ") + (_selected.Contains(group.Key) ? "neti-row-selected" : "");
 
-    private string RuleRowClass(RuleEdit rule, int _) => rule.Info.Id == _highlight ? "neti-row-highlight" : "";
+    private string RuleRowClass(RuleEdit rule, int _) => (rule.Info.Id == _highlight ? "neti-row-highlight " : "") + (rule.Changed ? "neti-row-changed" : "");
 }
