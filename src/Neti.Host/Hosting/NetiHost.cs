@@ -40,6 +40,7 @@ internal static class NetiHost {
         var app = builder.Build();
         app.UseForwardedHeaders();
         app.Use(static (context, next) => {
+            context.Response.Headers.XContentTypeOptions = "nosniff";
             if (context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/account")) {
                 context.Response.Headers.XFrameOptions = "DENY";
                 context.Response.OnStarting(static state => {

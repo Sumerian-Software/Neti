@@ -67,7 +67,9 @@
         <MudItem xs="12" sm="6" Class="d-flex align-end flex-wrap gap-2">
             <MudCheckBox T="bool" Value="_hideHolds" ValueChanged="HideHoldsChangedAsync" Label="Hide approval holds" Dense="true"
                          title="Calls held while waiting for an approval, or cancelled or withdrawn by the person who made them" />
-            <MudText Typo="Typo.caption">Downloads include every event matching these filters, oldest first. Each download is itself recorded here.</MudText>
+            <MudText Typo="Typo.caption">
+                Downloads include every event matching these filters, oldest first@(_hideHolds ? ", without approval holds while that box is ticked" : ""). Each download is itself recorded here.
+            </MudText>
         </MudItem>
     </MudGrid>
 </MudPaper>

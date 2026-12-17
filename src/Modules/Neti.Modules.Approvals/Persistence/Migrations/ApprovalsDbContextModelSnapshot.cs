@@ -17,7 +17,7 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217185920_RequesterReason";
+    public override string LastMigrationId => "20261217195456_ChannelProtectedUrl";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -212,6 +212,10 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
                     .HasColumnName("name");
+
+                b.Property<string>("ProtectedUrl")
+                    .HasColumnType("text")
+                    .HasColumnName("protected_url");
 
                 b.Property<string>("Secret")
                     .HasColumnType("text")

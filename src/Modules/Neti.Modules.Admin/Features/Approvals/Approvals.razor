@@ -398,6 +398,7 @@
         var dialog = await Dialogs.ShowAsync<ApprovalDialog>($"Approval request for {ApprovalView.Tool(approval)}", new DialogParameters<ApprovalDialog> {
             { d => d.Approval, approval }, { d => d.CanDecide, CanDecide }, { d => d.Actor, actor }, { d => d.Intent, intent },
             { d => d.CanReadAudit, _can?.Has(NetiPermissions.AuditRead) == true },
+            { d => d.CanSeeArguments, CanDecide || _can?.Has(NetiPermissions.ApprovalsArguments) == true },
             { d => d.Approvers, own ? await ApproversAsync(actor.Subject) : null },
             { d => d.ReviewLink, own ? Navigation.ToAbsoluteUri($"/admin/approvals/{approval.Id}").ToString() : null },
         }, NetiDialogs.Options(MaxWidth.Medium) with { DefaultFocus = DefaultFocus.None });

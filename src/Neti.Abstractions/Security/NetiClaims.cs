@@ -19,4 +19,7 @@ public static class NetiClaims {
 
     /// <summary>One granted scope per claim.</summary>
     public const string Scope = "scope";
+
+    /// <summary>When the person signed in to this area, in Unix seconds.</summary>
+    public const string AuthTime = "auth_time";
 }

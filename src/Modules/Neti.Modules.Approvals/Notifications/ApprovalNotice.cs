@@ -28,21 +28,21 @@ internal sealed record ApprovalNotice(
 
     public string QualifiedTool => $"{Server}__{Tool}";
 
-    public string Person => PersonName is { Length: > 0 } name
-        ? Subject is { Length: > 0 } && Subject != name ? $"{name} ({Subject})" : name
-        : Subject ?? "an unknown person";
+    public string Person => Inert(PersonName) is { Length: > 0 } name
+        ? Inert(Subject) is { Length: > 0 } subject && subject != name ? $"{name} ({subject})" : name
+        : Inert(Subject) ?? "an unknown person";
 
-    public string Title => (IsTest ? "[Test] " : "") + $"Approval needed: {QualifiedTool} for {PersonName ?? Subject ?? "unknown"}"
-        + (Tenant is { Length: > 0 } t ? $" ({t})" : "");
+    public string Title => (IsTest ? "[Test] " : "") + $"Approval needed: {QualifiedTool} for {Inert(PersonName) ?? Inert(Subject) ?? "unknown"}"
+        + (Inert(Tenant) is { Length: > 0 } t ? $" · {t}" : "");
 
-    public string Summary => $"{Person} wants to run {QualifiedTool}" + (Tenant is { Length: > 0 } t ? $" on {t}" : "")
-        + (ClientName is { Length: > 0 } c ? $", using {c}." : ".");
+    public string Summary => $"{Person} wants to run {QualifiedTool}" + (Inert(Tenant) is { Length: > 0 } t ? $" on {t}" : "")
+        + (Inert(ClientName) is { Length: > 0 } c ? $", using {c}." : ".");
 
     public IReadOnlyList<(string Label, string Value)> Facts => [
-        .. Tenant is { Length: > 0 } tenant ? [("Client", tenant)] : Array.Empty<(string, string)>(),
+        .. Inert(Tenant) is { Length: > 0 } tenant ? [("Client", tenant)] : Array.Empty<(string, string)>(),
         ("Risk", Risk.ToString()),
         ("Why", Reasons.Count == 0 ? "-" : string.Join("; ", Reasons)),
-        .. RequesterReason is { Length: > 0 } said ? [("Their reason", said)] : Array.Empty<(string, string)>(),
+        .. Inert(RequesterReason) is { Length: > 0 } said ? [("Their reason (written by the requester)", said)] : Array.Empty<(string, string)>(),
         ("Requested", Time(RequestedAt)),
         ("Expires", Time(ExpiresAt)),
     ];
@@ -59,17 +59,18 @@ internal sealed record ApprovalNotice(
         if (IsTest) {
             text.AppendLine("This is a test notification from Neti. No call is waiting for approval.").AppendLine();
         }
-        text.AppendLine(Summary).AppendLine();
-        foreach (var (label, value) in Facts) {
-            text.Append(label).Append(": ").AppendLine(value);
-        }
-        text.AppendLine().AppendLine("Arguments:").AppendLine(ShortArguments).AppendLine();
+        // Neti's links come before anything the requester wrote, so their text can't pose as one.
         if (ApproveUrl is not null && DenyUrl is not null) {
             text.Append("Approve: ").AppendLine(ApproveUrl.ToString());
             text.Append("Deny: ").AppendLine(DenyUrl.ToString());
             text.AppendLine("Each opens Neti, which checks it's you and asks you to confirm.");
         }
-        text.Append("Review: ").AppendLine(ReviewUrl.ToString());
+        text.Append("Review: ").AppendLine(ReviewUrl.ToString()).AppendLine();
+        text.AppendLine(Summary).AppendLine();
+        foreach (var (label, value) in Facts) {
+            text.Append(label).Append(": ").AppendLine(value);
+        }
+        text.AppendLine().AppendLine("Arguments:").AppendLine(ShortArguments);
         return text.ToString();
     }
 
@@ -79,18 +80,19 @@ internal sealed record ApprovalNotice(
         if (IsTest) {
             html.Append("<p><strong>This is a test notification from Neti. No call is waiting for approval.</strong></p>");
         }
-        html.Append("<p>").Append(E(Summary)).Append("</p><table cellpadding=\"4\">");
-        foreach (var (label, value) in Facts) {
-            html.Append("<tr><td><strong>").Append(E(label)).Append("</strong></td><td>").Append(E(value)).Append("</td></tr>");
-        }
-        html.Append("</table><p><strong>Arguments</strong></p><pre style=\"background:#f4f4f4;padding:8px;white-space:pre-wrap\">")
-            .Append(E(ShortArguments)).Append("</pre><p>");
+        html.Append("<p>");
         if (ApproveUrl is not null && DenyUrl is not null) {
             html.Append("<a href=\"").Append(E(ApproveUrl.ToString())).Append("\">Approve</a> &middot; <a href=\"").Append(E(DenyUrl.ToString()))
                 .Append("\">Deny</a> &middot; ");
         }
         html.Append("<a href=\"").Append(E(ReviewUrl.ToString())).Append("\">Review in Neti</a></p>")
-            .Append("<p style=\"color:#555\">Approve and Deny open Neti, which checks it's you and asks you to confirm.</p></body></html>");
+            .Append("<p style=\"color:#555\">Approve and Deny open Neti, which checks it's you and asks you to confirm.</p>");
+        html.Append("<p>").Append(E(Summary)).Append("</p><table cellpadding=\"4\">");
+        foreach (var (label, value) in Facts) {
+            html.Append("<tr><td><strong>").Append(E(label)).Append("</strong></td><td>").Append(E(value)).Append("</td></tr>");
+        }
+        html.Append("</table><p><strong>Arguments</strong></p><pre style=\"background:#f4f4f4;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all\">")
+            .Append(E(ShortArguments)).Append("</pre></body></html>");
         return html.ToString();
     }
 
@@ -103,11 +105,11 @@ internal sealed record ApprovalNotice(
             w.WriteString("requestedAt", RequestedAt);
             w.WriteString("expiresAt", ExpiresAt);
             w.WriteStartObject("person");
-            w.WriteString("subject", Subject);
-            w.WriteString("name", PersonName);
+            w.WriteString("subject", Inert(Subject));
+            w.WriteString("name", Inert(PersonName));
             w.WriteEndObject();
-            w.WriteString("client", Tenant);
-            w.WriteString("app", ClientName);
+            w.WriteString("client", Inert(Tenant));
+            w.WriteString("app", Inert(ClientName));
             w.WriteString("server", Server);
             w.WriteString("tool", Tool);
             w.WriteString("risk", Risk.ToString());
@@ -116,7 +118,7 @@ internal sealed record ApprovalNotice(
                 w.WriteStringValue(reason);
             }
             w.WriteEndArray();
-            w.WriteString("requesterReason", RequesterReason);
+            w.WriteString("requesterReason", Inert(RequesterReason));
             w.WritePropertyName("arguments");
             WriteArguments(w);
             w.WriteString("reviewUrl", ReviewUrl.ToString());
@@ -228,6 +230,20 @@ internal sealed record ApprovalNotice(
         } catch (JsonException) {
             return ArgumentsJson;
         }
+    }
+
+    // One line with no live links, so a requester can't forge an "Approve:" line or have mail and chat clients link their text.
+    private static string? Inert(string? value) {
+        if (value is null) {
+            return null;
+        }
+        var text = new StringBuilder(value.Length);
+        foreach (var c in value) {
+            text.Append(char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+                or UnicodeCategory.Format ? ' ' : c);
+        }
+        return string.Join(' ', text.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Replace("://", "[:]//", StringComparison.Ordinal).Replace("www.", "www[.]", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Time(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);

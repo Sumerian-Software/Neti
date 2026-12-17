@@ -26,6 +26,11 @@
                     <MudSelectItem Value="@("tls")">TLS from the start (usually port 465)</MudSelectItem>
                     <MudSelectItem Value="@("none")">None: only for a relay on a trusted network</MudSelectItem>
                 </MudSelect>
+                @if (_values[SecurityKey] == "none") {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                        Notices, with the tool's arguments and the approval links, are sent unencrypted. Use this only for a relay on a trusted network.
+                    </MudAlert>
+                }
                 <MudTextField @bind-Value="_values[UsernameKey]" Label="Username" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
                               HelperText="Leave empty for a relay that doesn't sign in." />
                 <MudTextField @bind-Value="_secret" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-3"
@@ -49,8 +54,8 @@
                 </MudText>
                 break;
             case NotificationKind.Webhook:
-                <MudTextField @bind-Value="_values[UrlKey]" Label="URL" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                              HelperText="Each request is POSTed here as JSON. Use https." />
+                <MudTextField @bind-Value="_values[UrlKey]" Label="URL" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Immediate="true"
+                              HelperText="@WebhookHelp" />
                 <MudText Typo="Typo.subtitle2" Class="mt-2">Signing secret</MudText>
                 @if (Channel is { HasSecret: true, Kind: NotificationKind.Webhook } && _secret is null && !_removeSecret) {
                     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
@@ -59,6 +64,11 @@
                         <MudButton Size="Size.Small" OnClick="Generate">Replace</MudButton>
                         <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => _removeSecret = true">Remove</MudButton>
                     </MudStack>
+                    @if (!string.IsNullOrWhiteSpace(_values[UrlKey])) {
+                        <MudText Typo="Typo.caption" Class="d-block mb-2">
+                            The stored secret is only kept for the same address and path. For a different one, generate a new secret or remove it.
+                        </MudText>
+                    }
                 } else if (_secret is not null) {
                     <MudTextField @bind-Value="_secret" Label="Secret" Variant="Variant.Outlined" Class="mb-1 neti-mono-input"
                                   HelperText="16 to 256 characters. Copy it into the receiver now: it won't be shown again." />
@@ -73,13 +83,20 @@
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="Generate">Generate a secret</MudButton>
                     </MudStack>
                 }
+                @if (_secret is null && (_removeSecret || Channel is not { HasSecret: true, Kind: NotificationKind.Webhook })) {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                        Without a signing secret the receiver can't tell a request came from Neti, so anyone who learns the URL can send fake ones.
+                    </MudAlert>
+                }
                 <MudText Typo="Typo.caption" Class="d-block mb-3">
-                    Signed requests carry <code>X-Neti-Signature: sha256=&lt;HMAC-SHA256 of the body&gt;</code>, keyed with the secret.
+                    Signed requests carry <code>X-Neti-Timestamp</code> and <code>X-Neti-Signature: sha256=&lt;hex&gt;</code>, the HMAC-SHA256 of
+                    <code>&lt;timestamp&gt;.&lt;raw body&gt;</code> keyed with the secret. Compare it in constant time, reject timestamps more than
+                    5 minutes old, and ignore a notice whose <code>id</code> you've already handled.
                 </MudText>
                 break;
             default:
                 <MudTextField @bind-Value="_values[UrlKey]" Label="Workflow URL" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                              HelperText="@(Channel is { Kind: NotificationKind.Teams, HasSecret: true } ? "Its sig= key is stored encrypted, so only the address shows here. Paste the full URL again to replace it." : "Paste the full URL, including its sig= parameter. Neti stores that key encrypted.")" />
+                              Immediate="true" HelperText="@TeamsHelp" />
                 <MudText Typo="Typo.caption" Class="d-block mb-3">
                     In Teams, open the channel's <b>Workflows</b>, create one from the template
                     <b>“Post to a channel when a webhook request is received”</b> (trigger: <b>When a Teams webhook request is received</b>),
@@ -149,16 +166,49 @@
             _kind = c.Kind;
             _enabled = c.Enabled;
             foreach (var (key, value) in c.Settings) {
-                if (_values.ContainsKey(key)) {
+                if (_values.ContainsKey(key) && !(c.Kind == NotificationKind.Webhook && key == UrlKey)) {
                     _values[key] = value;
                 }
             }
         }
     }
 
-    private bool StoredSecret => Channel is { HasSecret: true } && Channel.Kind == _kind;
+    private bool StoredSecret => Channel is { HasSecret: true } && Channel.Kind == _kind && SameTarget;
 
-    private string SecretHelp(string stored) => StoredSecret ? $"{stored} Leave blank to keep it." : "Stored encrypted and never shown again.";
+    // Mirrors the server: a stored secret is dropped when it would go to a different server or account.
+    private bool SameTarget => _kind switch {
+        NotificationKind.Smtp => Same(HostKey, ignoreCase: true) && Same(PortKey, "587") && Same(SecurityKey, "starttls") && Same(UsernameKey),
+        NotificationKind.Graph => Same(TenantKey, ignoreCase: true) && Same(ClientIdKey, ignoreCase: true),
+        NotificationKind.Webhook => string.IsNullOrWhiteSpace(_values[UrlKey]),
+        _ => Address(_values[UrlKey]) is { } a && a == Address(StoredValue(UrlKey)),
+    };
+
+    private string? StoredValue(string key) => Channel is not null && Channel.Settings.TryGetValue(key, out var value) ? value : null;
+
+    private bool Same(string key, string fallback = "", bool ignoreCase = false) {
+        var now = _values[key]?.Trim() is { Length: > 0 } v ? v : fallback;
+        var before = StoredValue(key) is { Length: > 0 } s ? s : fallback;
+        return string.Equals(now, before, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private static string? Address(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Path) : null;
+
+    private string SecretHelp(string stored) => StoredSecret
+        ? $"{stored} Leave blank to keep it."
+        : Channel is { HasSecret: true } && Channel.Kind == _kind
+            ? "The server or account changed, so enter it again. Stored encrypted and never shown again."
+            : "Stored encrypted and never shown again.";
+
+    private string WebhookHelp => Channel is { Kind: NotificationKind.Webhook }
+        ? $"Stored: {StoredValue(UrlKey)}/… Only the address shows, since the rest can hold a key. Leave blank to keep it, or enter the full URL to replace it."
+        : "Each request is POSTed here as JSON. Use https.";
+
+    private string TeamsHelp => Channel is { Kind: NotificationKind.Teams, HasSecret: true }
+        ? StoredSecret || _values[UrlKey]?.Contains('?', StringComparison.Ordinal) == true
+            ? "Its sig= key is stored encrypted, so only the address shows here. Paste the full URL again to replace it."
+            : "This is a different workflow URL, so paste it in full, including its sig= parameter."
+        : "Paste the full URL, including its sig= parameter. Neti stores that key encrypted.";
 
     private void Generate() {
         _secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

@@ -28,6 +28,33 @@ internal static class ApprovalView {
 
     public static string Exact(DateTimeOffset at) => NetiTime.Minutes(at);
 
+    public static string? Provider(string? subject) => subject?.IndexOf(':', StringComparison.Ordinal) is > 0 and var at ? subject[..at] : null;
+
+    /// <summary>True when the requester's name or email resembles the approver's, ignoring admin-style suffixes.</summary>
+    public static bool LooksLike(ApprovalInfo approval, string approverSubject, string? approverName) {
+        if (approval.Subject is null || approval.Subject == approverSubject) {
+            return false;
+        }
+        var mine = Stem(approverName);
+        return mine.Length >= 3 && (mine == Stem(approval.PersonName) || mine == Stem(approval.Subject[(approval.Subject.IndexOf(':', StringComparison.Ordinal) + 1)..]));
+    }
+
+    private static string Stem(string? name) {
+        if (string.IsNullOrWhiteSpace(name)) {
+            return "";
+        }
+        var local = name.Split('@')[0].ToLowerInvariant();
+        foreach (var affix in new[] { "admin", "adm", "priv", "sa" }) {
+            if (local.EndsWith(affix, StringComparison.Ordinal) && local.Length > affix.Length + 2) {
+                local = local[..^affix.Length];
+            }
+            if (local.StartsWith(affix, StringComparison.Ordinal) && local.Length > affix.Length + 2) {
+                local = local[affix.Length..];
+            }
+        }
+        return new string([.. local.Where(char.IsLetterOrDigit)]);
+    }
+
     public static string Person(ApprovalInfo approval) => approval.PersonName ?? approval.Subject ?? "Unknown person";
 
     public static string Tool(ApprovalInfo approval) => $"{approval.Server}__{approval.Tool}";

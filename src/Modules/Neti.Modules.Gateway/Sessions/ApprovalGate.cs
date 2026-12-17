@@ -44,7 +44,7 @@ internal static class ApprovalGate {
                 }
                 return await AwaitAsync(approvals, waiters, client, id, requested, why, check, progress, cancellationToken).ConfigureAwait(false);
             default:
-                ToolCallAudit.Deny("approval_denied");
+                ToolCallAudit.Deny(check.ApprovalId is null ? "approval_refused" : "approval_denied");
                 return ConnectTools.Error($"\"{requested}\" was not run: {check.Link ?? "it needs approval"}. "
                     + "Don't retry it unchanged; ask the approver, or change what the call does.");
         }

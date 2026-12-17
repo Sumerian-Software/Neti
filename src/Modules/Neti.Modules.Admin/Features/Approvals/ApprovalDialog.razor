@@ -21,8 +21,17 @@
                 <dt>Person</dt>
                 <dd>
                     <span title="@Approval.Subject">@ApprovalView.Person(Approval)</span>
+                    @if (ApprovalView.Provider(Approval.Subject) is { } provider) {
+                        <span class="mud-text-secondary"> · signed in with @provider</span>
+                    }
                     @if (Approval.ClientName is not null) {
                         <span class="mud-text-secondary"> · using @Approval.ClientName</span>
+                    }
+                    @if (Deciding && !Own && ApprovalView.LooksLike(Approval, Actor.Subject, Actor.Name)) {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                            This request comes from an account that looks like yours (@Approval.Subject). Nobody may approve their own requests,
+                            including from a second account; leave it to another approver if it's you.
+                        </MudAlert>
                     }
                 </dd>
                 <dt>Why it's held</dt>
@@ -72,22 +81,29 @@
                 }
             </dl>
 
-            <MudText Typo="Typo.subtitle2" Class="mb-1 mt-3">Arguments</MudText>
-            @if (ApprovalView.Bulk(Approval.ArgumentsJson) is { } bulk) {
-                <MudText Typo="Typo.body2" Class="mb-1"><code>@bulk.Name</code> names @bulk.Items.Count items:</MudText>
-                <ol class="neti-excerpt neti-arguments neti-bulk-list" tabindex="0" aria-label="@($"{bulk.Items.Count} items in {bulk.Name}")">
-                    @foreach (var item in bulk.Items) {
-                        <li>@item</li>
-                    }
-                </ol>
-                <details class="neti-raw mt-1">
-                    <summary>Show the raw arguments</summary>
+            @if (CanSeeArguments) {
+                <MudText Typo="Typo.subtitle2" Class="mb-1 mt-3">Arguments</MudText>
+                @if (ApprovalView.Bulk(Approval.ArgumentsJson) is { } bulk) {
+                    <MudText Typo="Typo.body2" Class="mb-1"><code>@bulk.Name</code> names @bulk.Items.Count items:</MudText>
+                    <ol class="neti-excerpt neti-arguments neti-bulk-list" tabindex="0" aria-label="@($"{bulk.Items.Count} items in {bulk.Name}")">
+                        @foreach (var item in bulk.Items) {
+                            <li>@item</li>
+                        }
+                    </ol>
+                    <details class="neti-raw mt-1">
+                        <summary>Show the raw arguments</summary>
+                        <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
+                    </details>
+                } else {
                     <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
-                </details>
+                }
+                <MudText Typo="Typo.caption" Class="d-block mt-1">An approval covers exactly these arguments, once.</MudText>
             } else {
-                <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments">@ApprovalView.Pretty(Approval.ArgumentsJson)</pre>
+                <MudText Typo="Typo.subtitle2" Class="mb-1 mt-3">Arguments</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Hidden: your roles don't include <b>@NetiPermissions.Display(NetiPermissions.ApprovalsArguments)</b>.
+                </MudText>
             }
-            <MudText Typo="Typo.caption" Class="d-block mt-1">An approval covers exactly these arguments, once.</MudText>
 
             @if (Deciding && !Own && CanDecide && Intent is "approve" or "deny") {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
@@ -175,6 +191,9 @@
 
     [Parameter]
     public bool CanReadAudit { get; set; }
+
+    [Parameter]
+    public bool CanSeeArguments { get; set; }
 
     [Parameter]
     public IReadOnlyList<string>? Approvers { get; set; }

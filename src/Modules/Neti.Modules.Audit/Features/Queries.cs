@@ -38,7 +38,7 @@ public static class ServerHealthQueryHandler {
             var prefix = server + ToolSeparator;
             var page = await log.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Target: prefix, From: since, Take: 100), cancellationToken).ConfigureAwait(false);
             var calls = page.Entries.Where(e => e.Target?.StartsWith(prefix, StringComparison.Ordinal) == true && e.Outcome != AuditOutcome.Denied).ToList();
-            var failures = calls.Where(e => e.Outcome == AuditOutcome.Failure && ServerFailures.Contains(e.Reason)).ToList();
+            var failures = calls.Where(e => e.Outcome == AuditOutcome.Failure && ServerFailures.Contains(e.Reason?.Split(' ', 2)[0])).ToList();
             var latest = calls.FirstOrDefault();
             items.Add(new ServerCallHealth(server, latest is not null && failures.Count > 0 && ReferenceEquals(latest, failures[0]),
                 calls.Count, failures.Count, latest?.OccurredAt, failures.FirstOrDefault()?.Reason));

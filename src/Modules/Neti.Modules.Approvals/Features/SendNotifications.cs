@@ -36,6 +36,7 @@ public static class SendApprovalNotificationHandler {
     /// <summary>Retries quickly, then on a schedule, then gives up to the dead-letter queue.</summary>
     public static void Configure(HandlerChain chain) {
         ArgumentNullException.ThrowIfNull(chain);
+        chain.OnException<PermanentNotificationException>().MoveToErrorQueue();
         chain.OnException<Exception>()
             .RetryWithCooldown(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30))
             .Then.ScheduleRetry(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30))

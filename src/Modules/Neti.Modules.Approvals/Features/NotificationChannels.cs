@@ -34,7 +34,7 @@ public static class SaveNotificationChannelHandler {
                 return SaveApprovalSettingsHandler.Refuse(audit, "That channel no longer exists.");
             }
         }
-        if (ChannelRules.Normalize(command.Draft, record, protector.IsAvailable, out var plan) is { } error) {
+        if (ChannelRules.Normalize(command.Draft, record, protector, out var plan) is { } error) {
             return SaveApprovalSettingsHandler.Refuse(audit, error);
         }
         var self = record?.Id ?? Guid.Empty;
@@ -45,6 +45,7 @@ public static class SaveNotificationChannelHandler {
         var now = store.Time.GetUtcNow();
         var before = record is null ? null : ChannelRules.Describe(record);
         var snapshot = record is null ? default : (record.Name, record.Kind, record.Enabled, record.Settings);
+        var urlBefore = record is null ? null : ChannelRules.Settings(record, protector).GetValueOrDefault(ChannelRules.Url);
         var secretChanged = plan.Secret is { Length: > 0 } || (plan.Secret is not null && record?.Secret is not null);
         if (record is null) {
             record = new ChannelRecord { Id = Guid.CreateVersion7(), CreatedAt = now };
@@ -52,7 +53,8 @@ public static class SaveNotificationChannelHandler {
         }
         ChannelRules.Apply(record, plan, protector);
         var after = ChannelRules.Describe(record);
-        if (before is not null && snapshot == (record.Name, record.Kind, record.Enabled, record.Settings) && !secretChanged) {
+        var urlChanged = urlBefore != plan.Settings.GetValueOrDefault(ChannelRules.Url);
+        if (before is not null && snapshot == (record.Name, record.Kind, record.Enabled, record.Settings) && !secretChanged && !urlChanged) {
             audit.Unchanged();
             return ApprovalResult.Ok();
         }

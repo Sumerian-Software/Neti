@@ -28,6 +28,7 @@ public static class NetiPermissions {
     public const string RolesManage = "roles.manage";
     public const string ApprovalsRead = "approvals.read";
     public const string ApprovalsDecide = "approvals.decide";
+    public const string ApprovalsArguments = "approvals.arguments";
     public const string ApprovalsManage = "approvals.manage";
 
     /// <summary>The catalog, in display order.</summary>
@@ -52,7 +53,8 @@ public static class NetiPermissions {
         new(RolesRead, "Roles", "See roles", "See roles, who holds them and who the owners are."),
         new(RolesManage, "Roles", "Manage roles", "Create and change roles and who holds them. Anyone with this can grant themselves anything."),
         new(ApprovalsRead, "Approvals", "See approvals", "See approval requests, decisions, the approval policy and notification channels."),
-        new(ApprovalsDecide, "Approvals", "Approve or deny", "Approve or deny other people's high-impact tool calls."),
+        new(ApprovalsDecide, "Approvals", "Approve or deny", "Approve or deny other people's high-impact tool calls, seeing their arguments."),
+        new(ApprovalsArguments, "Approvals", "See call arguments", "See the arguments of held calls without deciding them. They can name customers, accounts and data."),
         new(ApprovalsManage, "Approvals", "Manage approvals", "Change the approval policy, per-tool rules and where approvers are notified."),
     ];
 

@@ -75,6 +75,8 @@
             var denied = (await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Outcome: AuditOutcome.Denied, From: since, Take: 1, ExcludeReasons: AuditView.ApprovalHolds), CancellationToken.None)).Total;
             var failed = (await AuditLog.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Outcome: AuditOutcome.Failure, From: since, Take: 1), CancellationToken.None)).Total;
             items.Add(new(denied, "refused tool calls", "/admin/audit?action=mcp.tool.call&outcome=Denied&days=1", "error"));
+            var refusedPeople = (await AuditLog.QueryAsync(new AuditQuery(Outcome: AuditOutcome.Denied, From: since, Take: 1, ExcludeReasons: AuditView.ApprovalHolds), CancellationToken.None)).Total - denied;
+            items.Add(new(Math.Max(0, refusedPeople), "refused sign-ins and admin actions", "/admin/audit?outcome=Denied&days=1", "warning"));
             items.Add(new(failed, "failed tool calls", "/admin/audit?action=mcp.tool.call&outcome=Failure&days=1", "error"));
             var destinations = await Exports.ListAsync(CancellationToken.None);
             items.Add(destinations.Count == 0

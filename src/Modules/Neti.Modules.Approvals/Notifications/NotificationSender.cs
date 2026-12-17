@@ -1,42 +1,71 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
 using Neti.Abstractions.Security;
+using Neti.Abstractions.Web;
 using Neti.Modules.Approvals.Contracts;
 
 namespace Neti.Modules.Approvals;
 
+/// <summary>A failure that retrying can't fix, such as a refused sign-in, a 4xx answer or settings that need editing.</summary>
+[SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Never leaves the module.")]
+internal sealed class PermanentNotificationException : InvalidOperationException {
+    public PermanentNotificationException() {
+    }
+
+    public PermanentNotificationException(string message) : base(message) {
+    }
+
+    public PermanentNotificationException(string message, Exception? innerException) : base(message, innerException) {
+    }
+}
+
 /// <summary>Delivers approval notices through a channel. Public only so Wolverine's generated handlers can take it.</summary>
 public sealed class NotificationSender {
     internal const string HttpClientName = "approvals.notifications";
+    internal const int MaxResponseBytes = 64 * 1024;
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     private readonly IHttpClientFactory _http;
     private readonly ISecretProtector _protector;
     private readonly TimeProvider _time;
+    private readonly bool _allowPrivateSmtpHost;
+    private readonly ConcurrentDictionary<Guid, GraphToken> _graphTokens = new();
 
-    internal NotificationSender(IHttpClientFactory http, ISecretProtector protector, TimeProvider time) {
+    internal NotificationSender(IHttpClientFactory http, ISecretProtector protector, TimeProvider time, bool allowPrivateSmtpHost) {
         _http = http;
         _protector = protector;
         _time = time;
+        _allowPrivateSmtpHost = allowPrivateSmtpHost;
     }
+
+    private sealed record GraphToken(string Key, string Value, DateTimeOffset RefreshAt);
 
     /// <summary>Sends the notice. Throws InvalidOperationException with a message safe to show and store.</summary>
     internal async Task SendAsync(ChannelRecord channel, ApprovalNotice notice, CancellationToken cancellationToken) {
-        var settings = ChannelRules.Settings(channel);
+        Dictionary<string, string> settings;
+        try {
+            settings = ChannelRules.Settings(channel, _protector);
+        } catch (CryptographicException ex) {
+            throw new PermanentNotificationException($"The stored URL of channel {channel.Name} can't be read; enter it again.", ex);
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(Timeout * 2);
         try {
             var secret = Secret(channel);
             var send = channel.Kind switch {
                 NotificationKind.Smtp => SmtpAsync(settings, secret, notice, timeout.Token),
-                NotificationKind.Graph => GraphAsync(settings, secret, notice, timeout.Token),
+                NotificationKind.Graph => GraphAsync(channel.Id, settings, secret, notice, timeout.Token),
                 NotificationKind.Webhook => WebhookAsync(settings, secret, notice, timeout.Token),
                 _ => TeamsAsync(settings, secret, notice, timeout.Token),
             };
@@ -46,7 +75,7 @@ public sealed class NotificationSender {
         } catch (InvalidOperationException) {
             throw;
         } catch (Exception ex) when (ex is not OperationCanceledException) {
-            throw new InvalidOperationException(Describe(ex), ex);
+            throw Describe(ex);
         }
     }
 
@@ -54,11 +83,11 @@ public sealed class NotificationSender {
         try {
             return channel.Secret is null ? null : _protector.Unprotect(channel.Secret, ChannelRules.SecretContext(channel.Id));
         } catch (CryptographicException ex) {
-            throw new InvalidOperationException($"The stored secret of channel {channel.Name} can't be read; enter it again.", ex);
+            throw new PermanentNotificationException($"The stored secret of channel {channel.Name} can't be read; enter it again.", ex);
         }
     }
 
-    private static async Task SmtpAsync(Dictionary<string, string> s, string? password, ApprovalNotice notice, CancellationToken ct) {
+    private async Task SmtpAsync(Dictionary<string, string> s, string? password, ApprovalNotice notice, CancellationToken ct) {
         using var message = new MimeMessage();
         message.From.Add(MailboxAddress.Parse(s[ChannelRules.From]));
         foreach (var to in ChannelRules.Addresses(s[ChannelRules.To])) {
@@ -73,7 +102,11 @@ public sealed class NotificationSender {
             "none" => SecureSocketOptions.None,
             _ => SecureSocketOptions.StartTls,
         };
-        await smtp.ConnectAsync(s[ChannelRules.Host], int.Parse(s[ChannelRules.Port], CultureInfo.InvariantCulture), security, ct).ConfigureAwait(false);
+        var host = s[ChannelRules.Host];
+        var port = int.Parse(s[ChannelRules.Port], CultureInfo.InvariantCulture);
+        // MailKit is handed a socket to the checked address, so a second DNS answer can't redirect it.
+        using var socket = await SmtpSocketAsync(host, port, ct).ConfigureAwait(false);
+        await smtp.ConnectAsync(socket, host, port, security, ct).ConfigureAwait(false);
         if (s.TryGetValue(ChannelRules.Username, out var user) && password is not null) {
             await smtp.AuthenticateAsync(user, password, ct).ConfigureAwait(false);
         }
@@ -81,42 +114,83 @@ public sealed class NotificationSender {
         await smtp.DisconnectAsync(true, ct).ConfigureAwait(false);
     }
 
-    // https://learn.microsoft.com/graph/api/user-sendmail
-    private async Task GraphAsync(Dictionary<string, string> s, string? clientSecret, ApprovalNotice notice, CancellationToken ct) {
-        var http = _http.CreateClient(HttpClientName);
-        var tenant = Uri.EscapeDataString(s[ChannelRules.Tenant]);
-        using var form = new FormUrlEncodedContent(new Dictionary<string, string> {
-            ["client_id"] = s[ChannelRules.ClientId],
-            ["client_secret"] = clientSecret ?? "",
-            ["scope"] = "https://graph.microsoft.com/.default",
-            ["grant_type"] = "client_credentials",
-        });
-        string token;
-        using (var response = await http.PostAsync(new Uri($"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"), form, ct).ConfigureAwait(false)) {
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode || Field(body, "access_token") is not { } accessToken) {
-                var reason = Field(body, "error_description")?.Split('\n', 2)[0].Trim() ?? $"HTTP {(int)response.StatusCode}";
-                throw new InvalidOperationException($"Microsoft sign-in for the app failed: {reason}");
-            }
-            token = accessToken;
+    private async Task<Socket> SmtpSocketAsync(string host, int port, CancellationToken ct) {
+        IPAddress[] addresses;
+        try {
+            addresses = await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        } catch (SocketException ex) {
+            throw new InvalidOperationException("Couldn't find the SMTP server's address.", ex);
         }
+        var target = addresses.FirstOrDefault(a => _allowPrivateSmtpHost || PublicNetwork.IsPublic(a))
+            ?? throw new PermanentNotificationException(addresses.Length == 0
+                ? "Couldn't find the SMTP server's address."
+                : "The SMTP server isn't at a public address. Set Neti:Approvals:AllowPrivateSmtpHost to send through an internal relay.");
+        Socket? socket = new(target.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try {
+            await socket.ConnectAsync(target, port, ct).ConfigureAwait(false);
+            var connected = socket;
+            socket = null;
+            return connected;
+        } finally {
+            socket?.Dispose();
+        }
+    }
+
+    // https://learn.microsoft.com/graph/api/user-sendmail
+    private async Task GraphAsync(Guid channelId, Dictionary<string, string> s, string? clientSecret, ApprovalNotice notice, CancellationToken ct) {
+        var http = _http.CreateClient(HttpClientName);
+        var (token, cached) = await GraphTokenAsync(http, channelId, s, clientSecret ?? "", ct).ConfigureAwait(false);
 
         using var request = new HttpRequestMessage(HttpMethod.Post,
             new Uri($"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(s[ChannelRules.Sender])}/sendMail"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Content = new ByteArrayContent(GraphMessage(s, notice));
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
-        using var sent = await http.SendAsync(request, ct).ConfigureAwait(false);
+        using var sent = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!sent.IsSuccessStatusCode) {
-            var body = await sent.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var detail = GraphError(body);
-            throw new InvalidOperationException(sent.StatusCode switch {
+            if (sent.StatusCode == HttpStatusCode.Unauthorized) {
+                _graphTokens.TryRemove(channelId, out _);
+            }
+            var detail = GraphError(await ReadBoundedAsync(sent.Content, ct).ConfigureAwait(false));
+            var message = sent.StatusCode switch {
                 HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized =>
                     $"Graph refused to send as {s[ChannelRules.Sender]}: the app needs the Mail.Send application permission with admin consent, and access to that mailbox. {detail}",
                 HttpStatusCode.NotFound => $"Graph found no mailbox {s[ChannelRules.Sender]}. {detail}",
                 _ => $"Graph answered {(int)sent.StatusCode}. {detail}",
-            });
+            };
+            throw IsPermanent(sent.StatusCode) && !(cached && sent.StatusCode == HttpStatusCode.Unauthorized)
+                ? new PermanentNotificationException(message)
+                : new InvalidOperationException(message);
         }
+    }
+
+    private async Task<(string Token, bool Cached)> GraphTokenAsync(
+        HttpClient http, Guid channelId, Dictionary<string, string> s, string clientSecret, CancellationToken ct) {
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{s[ChannelRules.Tenant]}\n{s[ChannelRules.ClientId]}\n{clientSecret}")));
+        var now = _time.GetUtcNow();
+        if (_graphTokens.TryGetValue(channelId, out var known) && known.Key == key && known.RefreshAt > now) {
+            return (known.Value, true);
+        }
+        var tenant = Uri.EscapeDataString(s[ChannelRules.Tenant]);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string> {
+            ["client_id"] = s[ChannelRules.ClientId],
+            ["client_secret"] = clientSecret,
+            ["scope"] = "https://graph.microsoft.com/.default",
+            ["grant_type"] = "client_credentials",
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token")) { Content = form };
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        var body = await ReadBoundedAsync(response.Content, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode || Field(body, "access_token") is not { } token) {
+            _graphTokens.TryRemove(channelId, out _);
+            var reason = Field(body, "error_description")?.Split('\n', 2)[0].Trim() ?? $"HTTP {(int)response.StatusCode}";
+            var message = $"Microsoft sign-in for the app failed: {reason}";
+            throw IsPermanent(response.StatusCode) ? new PermanentNotificationException(message) : new InvalidOperationException(message);
+        }
+        if (Seconds(body, "expires_in") is { } lifetime && lifetime > 120) {
+            _graphTokens[channelId] = new GraphToken(key, token, now.AddSeconds(lifetime - 60));
+        }
+        return (token, false);
     }
 
     private static byte[] GraphMessage(Dictionary<string, string> s, ApprovalNotice notice) {
@@ -161,7 +235,7 @@ public sealed class NotificationSender {
 
     private async Task TeamsAsync(Dictionary<string, string> s, string? query, ApprovalNotice notice, CancellationToken ct) {
         if (query is null) {
-            throw new InvalidOperationException("The Teams workflow URL is incomplete; paste it again.");
+            throw new PermanentNotificationException("The Teams workflow URL is incomplete; paste it again.");
         }
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{s[ChannelRules.Url]}?{query}"));
         request.Content = new ByteArrayContent(notice.TeamsJson());
@@ -171,10 +245,26 @@ public sealed class NotificationSender {
 
     private async Task PostAsync(HttpRequestMessage request, string what, CancellationToken ct) {
         request.Headers.UserAgent.ParseAdd("Neti/1.0");
-        using var response = await _http.CreateClient(HttpClientName).SendAsync(request, ct).ConfigureAwait(false);
+        using var response = await _http.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) {
-            var answer = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            throw new InvalidOperationException($"{what} answered {(int)response.StatusCode}: {answer[..Math.Min(answer.Length, 200)]}");
+            var message = $"{what} answered HTTP {(int)response.StatusCode}.";
+            throw IsPermanent(response.StatusCode) ? new PermanentNotificationException(message) : new InvalidOperationException(message);
+        }
+    }
+
+    private static bool IsPermanent(HttpStatusCode status) =>
+        (int)status is >= 400 and < 500 && status is not (HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
+
+    private static async Task<string> ReadBoundedAsync(HttpContent content, CancellationToken ct) {
+        var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false)) {
+            var buffer = new byte[MaxResponseBytes];
+            var read = 0;
+            int n;
+            while (read < buffer.Length && (n = await stream.ReadAsync(buffer.AsMemory(read), ct).ConfigureAwait(false)) > 0) {
+                read += n;
+            }
+            return Encoding.UTF8.GetString(buffer, 0, read);
         }
     }
 
@@ -196,6 +286,16 @@ public sealed class NotificationSender {
         }
     }
 
+    private static int? Seconds(string json, string name) {
+        try {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var seconds) ? seconds : null;
+        } catch (JsonException) {
+            return null;
+        }
+    }
+
     private static string GraphError(string json) {
         try {
             using var doc = JsonDocument.Parse(json);
@@ -206,11 +306,17 @@ public sealed class NotificationSender {
         }
     }
 
-    private static string Describe(Exception ex) => ex switch {
-        AuthenticationException => "The SMTP server refused the username or password.",
-        SslHandshakeException => "Couldn't set up TLS with the SMTP server; check the port and security setting.",
-        SmtpCommandException smtp => $"The SMTP server refused the message ({(int)smtp.StatusCode}): {smtp.Message}",
-        HttpRequestException http => http.Message,
-        _ => ex.Message,
+    // SMTP errors get fixed sentences: the server's own text could be anything, and Test must not become a banner scanner.
+    private static InvalidOperationException Describe(Exception ex) => ex switch {
+        AuthenticationException => new PermanentNotificationException("The SMTP server refused the username or password.", ex),
+        SslHandshakeException => new PermanentNotificationException("Couldn't set up TLS with the SMTP server; check the port and security setting.", ex),
+        SmtpCommandException { StatusCode: >= (SmtpStatusCode)500 } smtp =>
+            new PermanentNotificationException($"The SMTP server refused the connection or the message ({(int)smtp.StatusCode}).", ex),
+        CommandException or ProtocolException => new InvalidOperationException("The SMTP server refused the connection or the message.", ex),
+        SocketException or IOException => new InvalidOperationException("Couldn't connect to the SMTP server.", ex),
+        ParseException or FormatException or KeyNotFoundException =>
+            new PermanentNotificationException("The channel's settings are incomplete or invalid; edit and save it again.", ex),
+        HttpRequestException http => new InvalidOperationException(http.Message, ex),
+        _ => new InvalidOperationException(ex.Message, ex),
     };
 }

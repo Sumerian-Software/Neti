@@ -17,8 +17,10 @@ public static class HtmlPage {
         headers.CacheControl = "no-store";
         headers.Pragma = "no-cache";
         headers.XFrameOptions = "DENY";
-        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"
-            + (script is null ? "" : "; script-src 'self'; connect-src 'self'");
+        var origin = $"{http.Request.Scheme}://{http.Request.Host}";
+        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+            + (script is null ? "" : $"; script-src {origin}{script}; connect-src {origin}{script[..(script.LastIndexOf('/') + 1)]}");
+        headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
         var html = $$"""
             <!DOCTYPE html>

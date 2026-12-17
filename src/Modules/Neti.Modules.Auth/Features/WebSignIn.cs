@@ -183,6 +183,7 @@ internal sealed class WebSignIn {
         List<Claim> claims = [
             new Claim(NetiClaims.Subject, user.Subject),
             new Claim(NetiClaims.Name, user.Name ?? user.Subject),
+            new Claim(NetiClaims.AuthTime, time.GetUtcNow().ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
         ];
         if (AdministratorsOnly) {
             claims.Add(new Claim(NetiClaims.Role, NetiClaims.AdminRole));

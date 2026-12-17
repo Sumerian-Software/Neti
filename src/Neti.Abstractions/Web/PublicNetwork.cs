@@ -39,9 +39,21 @@ public static class PublicNetwork {
         }
         if (address.AddressFamily == AddressFamily.InterNetworkV6) {
             var b = address.GetAddressBytes();
-            return !(address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast
-                || address.Equals(IPAddress.IPv6None) || (b[0] & 0xFE) == 0xFC);
+            if (Starts(b, 0x00, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0)) {
+                return IsPublic(new IPAddress(b.AsSpan(12, 4)));
+            }
+            if (b[0] == 0x20 && b[1] == 0x02) {
+                return IsPublic(new IPAddress(b.AsSpan(2, 4)));
+            }
+            // 64:ff9b:1::/48 local NAT64, ::/96 IPv4-compatible, ::ffff:0:0:0/96 SIIT and 2001::/32 Teredo can all reach IPv4 we can't check.
+            return !(address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast || address.IsIPv6Teredo
+                || (b[0] & 0xFE) == 0xFC
+                || Starts(b, 0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01)
+                || Starts(b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                || Starts(b, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0, 0));
         }
         return false;
     }
+
+    private static bool Starts(byte[] bytes, params ReadOnlySpan<byte> prefix) => bytes.AsSpan().StartsWith(prefix);
 }

@@ -208,13 +208,15 @@ internal static class ToolCallAudit {
             try {
                 var result = await next(context, cancellationToken).ConfigureAwait(false);
                 outcome = denial.Reason is not null ? AuditOutcome.Denied : result.IsError == true ? AuditOutcome.Failure : AuditOutcome.Success;
-                reason = denial.Reason ?? (result.IsError == true ? denial.Failure ?? "tool_error" : denial.Approval);
+                reason = denial.Reason ?? (result.IsError == true
+                    ? $"{denial.Failure ?? "tool_error"}{(denial.Approval is null ? "" : $" ({denial.Approval})")}"
+                    : denial.Approval);
                 return result;
             } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                 reason = "cancelled";
                 throw;
             } catch (Exception ex) {
-                reason = ex.GetType().Name;
+                reason = $"{ex.GetType().Name}{(denial.Approval is null ? "" : $" ({denial.Approval})")}";
                 throw;
             } finally {
                 await audit.WriteAsync(new AuditEvent {

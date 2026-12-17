@@ -13,6 +13,7 @@ namespace Neti.Modules.Approvals;
 /// <summary>Where a technician confirms or cancels one of their own high-impact calls, when their AI client can't show a button.</summary>
 internal static class ConfirmPage {
     public const string Path = "/account/approvals";
+    internal const string StatePolicy = "neti.approvals.state";
     private const string ScriptPath = "/account/approvals/status.js";
 
     // Polls the request's state while it waits, so the page keeps the reader's focus and selection, and reloads once it changes.
@@ -44,8 +45,12 @@ internal static class ConfirmPage {
 
     public static void Map(IEndpointRouteBuilder endpoints) {
         endpoints.MapGet(Path + "/{id:guid}", ShowAsync).RequireAuthorization(NetiAuthorization.AccountPolicy).ExcludeFromDescription();
-        endpoints.MapGet(Path + "/{id:guid}/state", StateAsync).RequireAuthorization(NetiAuthorization.AccountPolicy).ExcludeFromDescription();
-        endpoints.MapGet(ScriptPath, () => Results.Text(StatusScript, "text/javascript; charset=utf-8")).AllowAnonymous().ExcludeFromDescription();
+        endpoints.MapGet(Path + "/{id:guid}/state", StateAsync).RequireAuthorization(NetiAuthorization.AccountPolicy).RequireRateLimiting(StatePolicy)
+            .ExcludeFromDescription();
+        endpoints.MapGet(ScriptPath, (HttpContext http) => {
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.Text(StatusScript, "text/javascript; charset=utf-8");
+        }).AllowAnonymous().ExcludeFromDescription();
         endpoints.MapPost(Path + "/{id:guid}", DecideAsync).RequireAuthorization(NetiAuthorization.AccountPolicy)
             .WithMetadata(new RequireAntiforgeryTokenAttribute()).ExcludeFromDescription();
     }
@@ -57,7 +62,7 @@ internal static class ConfirmPage {
             return HtmlPage.Message(http, "Not found", "There's no request of yours with this link.", StatusCodes.Status404NotFound);
         }
         var e = HtmlPage.Encoder;
-        if (approval.Tier != ApprovalTier.Requester || approval.State != ApprovalState.Pending) {
+        if (approval.Tier != ApprovalTier.Requester || approval.State != ApprovalState.Pending || approval.ExpiresAt <= DateTimeOffset.UtcNow) {
             var counts = await bus.InvokeAsync<PendingApprovalCounts>(new CountPendingApprovals(), http.RequestAborted).ConfigureAwait(false);
             return Status(http, approval, counts.DeliveringChannels > 0, antiforgery, links.Review(approval.Id));
         }
@@ -92,7 +97,16 @@ internal static class ConfirmPage {
                 ? HtmlPage.Message(http, "Withdrawn", "Nobody will be asked to approve it, and the call won't run.", StatusCodes.Status200OK)
                 : HtmlPage.Message(http, "Couldn't withdraw it", withdrawn.Error ?? "The request has changed.", StatusCodes.Status409Conflict);
         }
+        if (decision is not ("confirm" or "cancel")) {
+            return HtmlPage.Message(http, "Couldn't do that", "That form wasn't sent as expected. Reload the page and try again.", StatusCodes.Status400BadRequest);
+        }
         var confirm = decision == "confirm";
+        if (confirm && !SignedInRecently(http)) {
+            var again = $"/account/signin?ReturnUrl={Uri.EscapeDataString($"{Path}/{id}")}";
+            return HtmlPage.Message(http, "Sign in again to confirm",
+                "Confirming a call needs a sign-in from the last 10 minutes, so nobody else, and no automated browser, can confirm it with an old session.",
+                StatusCodes.Status403Forbidden, (again, "Sign in again"));
+        }
         var result = await bus.InvokeAsync<ApprovalResult>(new ConfirmApproval(id, subject, confirm), http.RequestAborted).ConfigureAwait(false);
         if (!result.Succeeded) {
             return HtmlPage.Message(http, "Couldn't do that", result.Error ?? "The request has changed.", StatusCodes.Status409Conflict);
@@ -169,6 +183,10 @@ internal static class ConfirmPage {
         http.Response.Headers.CacheControl = "no-store";
         return Results.Json(new { state = state.ToString() });
     }
+
+    private static bool SignedInRecently(HttpContext http) =>
+        long.TryParse(http.User.FindFirst(NetiClaims.AuthTime)?.Value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var at)
+        && DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(at) <= TimeSpan.FromMinutes(10);
 
     internal static string Pretty(string json) {
         try {

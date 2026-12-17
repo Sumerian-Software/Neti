@@ -16,6 +16,11 @@ namespace Neti.Modules.Approvals;
 /// </summary>
 public static class CheckToolCallHandler {
     private const int MaxArguments = 64 * 1024;
+    private const int MaxPendingPerPerson = 20;
+
+    private static readonly System.Text.RegularExpressions.Regex SecretKey =
+        new(@"pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|private[_-]?key|credential|connection[_-]?string",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
     private static readonly TimeSpan RecentDenial = TimeSpan.FromHours(1);
 
     /// <summary>Wolverine handler.</summary>
@@ -31,16 +36,7 @@ public static class CheckToolCallHandler {
         var assessment = RiskAssessor.Assess(call.Tool, call.Hints, call.ArgumentsJson, settings.BulkMedium, settings.BulkHigh);
         var reasons = assessment.Reasons.ToList();
         var rule = rules.GetValueOrDefault((call.ServerId, call.Tool));
-        var tier = rule switch {
-            ToolApprovalRule.Never => ApprovalTier.None,
-            ToolApprovalRule.AlwaysConfirm => ApprovalTier.Requester,
-            ToolApprovalRule.AlwaysApprove => ApprovalTier.SecondPerson,
-            _ => assessment.Risk switch {
-                RiskLevel.High => settings.HighTier,
-                RiskLevel.Medium => settings.MediumTier,
-                _ => ApprovalTier.None,
-            },
-        };
+        var tier = TierFor(settings, rule, assessment.Risk);
         if (tier == ApprovalTier.None) {
             return Run(assessment.Risk, reasons);
         }
@@ -49,6 +45,9 @@ public static class CheckToolCallHandler {
         }
         if (tier == ApprovalTier.Requester && call.Subject is null) {
             tier = ApprovalTier.SecondPerson;
+        }
+        if (settings.Mode == ApprovalMode.Enforce && call.ArgumentsJson.Length > MaxArguments) {
+            return Refuse(assessment.Risk, reasons, $"its arguments are over {MaxArguments / 1024} KB, too large for anyone to review. Split it into smaller calls");
         }
 
         var arguments = Canonical(call.ArgumentsJson);
@@ -72,20 +71,26 @@ public static class CheckToolCallHandler {
             }
 
             var used = await db.Approvals
-                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now)
+                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now && a.Tier >= tier)
                 .OrderBy(a => a.RequestedAt).Select(a => a.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (used != Guid.Empty && await UseAsync(db, used, now, cancellationToken).ConfigureAwait(false)) {
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, tier, reasons, used)).ConfigureAwait(false);
                 return new ToolCallCheck(ToolCallVerdict.Run, used, assessment.Risk, reasons, null, null);
             }
 
             var pending = await db.Approvals
-                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Pending && a.ExpiresAt > now)
+                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Pending && a.ExpiresAt > now && a.Tier >= tier)
                 .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var channels = await db.Channels.CountAsync(c => c.Enabled && c.LastError == null, cancellationToken).ConfigureAwait(false);
             if (pending is not null) {
                 return Waiting(pending.Id, pending.Tier, pending.Risk, pending.Reasons, pending.ExpiresAt, links, settings.HoldSeconds, channels);
             }
 
+            if (call.Subject is not null && await db.Approvals.CountAsync(a => a.Subject == call.Subject && a.State == ApprovalState.Pending && a.ExpiresAt > now,
+                    cancellationToken).ConfigureAwait(false) >= MaxPendingPerPerson) {
+                return Refuse(assessment.Risk, reasons,
+                    $"you already have {MaxPendingPerPerson} requests waiting for a decision. Withdraw some, or wait for them to be decided");
+            }
             var expires = now.AddHours(settings.ValidHours);
             var record = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Pending, now, expires);
             db.Approvals.Add(record);
@@ -106,6 +111,20 @@ public static class CheckToolCallHandler {
         await db.Approvals.Where(a => a.Id == id && a.State == ApprovalState.Approved && a.ExpiresAt > now)
             .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Used).SetProperty(a => a.UsedAt, now), ct).ConfigureAwait(false) == 1;
 
+    internal static ApprovalTier TierFor(SettingsRecord settings, ToolApprovalRule rule, RiskLevel risk) => rule switch {
+        ToolApprovalRule.Never => ApprovalTier.None,
+        ToolApprovalRule.AlwaysConfirm => ApprovalTier.Requester,
+        ToolApprovalRule.AlwaysApprove => ApprovalTier.SecondPerson,
+        _ => risk switch {
+            RiskLevel.High => settings.HighTier,
+            RiskLevel.Medium => settings.MediumTier,
+            _ => ApprovalTier.None,
+        },
+    };
+
+    private static ToolCallCheck Refuse(RiskLevel risk, IReadOnlyList<string> reasons, string why) =>
+        new(ToolCallVerdict.Refuse, null, risk, reasons, why, null);
+
     private static ToolCallCheck Run(RiskLevel risk = RiskLevel.None, IReadOnlyList<string>? reasons = null) =>
         new(ToolCallVerdict.Run, null, risk, reasons ?? [], null, null);
 
@@ -121,12 +140,12 @@ public static class CheckToolCallHandler {
             Id = Guid.CreateVersion7(),
             RequestedAt = now,
             Subject = call.Subject,
-            PersonName = Trim(call.PersonName, 256),
-            ClientName = Trim(call.ClientName, 256),
+            PersonName = Trim(Plain(call.PersonName), 256),
+            ClientName = Trim(Plain(call.ClientName), 256),
             ServerId = call.ServerId,
             Server = call.Server,
             Tool = Trim(call.Tool, 128)!,
-            ArgumentsJson = arguments.Length <= MaxArguments ? arguments : JsonSerializer.Serialize(new { truncated = arguments[..4000] }),
+            ArgumentsJson = arguments.Length <= MaxArguments ? Mask(arguments) : JsonSerializer.Serialize(new { truncated = Mask(arguments)[..4000] }),
             ArgumentsHash = hash,
             Client = ClientFinder.Find(arguments, call.Hints.ClientArgument),
             Risk = risk,
@@ -163,6 +182,39 @@ public static class CheckToolCallHandler {
 
     private static string Hash(string? subject, Guid serverId, string tool, string arguments) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{subject}\n{serverId}\n{tool}\n{arguments}")));
+
+    internal static string? Plain(string? value) =>
+        value is null ? null : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Where(c => !char.IsControl(c)).Aggregate(new StringBuilder(), (b, c) => b.Append(c)).ToString();
+
+    /// <summary>Hides values under secret-looking keys in what's stored and shown; the hash still covers the original.</summary>
+    internal static string Mask(string json) {
+        try {
+            var node = JsonNode.Parse(json);
+            return node is null ? json : MaskNode(node).ToJsonString();
+        } catch (JsonException) {
+            return json;
+        }
+    }
+
+    private static JsonNode MaskNode(JsonNode node) {
+        switch (node) {
+            case JsonObject o:
+                foreach (var key in o.Select(p => p.Key).ToList()) {
+                    if (o[key] is JsonValue && SecretKey.IsMatch(key)) {
+                        o[key] = "[hidden by Neti]";
+                    } else if (o[key] is { } child) {
+                        MaskNode(child);
+                    }
+                }
+                break;
+            case JsonArray a:
+                foreach (var item in a.OfType<JsonNode>()) {
+                    MaskNode(item);
+                }
+                break;
+        }
+        return node;
+    }
 
     private static string? Trim(string? value, int max) => value is null || value.Length <= max ? value : value[..max];
 }

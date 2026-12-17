@@ -15,6 +15,7 @@ internal static class AuditView {
     private static readonly Dictionary<string, string> Codes = new(StringComparer.Ordinal) {
         ["approval_pending"] = "Held until it's confirmed or approved",
         ["approval_cancelled"] = "Cancelled by the person who made the call",
+        ["approval_refused"] = "Refused before approval: too large to review, or too many requests waiting",
         ["approval_withdrawn"] = "Withdrawn by the person who made the call",
         ["approval_denied"] = "An approver denied this call",
         ["approval_revoked"] = "Its approval was revoked",

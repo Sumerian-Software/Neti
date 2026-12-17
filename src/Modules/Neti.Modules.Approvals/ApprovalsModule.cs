@@ -1,3 +1,5 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -22,10 +24,16 @@ public sealed class ApprovalsModule : INetiModule {
         services.AddSingleton(sp => new ApprovalsStore(sp.GetRequiredService<IDbContextFactory<ApprovalsDbContext>>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new ApprovalPolicy(sp.GetRequiredService<IDbContextFactory<ApprovalsDbContext>>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ApprovalLinks>();
+        services.Configure<RateLimiterOptions>(o => o.AddPolicy(ConfirmPage.StatePolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.User.FindFirst(NetiClaims.Subject)?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) })));
         services.AddHostedService<ExpireApprovals>();
 
         var allowPrivate = configuration.GetValue<bool>("Neti:Approvals:AllowPrivateNotificationTargets");
-        services.AddHttpClient(NotificationSender.HttpClientName, http => http.Timeout = NotificationSender.Timeout)
+        services.AddHttpClient(NotificationSender.HttpClientName, http => {
+            http.Timeout = NotificationSender.Timeout;
+            http.MaxResponseContentBufferSize = NotificationSender.MaxResponseBytes;
+        })
             .ConfigurePrimaryHttpMessageHandler(() => allowPrivate
                 ? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }
                 : new SocketsHttpHandler {
@@ -34,8 +42,9 @@ public sealed class ApprovalsModule : INetiModule {
                     UseProxy = false,
                     ConnectCallback = PublicNetwork.ConnectPublicOnlyAsync,
                 });
+        var allowPrivateSmtp = configuration.GetValue<bool>("Neti:Approvals:AllowPrivateSmtpHost");
         services.AddSingleton(sp => new NotificationSender(
-            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(), allowPrivateSmtp));
     }
 
     /// <inheritdoc />

@@ -112,6 +112,8 @@ internal sealed class ChannelRecord {
 
     public string? Secret { get; set; }
 
+    public string? ProtectedUrl { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -207,6 +209,7 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Enabled).HasColumnName("enabled");
             e.Property(x => x.Settings).HasColumnName("settings").HasColumnType("jsonb");
             e.Property(x => x.Secret).HasColumnName("secret");
+            e.Property(x => x.ProtectedUrl).HasColumnName("protected_url");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);

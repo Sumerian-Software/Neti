@@ -33,7 +33,10 @@ internal static class ChannelRules {
 
     public static string SecretContext(Guid id) => $"approvals.channel:{id}";
 
-    public static string? Normalize(NotificationChannelDraft draft, ChannelRecord? existing, bool canProtect, out ChannelPlan plan) {
+    public static string UrlContext(Guid id) => $"approvals.channel-url:{id}";
+
+    public static string? Normalize(NotificationChannelDraft draft, ChannelRecord? existing, Neti.Abstractions.Security.ISecretProtector protector, out ChannelPlan plan) {
+        var canProtect = protector.IsAvailable;
         plan = null!;
         if (string.IsNullOrWhiteSpace(draft.Name) || draft.Name.Trim().Length > 100) {
             return "Give the channel a name of up to 100 characters.";
@@ -59,8 +62,18 @@ internal static class ChannelRules {
         if (secret is { Length: > 4096 }) {
             return "The secret is too long.";
         }
-        var storedSecret = existing?.Secret is not null && existing.Kind == draft.Kind;
-        if (existing?.Secret is not null && existing.Kind != draft.Kind && secret is null) {
+        var stored = existing is null ? null : Settings(existing, protector);
+        if (draft.Kind == NotificationKind.Webhook && existing?.Kind == NotificationKind.Webhook && !settings.ContainsKey(Url)
+            && stored!.TryGetValue(Url, out var keptUrl)) {
+            settings[Url] = keptUrl;
+        }
+        // A stored secret only ever goes to the server it was entered for.
+        var sameTarget = existing is not null && existing.Kind == draft.Kind && SameTarget(draft.Kind, stored!, settings);
+        var storedSecret = existing?.Secret is not null && sameTarget;
+        if (existing?.Secret is not null && !sameTarget && secret is null) {
+            if (existing.Kind == draft.Kind && Retargeted(draft.Kind, settings) is { } retargeted) {
+                return retargeted;
+            }
             secret = "";
         }
         var hasSecret = secret is null ? storedSecret : secret.Length > 0;
@@ -80,6 +93,27 @@ internal static class ChannelRules {
         plan = new ChannelPlan(draft.Name.Trim(), draft.Kind, draft.Enabled, settings, secret);
         return null;
     }
+
+    private static bool SameTarget(NotificationKind kind, Dictionary<string, string> before, SortedDictionary<string, string> after) {
+        string V(IReadOnlyDictionary<string, string> s, string key, string fallback = "") => s.TryGetValue(key, out var v) ? v : fallback;
+        bool Same(string key, string fallback = "", StringComparison comparison = StringComparison.Ordinal) =>
+            string.Equals(V(before, key, fallback), V(after, key, fallback), comparison);
+        string? Address(IReadOnlyDictionary<string, string> s) => Target(V(s, Url)) is { } u ? u.GetLeftPart(UriPartial.Path) : null;
+        return kind switch {
+            NotificationKind.Smtp => Same(Host, comparison: StringComparison.OrdinalIgnoreCase) && Same(Port, "587")
+                && Same(Security, "starttls", StringComparison.OrdinalIgnoreCase) && Same(Username),
+            NotificationKind.Graph => Same(Tenant, comparison: StringComparison.OrdinalIgnoreCase)
+                && Same(ClientId, comparison: StringComparison.OrdinalIgnoreCase),
+            _ => Address(before) is { } a && a == Address(after),
+        };
+    }
+
+    private static string? Retargeted(NotificationKind kind, SortedDictionary<string, string> settings) => kind switch {
+        NotificationKind.Smtp when settings.ContainsKey(Username) => "The SMTP server or username changed, so enter the password again.",
+        NotificationKind.Graph => "The tenant or application ID changed, so enter the client secret again.",
+        NotificationKind.Webhook => "The webhook URL changed, so generate a new signing secret or choose not to sign.",
+        _ => null,
+    };
 
     private static string? Smtp(SortedDictionary<string, string> s, bool hasSecret) {
         if (!s.TryGetValue(Host, out var host) || Uri.CheckHostName(host) == UriHostNameType.Unknown) {
@@ -154,7 +188,7 @@ internal static class ChannelRules {
             secret = url.Query[1..];
             return null;
         }
-        return storedSecret ? null : "Paste the full workflow URL, including its sig= parameter.";
+        return storedSecret ? null : "Paste the full workflow URL, including its sig= parameter. A changed URL always needs it.";
     }
 
     private static string? Recipients(SortedDictionary<string, string> s) {
@@ -179,7 +213,13 @@ internal static class ChannelRules {
         record.Name = plan.Name;
         record.Kind = plan.Kind;
         record.Enabled = plan.Enabled;
-        record.Settings = JsonSerializer.Serialize(plan.Settings, ChannelJsonContext.Default.SortedDictionaryStringString);
+        var settings = new SortedDictionary<string, string>(plan.Settings, StringComparer.Ordinal);
+        record.ProtectedUrl = null;
+        if (plan.Kind == NotificationKind.Webhook && protector.IsAvailable && settings.TryGetValue(Url, out var url) && Uri.TryCreate(url, UriKind.Absolute, out var full)) {
+            record.ProtectedUrl = protector.Protect(url, UrlContext(record.Id));
+            settings[Url] = full.GetLeftPart(UriPartial.Authority);
+        }
+        record.Settings = JsonSerializer.Serialize(settings, ChannelJsonContext.Default.SortedDictionaryStringString);
         if (plan.Secret is not null) {
             record.Secret = plan.Secret.Length == 0 ? null : protector.Protect(plan.Secret, SecretContext(record.Id));
         }
@@ -188,8 +228,23 @@ internal static class ChannelRules {
     public static Dictionary<string, string> Settings(ChannelRecord record) =>
         JsonSerializer.Deserialize(record.Settings, ChannelJsonContext.Default.DictionaryStringString) ?? [];
 
-    public static NotificationChannelInfo ToInfo(ChannelRecord r) =>
-        new(r.Id, r.Name, r.Kind, r.Enabled, Settings(r), r.Secret is not null, r.LastSentAt, r.LastError);
+    /// <summary>The settings with the webhook's full URL, which is stored encrypted; throws CryptographicException if it can't be read.</summary>
+    public static Dictionary<string, string> Settings(ChannelRecord record, Neti.Abstractions.Security.ISecretProtector protector) {
+        var settings = Settings(record);
+        if (record.ProtectedUrl is { } sealedUrl) {
+            settings[Url] = protector.Unprotect(sealedUrl, UrlContext(record.Id));
+        }
+        return settings;
+    }
+
+    // Webhook URLs often carry a key in their path or query, so only the origin is shown back, like a secret.
+    public static NotificationChannelInfo ToInfo(ChannelRecord r) {
+        var settings = Settings(r);
+        if (r.Kind == NotificationKind.Webhook && settings.TryGetValue(Url, out var url)) {
+            settings[Url] = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : "";
+        }
+        return new(r.Id, r.Name, r.Kind, r.Enabled, settings, r.Secret is not null, r.LastSentAt, r.LastError);
+    }
 
     public static string Describe(ChannelRecord r) {
         var s = Settings(r);

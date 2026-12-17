@@ -190,6 +190,7 @@ High-impact tool calls, such as mass changes, bulk deletions or scripts across m
   - **Requester confirms:** the requester's AI client shows a confirm button through MCP form elicitation. A client that can't show a form gets a link to `/account/approvals/<id>`, through URL elicitation or in the tool's answer.
   - **Second person approves:** the call is held for a few minutes (180 seconds by default), with progress notifications. If nobody decides in that time, the AI is told to run exactly the same call again once it's approved.
 - **Approvals are exact and single-use.** An approval is bound to the person, server, tool and exact arguments. It runs the call once and must be used within an hour of being granted (configurable); a request waits up to 24 hours for a decision. The tool-call audit entry names the approval it used.
+- **Guard rails.** A held call whose arguments are over 64 KB is refused, since nobody could review it; each person can have at most 20 requests waiting; a request made under an easier policy can't be confirmed once the policy needs a second person. Confirming in the browser needs a sign-in from the last 10 minutes. Values under secret-looking keys (password, token, secret, API key) are hidden in what's stored and shown; the approval still covers the original. Call arguments are shown to approvers and to people with Approvals: See call arguments; Approvals: See approvals alone shows requests without them. A webhook's full URL is stored encrypted, like channel secrets, and only its scheme and host are shown. Every confirmation, decision, use, revocation, withdrawal and expiry is audited.
 - **Modes.** *Off*, *Monitor* (the default) and *Enforce*. Monitor records what would have needed approval without holding anything.
 - **Notifications.** Approvers are notified on every enabled channel, each retried on its own:
   - email through SMTP;
@@ -197,7 +198,11 @@ High-impact tool calls, such as mass changes, bulk deletions or scripts across m
   - a signed webhook (`X-Neti-Signature: sha256=<HMAC-SHA256 of "<X-Neti-Timestamp>.<body>">`);
   - an Adaptive Card to a Microsoft Teams workflow.
 
-  Webhook, Graph and Teams traffic only reaches public addresses unless `Neti:Approvals:AllowPrivateNotificationTargets` is true.
+  Webhook, Graph and Teams traffic only reaches public addresses unless `Neti:Approvals:AllowPrivateNotificationTargets` is true. The SMTP server must also be at a public address unless `Neti:Approvals:AllowPrivateSmtpHost` is true, for an internal mail relay; Neti connects to the address it checked, and reports SMTP failures in fixed words rather than the server's own text.
+
+  To verify a webhook, recompute the HMAC-SHA256 of the `X-Neti-Timestamp` value, a `.`, and the raw request body, keyed with the signing secret, and compare it with the signature in constant time. Reject timestamps more than 5 minutes old, and ignore a notice whose `id` you have already handled, since a failed delivery is retried.
+
+  Stored secrets (SMTP password, Graph client secret, webhook signing secret, Teams `sig=`) are only kept while the channel points at the same server and account; changing the SMTP host, port, security or username, the Graph tenant or application, or the webhook or Teams address means entering the secret again. Webhook URLs are shown back only as their address, since their path and query often hold a key. Failures that retrying can't fix (refused sign-in, a 4xx answer, settings that need editing) are not retried, and errors never quote the receiver's response.
 
 Every request, confirmation, decision and policy change is audited (`approval.*`).
 
