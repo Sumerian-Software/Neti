@@ -38,12 +38,12 @@ public interface IAuditLog {
     /// <summary>Every event matching the query's filters, oldest first, ignoring Skip and Take; for downloads.</summary>
     IAsyncEnumerable<AuditEntry> StreamAsync(AuditQuery query, CancellationToken cancellationToken);
 
-    /// <summary>How much the trail holds and how long it is kept. Row counts are the planner's estimate.</summary>
+    /// <summary>How much the trail holds and how long it is kept.</summary>
     ValueTask<AuditStorage> StorageAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Size of the audit trail. RetentionDays of 0 means events are kept forever.</summary>
-public sealed record AuditStorage(long EstimatedEvents, long Bytes, DateTimeOffset? Oldest, int RetentionDays);
+public sealed record AuditStorage(long Events, long Bytes, DateTimeOffset? Oldest, int RetentionDays);
 
 /// <summary>Where one audit exporter is: what it shipped, what is waiting, and its last error.</summary>
 public sealed record AuditExportState(

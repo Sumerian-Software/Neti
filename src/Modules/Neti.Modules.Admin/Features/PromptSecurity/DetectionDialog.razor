@@ -77,11 +77,13 @@
                 <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.ChevronLeft" Disabled="Position <= 1" OnClick="() => Go(-1)" aria-label="Previous detection">Previous</MudButton>
                 <MudButton Size="Size.Small" EndIcon="@Icons.Material.Filled.ChevronRight" Disabled="Position >= Total" OnClick="() => Go(1)" aria-label="Next detection">Next</MudButton>
                 <MudSpacer />
-                @if (Detection.Status == DetectionStatus.Open) {
+                @if (!CanTriage) {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+                } else if (Detection.Status == DetectionStatus.Open) {
                     <MudTooltip Text="Records that the rule was wrong here. The rule doesn't change; create an exception to stop future matches.">
                         <MudButton OnClick="() => Decide(DetectionStatus.FalsePositive)">Mark false positive</MudButton>
                     </MudTooltip>
-                    @if (!Detection.Secret) {
+                    @if (!Detection.Secret && CanManage) {
                         <MudButton Variant="Variant.Outlined" OnClick="() => Dialog.Close(DialogResult.Ok(new CreateException()))">Create exception…</MudButton>
                     }
                     <MudTooltip Text="Keeps the rule as it is and removes this from the open list.">
@@ -114,6 +116,12 @@
 
     [Parameter]
     public int Total { get; set; } = 1;
+
+    [Parameter]
+    public bool CanTriage { get; set; }
+
+    [Parameter]
+    public bool CanManage { get; set; }
 
     private string AuditHref => $"/admin/audit?action=promptsecurity.detection&target={Uri.EscapeDataString(Detection.Server + "__" + Detection.Tool)}";
 

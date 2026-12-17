@@ -1,0 +1,72 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Neti.Persistence;
+
+namespace Neti.Modules.Auth;
+
+internal sealed class ProviderRecord {
+    public string Name { get; set; } = "";
+
+    public string DisplayName { get; set; } = "";
+
+    public string Preset { get; set; } = "";
+
+    /// <summary>The Entra tenant id, or the issuer URL for other presets.</summary>
+    public string Tenant { get; set; } = "";
+
+    public string ClientId { get; set; } = "";
+
+    /// <summary>Encrypted with <see cref="Neti.Abstractions.Security.ISecretProtector"/>, bound to the provider name.</summary>
+    public string? ClientSecret { get; set; }
+
+    public List<string> AllowedEmailDomains { get; set; } = [];
+
+    /// <summary>JSON array of {Claim, Values}.</summary>
+    public string RequiredClaims { get; set; } = "[]";
+
+    public bool Enabled { get; set; } = true;
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+
+    public uint Version { get; set; }
+}
+
+internal sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(options) {
+    public const string Schema = "auth";
+
+    public DbSet<ProviderRecord> Providers => Set<ProviderRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) {
+        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.Entity<ProviderRecord>(e => {
+            e.ToTable("providers");
+            e.HasKey(x => x.Name);
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(32);
+            e.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(100);
+            e.Property(x => x.Preset).HasColumnName("preset").HasMaxLength(16);
+            e.Property(x => x.Tenant).HasColumnName("tenant").HasMaxLength(2048);
+            e.Property(x => x.ClientId).HasColumnName("client_id").HasMaxLength(512);
+            e.Property(x => x.ClientSecret).HasColumnName("client_secret");
+            e.Property(x => x.AllowedEmailDomains).HasColumnName("allowed_email_domains");
+            e.Property(x => x.RequiredClaims).HasColumnName("required_claims").HasColumnType("jsonb");
+            e.Property(x => x.Enabled).HasColumnName("enabled");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(256);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.Property(x => x.Version).IsRowVersion();
+        });
+    }
+}
+
+internal sealed class AuthDesignTimeFactory : IDesignTimeDbContextFactory<AuthDbContext> {
+    public AuthDbContext CreateDbContext(string[] args) => new(
+        (DbContextOptions<AuthDbContext>)ModuleDatabases.Configure(
+            new DbContextOptionsBuilder<AuthDbContext>(), "Host=localhost;Database=neti", AuthDbContext.Schema).Options);
+}

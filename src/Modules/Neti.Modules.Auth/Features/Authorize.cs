@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
@@ -60,6 +61,10 @@ internal static class Authorize {
             return failure!;
         }
 
+        if (!await http.RequestServices.GetRequiredService<Neti.Modules.Access.Contracts.IOwnership>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
+            return HtmlPage.Message(http, "Neti isn't set up yet",
+                "Nobody can sign in until an administrator finishes first-time setup. Try again once Neti is set up.", StatusCodes.Status503ServiceUnavailable);
+        }
         string? idp = http.Request.Query["idp"];
         var provider = idp is not null ? providers.Find(idp) : providers.All.Count == 1 ? providers.All[0] : null;
         if (provider is null) {

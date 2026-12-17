@@ -1,0 +1,212 @@
+@page "/admin/roles"
+@inject AdminSession Admin
+@inject IPermissions Permissions
+@inject IAccessDirectory Directory
+@inject IOwnership Ownership
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Roles · Neti admin</PageTitle>
+
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanRead) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Roles</MudText>
+    <NoAccess Permission="@NetiPermissions.RolesRead" />
+} else {
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h4" HtmlTag="h1">Roles</MudText>
+        <MudSpacer />
+        @if (CanManage) {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">Add role</MudButton>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        A role is a set of permissions for Neti's admin interface and its own MCP tools. Changes apply to open sessions within seconds.
+    </MudText>
+    @if (!CanManage) {
+        <ReadOnlyNote Permission="@NetiPermissions.RolesManage" />
+    }
+
+    <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true" Loading="_roles is null">
+        <HeaderContent>
+            <MudTh>Role</MudTh>
+            <MudTh>Permissions</MudTh>
+            <MudTh>Holders</MudTh>
+            <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            @if (context is null) {
+                <MudTd DataLabel="Role">
+                    Owner
+                    <MudText Typo="Typo.caption" Class="d-block">Every permission. If every owner's account is lost, naming one in configuration (Neti:Auth:Administrators) restores access.</MudText>
+                </MudTd>
+                <MudTd DataLabel="Permissions"><MudText Typo="Typo.caption"><strong>Everything</strong></MudText></MudTd>
+                <MudTd DataLabel="Holders">
+                    @foreach (var owner in _claimedOwners) {
+                        <div class="d-flex align-center">
+                            <span>@(owner.Name ?? owner.Subject)</span>
+                            @if (_can?.Owner == true && _claimedOwners.Count + Permissions.Owners.Subjects.Count(s => _claimedOwners.All(o => o.Subject != s)) > 1) {
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Close" Class="neti-delete" aria-label="@($"Remove {owner.Name ?? owner.Subject} as owner")" OnClick="() => RemoveOwnerAsync(owner)" />
+                            }
+                        </div>
+                    }
+                    @foreach (var subject in Permissions.Owners.Subjects.Where(s => _claimedOwners.All(o => o.Subject != s))) {
+                        <MudText Typo="Typo.body2">@(_people.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject) <MudText Typo="Typo.caption" Inline="true">· configuration</MudText></MudText>
+                    }
+                    @foreach (var rule in Permissions.Owners.Claims) {
+                        <code class="d-block">@rule.Claim = @rule.Value</code>
+                    }
+                </MudTd>
+                <MudTd Class="neti-row-actions">
+                    @if (_can?.Owner == true) {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="AddOwnerAsync">Add owner</MudButton>
+                    }
+                </MudTd>
+            } else {
+                <MudTd DataLabel="Role">
+                    @context.Name
+                    @if (context.Description is not null) {
+                        <MudText Typo="Typo.caption" Class="d-block">@context.Description</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Permissions">
+                    @foreach (var category in NetiPermissions.All.GroupBy(p => p.Category)) {
+                        var held = category.Where(p => context.Permissions.Contains(p.Name)).ToList();
+                        if (held.Count > 0) {
+                            <MudText Typo="Typo.caption" Class="d-block">
+                                <strong>@category.Key:</strong> @(held.Count == category.Count() ? "all" : string.Join(", ", held.Select(p => p.Label.ToLowerInvariant())))
+                                @if (held.Any(p => p.Name == NetiPermissions.RolesManage)) {
+                                    <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" Color="Color.Warning" Style="vertical-align:-4px" title="Can grant itself anything" />
+                                }
+                            </MudText>
+                        }
+                    }
+                </MudTd>
+                <MudTd DataLabel="Holders">
+                    @Holders(context)
+                    @foreach (var rule in context.Claims) {
+                        <code class="d-block">@rule.Claim = @rule.Value</code>
+                    }
+                </MudTd>
+                <MudTd Class="neti-row-actions">
+                    @if (CanManage) {
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {context.Name}")" OnClick="() => EditAsync(context)" />
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Delete {context.Name}")" OnClick="() => DeleteAsync(context)" />
+                    }
+                </MudTd>
+            }
+        </RowTemplate>
+    </MudTable>
+    @if (_roles is { Count: 0 }) {
+        <MudText Typo="Typo.caption" Class="d-block mt-2">No roles yet: only owners can use the admin interface until you add one.</MudText>
+    }
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private PersonPermissions? _can;
+    private IReadOnlyList<RoleInfo>? _roles;
+    private IReadOnlyList<RoleInfo?> _rows = [];
+    private IReadOnlyList<PersonInfo> _people = [];
+    private List<string> _owners = [];
+    private IReadOnlyList<OwnerInfo> _claimedOwners = [];
+
+    private bool CanRead => _can?.Has(NetiPermissions.RolesRead) == true || CanManage;
+
+    private bool CanManage => _can?.Has(NetiPermissions.RolesManage) == true;
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (CanRead) {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync() {
+        _roles = await Permissions.ListRolesAsync(CancellationToken.None);
+        _people = await Directory.ListPeopleAsync(CancellationToken.None);
+        _claimedOwners = await Ownership.ListOwnersAsync(CancellationToken.None);
+        _rows = [null, .. _roles];
+        var owners = new List<string>();
+        foreach (var person in _people) {
+            if ((await Permissions.ForAsync(person.Subject, CancellationToken.None)).Owner) {
+                owners.Add(person.Name ?? person.Subject);
+            }
+        }
+        owners.AddRange(Permissions.Owners.Subjects.Where(s => _people.All(p => p.Subject != s)));
+        _owners = owners;
+    }
+
+    private async Task AddOwnerAsync() {
+        var candidates = _people.Where(p => _claimedOwners.All(o => o.Subject != p.Subject) && !Permissions.Owners.Subjects.Contains(p.Subject)).ToList();
+        var dialog = await Dialogs.ShowAsync<AddOwnerDialog>("Add an owner", new DialogParameters<AddOwnerDialog> { { d => d.People, candidates } }, NetiDialogs.Options());
+        if (await dialog.Result is not { Canceled: false, Data: PersonInfo person }) {
+            return;
+        }
+        var result = await Bus.InvokeAsync<AccessResult>(new AddOwner(person.Subject, person.Name, await ActorAsync()));
+        Snackbar.Add(result.Succeeded ? $"{person.Name ?? person.Subject} is now an owner." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+
+    private async Task RemoveOwnerAsync(OwnerInfo owner) {
+        if (!await Dialogs.ConfirmAsync($"Remove {owner.Name ?? owner.Subject} as owner?", "They keep any roles they hold, but lose every other permission.",
+                "Remove owner", [$"{owner.Name ?? owner.Subject} can no longer manage owners, roles or anything their roles don't cover."])) {
+            return;
+        }
+        var result = await Bus.InvokeAsync<AccessResult>(new RemoveOwner(owner.Subject, await ActorAsync()));
+        Snackbar.Add(result.Succeeded ? $"Removed {owner.Name ?? owner.Subject} as owner." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+
+    private string Holders(RoleInfo role) {
+        var names = role.Subjects.Select(s => _people.FirstOrDefault(p => p.Subject == s)?.Name ?? s).ToList();
+        return names.Count == 0 ? (role.Claims.Count == 0 ? "nobody" : "") : string.Join(", ", names);
+    }
+
+    private async Task<bool> AllowedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (CanManage) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {NetiPermissions.RolesManage}.", Severity.Warning);
+        return false;
+    }
+
+    private async Task<AccessActor> ActorAsync() {
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        return new AccessActor(actor.Subject, actor.Name);
+    }
+
+    private async Task EditAsync(RoleInfo? role) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<RoleDialog>(role is null ? "Add a role" : $"Edit {role.Name}",
+            new DialogParameters<RoleDialog> { { d => d.Role, role }, { d => d.People, _people }, { d => d.Actor, await ActorAsync() } },
+            NetiDialogs.Options(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false, Data: string name }) {
+            Snackbar.Add(role is null ? $"Added {name}." : $"Saved {name}. Holders' permissions change within seconds.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(RoleInfo role) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var holders = Holders(role);
+        if (!await Dialogs.ConfirmAsync($"Delete {role.Name}?", "This can't be undone.", $"Delete {role.Name}", [
+                $"{(holders is "" or "nobody" ? "Its holders" : holders)} lose {string.Join(", ", role.Permissions)} within seconds, unless another role gives them.",
+                role.Claims.Count > 0 ? $"Anyone matching {string.Join(", ", role.Claims.Select(c => $"{c.Claim} = {c.Value}"))} loses it too." : "Open sessions lose the permissions on their next action.",
+            ])) {
+            return;
+        }
+        var result = await Bus.InvokeAsync<AccessResult>(new DeleteRole(role.Id, await ActorAsync()));
+        Snackbar.Add(result.Succeeded ? $"Deleted {role.Name}." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+}

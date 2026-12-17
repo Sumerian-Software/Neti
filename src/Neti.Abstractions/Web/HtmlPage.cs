@@ -7,12 +7,12 @@ namespace Neti.Abstractions.Web;
 public static class HtmlPage {
     public static HtmlEncoder Encoder => HtmlEncoder.Default;
 
-    public static IResult Render(HttpContext http, string title, string body, int status = StatusCodes.Status200OK) {
+    public static IResult Render(HttpContext http, string title, string body, int status = StatusCodes.Status200OK, bool wide = false) {
         var headers = http.Response.Headers;
         headers.CacheControl = "no-store";
         headers.Pragma = "no-cache";
         headers.XFrameOptions = "DENY";
-        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
         headers["Referrer-Policy"] = "no-referrer";
         var html = $$"""
             <!DOCTYPE html>
@@ -20,24 +20,62 @@ public static class HtmlPage {
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
+            <link rel="icon" type="image/svg+xml" href="/_content/Neti.Modules.Admin/favicon.svg">
             <title>{{Encoder.Encode(title)}}</title>
             <style>
-              body { font: 16px system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #f4f4f5; color: #18181b; }
-              main { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 1px 3px #0002; width: min(24rem, 90vw); }
-              h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
-              p { color: #52525b; margin: 0 0 1rem; font-size: .925rem; line-height: 1.4; }
-              dl { margin: 0 0 1.25rem; font-size: .9rem; } dt { color: #71717a; } dd { margin: 0 0 .5rem; word-break: break-all; }
-              label { display: block; font-size: .85rem; margin: .75rem 0 .25rem; }
-              input[type=email], input[type=password] { width: 100%; box-sizing: border-box; padding: .6rem; border: 1px solid #ccc; border-radius: 8px; font: inherit; }
-              .button { display: block; box-sizing: border-box; width: 100%; margin-top: .75rem; padding: .7rem; border: 0; border-radius: 8px; background: #18181b; color: #fff; font: inherit; text-align: center; text-decoration: none; cursor: pointer; }
-              .secondary { background: #e4e4e7; color: #18181b; }
+              @font-face { font-family: "Neti Fira Code"; src: url("/_content/Neti.Modules.Admin/fonts/FiraCode-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+              @font-face { font-family: "Neti Fira Code"; src: url("/_content/Neti.Modules.Admin/fonts/FiraCode-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+              :root { --bg: #F3F4F1; --surface: #FFFFFF; --text: #1F2528; --muted: #5A6266; --line: #D5D9D4; --field: #8E968F; --primary: #1D6A63; --on-primary: #FFFFFF; --error: #9E3A32; }
+              @media (prefers-color-scheme: dark) { :root { --bg: #191714; --surface: #221F1B; --text: #E9E4DA; --muted: #A79F92; --line: #3A352F; --field: #6E665B; --primary: #4DB6A9; --on-primary: #10201E; --error: #E2675C; } }
+              body { font: 14px/1.5 "Neti Fira Code", "FiraCode Nerd Font", "Fira Code", ui-monospace, monospace; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1.5rem 0; box-sizing: border-box; background: var(--bg); color: var(--text); }
+              .frame { width: min(26rem, 92vw); }
+              .frame.wide { width: min(46rem, 94vw); }
+              ol.steps { list-style: none; display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: 0; margin: 0 0 1.25rem; font-size: .75rem; color: var(--muted); }
+              ol.steps li::before { content: counter(step) ". "; counter-increment: step; }
+              ol.steps { counter-reset: step; }
+              ol.steps li.now { color: var(--text); font-weight: 600; }
+              ol.steps li.done { color: var(--text); }
+              input[type=radio], input[type=checkbox] { accent-color: var(--primary); }
+              fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+              legend { font-size: .8rem; font-weight: 600; margin-bottom: .4rem; }
+              .choice { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 2px; margin-bottom: .5rem; font-size: .82rem; }
+              .choice input { margin-top: .2rem; }
+              .choice small, .hint { display: block; color: var(--muted); font-size: .75rem; margin-top: .2rem; }
+              ol.guide { font-size: .82rem; color: var(--text); padding-left: 1.5em; margin: 0 0 1rem; }
+              ol.guide li + li { margin-top: .35rem; }
+              .ok { color: var(--text); border: 1px solid var(--line); padding: .5rem .6rem; border-radius: 2px; }
+              input.copy { font-size: .78rem; }
+              .copy { display: block; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; font-size: .78rem; word-break: break-all; user-select: all; }
+              dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
+              dl dd { margin: 0; }
+              .warn, .choice small.warn { color: #A8641C; }
+              @media (prefers-color-scheme: dark) { .warn, .choice small.warn { color: #E3A33B; } }
+              table.claims { width: 100%; border-collapse: collapse; font-size: .78rem; margin-bottom: 1rem; }
+              table.claims td { border-top: 1px solid var(--line); padding: .35rem .4rem; vertical-align: top; word-break: break-all; }
+              table.claims td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+              .links { display: flex; gap: 1.25rem; flex-wrap: wrap; align-items: baseline; font-size: .8rem; margin-top: .75rem; }
+              button.link { background: none; border: 0; padding: .6rem 0; color: var(--primary); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+              button.button + .links { margin-top: 1rem; }
+              .brand { font-weight: 600; letter-spacing: .02em; margin: 0 0 .75rem; color: var(--text); }
+              .brand span { color: var(--primary); }
+              main { background: var(--surface); padding: 1.5rem; border: 1px solid var(--line); border-radius: 2px; }
+              h1 { font-size: 1.05rem; font-weight: 600; margin: 0 0 .5rem; }
+              p { color: var(--muted); margin: 0 0 1rem; font-size: .82rem; }
+              dl { margin: 0 0 1.25rem; font-size: .82rem; } dt { color: var(--muted); } dd { margin: 0 0 .5rem; word-break: break-all; }
+              label { display: block; font-size: .8rem; margin: .75rem 0 .25rem; }
+              input[type=email], input[type=password], input[type=text], input[type=url], select { width: 100%; box-sizing: border-box; padding: .55rem; border: 1px solid var(--field); border-radius: 2px; font: inherit; background: var(--surface); color: var(--text); }
+              code { font: inherit; font-size: .95em; }
+              input:focus-visible, .button:focus-visible, a:focus-visible, button.link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+              .button { display: block; box-sizing: border-box; width: 100%; margin-top: .75rem; padding: .6rem; min-height: 44px; border: 1px solid var(--primary); border-radius: 2px; background: var(--primary); color: var(--on-primary); font: inherit; font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-align: center; text-decoration: none; cursor: pointer; }
+              .secondary { background: transparent; color: var(--primary); }
               .row { display: flex; gap: .75rem; } .row .button { flex: 1; }
-              .error { color: #b91c1c; }
-              ul.items { list-style: none; padding: 0; margin: 0 0 1rem; } ul.items li { display: flex; align-items: center; gap: .75rem; padding: .6rem 0; border-top: 1px solid #e4e4e7; }
-              ul.items li > div { flex: 1; } ul.items small { display: block; color: #71717a; } ul.items form { margin: 0; } ul.items .button { margin: 0; padding: .4rem .8rem; width: auto; }
+              .error { color: var(--error); }
+              a { color: var(--primary); text-underline-offset: 3px; }
+              ul.items { list-style: none; padding: 0; margin: 0 0 1rem; } ul.items li { display: flex; align-items: center; gap: .75rem; padding: .6rem 0; border-top: 1px solid var(--line); }
+              ul.items li > div { flex: 1; } ul.items small { display: block; color: var(--muted); } ul.items form { margin: 0; } ul.items .button { margin: 0; padding: .4rem .8rem; width: auto; }
             </style>
             </head>
-            <body><main>{{body}}</main></body>
+            <body><div class="frame{{(wide ? " wide" : "")}}"><p class="brand"><span>&gt;_</span> neti</p><main>{{body}}</main></div></body>
             </html>
             """;
         return Results.Content(html, "text/html; charset=utf-8", statusCode: status);
@@ -45,4 +83,9 @@ public static class HtmlPage {
 
     public static IResult Message(HttpContext http, string title, string message, int status) =>
         Render(http, title, $"<h1>{Encoder.Encode(title)}</h1><p>{Encoder.Encode(message)}</p>", status);
+
+    /// <summary>A message with ways onward, each a local link.</summary>
+    public static IResult Message(HttpContext http, string title, string message, int status, params (string Href, string Text)[] links) =>
+        Render(http, title, $"<h1>{Encoder.Encode(title)}</h1><p>{Encoder.Encode(message)}</p>"
+            + string.Concat(links.Select((l, i) => $"<a class=\"button{(i > 0 ? " secondary" : "")}\" href=\"{Encoder.Encode(l.Href)}\">{Encoder.Encode(l.Text)}</a>")), status);
 }

@@ -105,9 +105,12 @@ public static class McpServerNames {
     /// <summary>Maximum name length.</summary>
     public const int MaxLength = 32;
 
-    /// <summary>Lowercase letters, digits and single dashes, not containing the tool separator.</summary>
+    /// <summary>Taken by Neti's own tools.</summary>
+    public const string Reserved = "neti";
+
+    /// <summary>Lowercase letters, digits and single dashes, not containing the tool separator, and not Neti's own name.</summary>
     public static bool IsValid(string? name) =>
-        name is { Length: > 0 and <= MaxLength }
+        name is { Length: > 0 and <= MaxLength } && name != Reserved
         && name.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')
         && !name.StartsWith('-') && !name.EndsWith('-')
         && !name.Contains(ToolSeparator, StringComparison.Ordinal);

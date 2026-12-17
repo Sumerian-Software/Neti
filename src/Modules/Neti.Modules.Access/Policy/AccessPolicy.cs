@@ -12,16 +12,18 @@ namespace Neti.Modules.Access;
 /// previous rules stay; with none loaded yet, the gateway's calls fail rather than open restricted servers. Public only
 /// so Wolverine's generated handlers can take it.
 /// </summary>
-public sealed partial class AccessPolicy : IAccessPolicy, IDisposable {
+public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposable {
     private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(1);
     private readonly IDbContextFactory<AccessDbContext> _databases;
     private readonly TimeProvider _time;
     private readonly ILogger<AccessPolicy> _logger;
+    private readonly OwnerOptions _owners;
     private readonly SemaphoreSlim _reload = new(1, 1);
     private volatile Snapshot? _snapshot;
     private volatile bool _stale = true;
 
-    internal AccessPolicy(IDbContextFactory<AccessDbContext> databases, TimeProvider time, ILogger<AccessPolicy> logger) {
+    internal AccessPolicy(IDbContextFactory<AccessDbContext> databases, TimeProvider time, ILogger<AccessPolicy> logger, OwnerOptions owners) {
+        _owners = owners;
         _databases = databases;
         _time = time;
         _logger = logger;
@@ -83,6 +85,25 @@ public sealed partial class AccessPolicy : IAccessPolicy, IDisposable {
         }
     }
 
+    /// <summary>Whether configuration names any owner; when it does, nobody can claim ownership by signing in first.</summary>
+    internal bool HasConfiguredOwners =>
+        _owners.Subjects.Any(s => !string.IsNullOrWhiteSpace(s)) || _owners.Claims.Any(c => !string.IsNullOrWhiteSpace(c.Claim) && c.Values.Count > 0);
+
+    public OwnerRules Owners => new([.. _owners.Subjects, .. _snapshot?.ClaimedOwners ?? []],
+        [.. _owners.Claims.SelectMany(rule => rule.Values.Select(value => new ClaimMatch(rule.Claim, value)))]);
+
+    public async ValueTask<PersonPermissions> ForAsync(string subject, CancellationToken cancellationToken) =>
+        (await CurrentAsync(cancellationToken).ConfigureAwait(false)).PermissionsOf(subject, _owners);
+
+    public async ValueTask<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken) {
+        var db = await _databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false)) {
+            var roles = await db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return roles.Select(r => new RoleInfo(r.Id, r.Name, r.Description, r.Permissions, r.Subjects, AccessJson.Matches(r.Claims), r.UpdatedAt, r.UpdatedBy))
+                .ToList();
+        }
+    }
+
     internal async ValueTask<IReadOnlySet<Guid>> GroupsOfAsync(string subject, CancellationToken cancellationToken) =>
         (await CurrentAsync(cancellationToken).ConfigureAwait(false)).GroupsOf(subject);
 
@@ -122,6 +143,8 @@ public sealed partial class AccessPolicy : IAccessPolicy, IDisposable {
             var groups = await db.Groups.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             var people = await db.People.AsNoTracking().Select(p => new { p.Subject, p.Claims }).ToListAsync(ct).ConfigureAwait(false);
             var tools = await db.Tools.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+            var roles = await db.Roles.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+            var claimed = await db.Owners.AsNoTracking().Select(o => o.Subject).ToListAsync(ct).ConfigureAwait(false);
             return new Snapshot(
                 _time.GetUtcNow(),
                 servers.Where(s => s.GroupIds.Count > 0).ToFrozenDictionary(s => s.ServerId, s => (IReadOnlySet<Guid>)s.GroupIds.ToFrozenSet()),
@@ -131,11 +154,16 @@ public sealed partial class AccessPolicy : IAccessPolicy, IDisposable {
                     .ToFrozenDictionary(t => t.Key, t => t.Override),
                 new ConcurrentDictionary<(Guid, string), string?>(tools.Select(t => KeyValuePair.Create((t.ServerId, t.Name), t.Description))),
                 groups.Select(g => new GroupRule(g.Id, g.Subjects.ToFrozenSet(StringComparer.Ordinal), AccessJson.Matches(g.Claims))).ToList(),
-                people.ToFrozenDictionary(p => p.Subject, p => AccessJson.Claims(p.Claims), StringComparer.Ordinal));
+                people.ToFrozenDictionary(p => p.Subject, p => AccessJson.Claims(p.Claims), StringComparer.Ordinal),
+                roles.Select(r => new RoleRule(r.Name, r.Permissions.ToFrozenSet(StringComparer.Ordinal), r.Subjects.ToFrozenSet(StringComparer.Ordinal),
+                    AccessJson.Matches(r.Claims))).ToList(),
+                claimed.ToFrozenSet(StringComparer.Ordinal));
         }
     }
 
     private sealed record GroupRule(Guid Id, FrozenSet<string> Subjects, IReadOnlyList<ClaimMatch> Claims);
+
+    private sealed record RoleRule(string Name, FrozenSet<string> Permissions, FrozenSet<string> Subjects, IReadOnlyList<ClaimMatch> Claims);
 
     private sealed record Snapshot(
         DateTimeOffset LoadedAt,
@@ -145,8 +173,21 @@ public sealed partial class AccessPolicy : IAccessPolicy, IDisposable {
         FrozenDictionary<(Guid, string), ToolOverride> Overrides,
         ConcurrentDictionary<(Guid, string), string?> Known,
         IReadOnlyList<GroupRule> Groups,
-        FrozenDictionary<string, IReadOnlyList<PersonClaim>> PeopleClaims) {
+        FrozenDictionary<string, IReadOnlyList<PersonClaim>> PeopleClaims,
+        IReadOnlyList<RoleRule> Roles,
+        FrozenSet<string> ClaimedOwners) {
         private readonly ConcurrentDictionary<string, IReadOnlySet<Guid>> _memberships = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, PersonPermissions> _permissions = new(StringComparer.Ordinal);
+
+        public PersonPermissions PermissionsOf(string subject, OwnerOptions owners) => _permissions.GetOrAdd(subject, s => {
+            var claims = PeopleClaims.GetValueOrDefault(s) ?? [];
+            var owner = ClaimedOwners.Contains(s) || owners.Subjects.Contains(s, StringComparer.Ordinal)
+                || owners.Claims.Any(rule => claims.Any(c => string.Equals(c.Type, rule.Claim, StringComparison.Ordinal)
+                    && rule.Values.Contains(c.Value, StringComparer.Ordinal)));
+            var held = Roles.Where(r => r.Subjects.Contains(s) || r.Claims.Any(m => claims.Any(c =>
+                string.Equals(c.Type, m.Claim, StringComparison.Ordinal) && string.Equals(c.Value, m.Value, StringComparison.Ordinal)))).ToList();
+            return new PersonPermissions(owner, held.SelectMany(r => r.Permissions).ToFrozenSet(StringComparer.Ordinal), [.. held.Select(r => r.Name).Order()]);
+        });
 
         public IReadOnlySet<Guid> GroupsOf(string subject) => _memberships.GetOrAdd(subject, s => {
             var claims = PeopleClaims.GetValueOrDefault(s) ?? [];

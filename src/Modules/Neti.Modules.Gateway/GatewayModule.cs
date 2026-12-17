@@ -120,15 +120,20 @@ public sealed class GatewayModule : INetiModule {
         || (services?.GetService<IHttpContextAccessor>()?.HttpContext is { } http && LeanTools.IsLeanPath(http.Request.Path));
 
     private static ValueTask<ListToolsResult> FullListAsync(RequestContext<CallToolRequestParams> context, CancellationToken ct) =>
-        ListTools.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
-            Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, ct);
+        FullListAsync(context.Services, context.User, context.Server.ClientInfo?.Name, ct);
 
     private static ValueTask<ListToolsResult> FullListAsync(RequestContext<ListToolsRequestParams> context, CancellationToken ct) =>
-        ListTools.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
-            Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, ct);
+        FullListAsync(context.Services, context.User, context.Server.ClientInfo?.Name, ct);
+
+    private static async ValueTask<ListToolsResult> FullListAsync(IServiceProvider? services, System.Security.Claims.ClaimsPrincipal? user, string? client, CancellationToken ct) {
+        var result = await ListTools.HandleAsync(Service<BackendSessions>(services), Service<IUserConnections>(services), Service<IPromptScanner>(services),
+            Service<IAccessPolicy>(services), user, client, ct).ConfigureAwait(false);
+        result.Tools = [.. result.Tools, .. await NetiTools.ListAsync(services!, user, ct).ConfigureAwait(false)];
+        return result;
+    }
 
     private static ValueTask<CallToolResult> RealCallAsync(RequestContext<CallToolRequestParams> context, CallToolRequestParams request, CancellationToken ct) =>
-        CallTool.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
+        NetiTools.IsNeti(request.Name) ? NetiTools.CallAsync(context.Services!, context.User, request, ct) : CallTool.HandleAsync(Service<BackendSessions>(context.Services), Service<IUserConnections>(context.Services), Service<IPromptScanner>(context.Services),
             Service<IAccessPolicy>(context.Services), context.User, context.Server.ClientInfo?.Name, request,
             context.Server.ClientCapabilities?.Elicitation?.Url is not null, context.Server, ct);
 

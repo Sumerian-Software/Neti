@@ -6,7 +6,9 @@
     <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="WolverineFx" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../../Neti.Persistence/Neti.Persistence.csproj" />
     <ProjectReference Include="../Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
     <Using Include="Neti.Abstractions.Web" />
   </ItemGroup>

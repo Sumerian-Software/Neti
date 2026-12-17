@@ -1,0 +1,42 @@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6"><code>@Entry.Action</code></MudText>
+    </TitleContent>
+    <DialogContent>
+        <dl class="neti-facts">
+            <dt>When</dt><dd>@AuditView.When(Entry.OccurredAt)</dd>
+            <dt>Outcome</dt><dd><MudChip T="string" Size="Size.Small" Color="@AuditTable.OutcomeColor(Entry.Outcome)">@Entry.Outcome</MudChip></dd>
+            <dt>Who</dt><dd>@(Entry.ActorName ?? "—")@if (Entry.Actor is { } actor) {<MudText Typo="Typo.caption" Class="d-block"><code>@actor</code></MudText>}</dd>
+            <dt>Client</dt><dd>@if (Entry.ClientId is { } client) {<code>@client</code>} else {<span>—</span>}</dd>
+            <dt>Target</dt><dd>@(Entry.Target ?? "—")</dd>
+            <dt>Reason</dt><dd style="white-space:pre-wrap">@(Entry.Reason ?? "—")</dd>
+            @if (AuditView.Duration(Entry) is { } ms) {
+                <dt>Took</dt><dd>@ms</dd>
+            }
+            @if (Entry.TraceId is { } trace) {
+                <dt>Trace</dt><dd><code>@trace</code></dd>
+            }
+            <dt>Event id</dt><dd>@Entry.Id</dd>
+        </dl>
+    </DialogContent>
+    <DialogActions>
+        @if (Entry.Actor is { } who) {
+            <MudButton Href="@($"/admin/audit?who={Uri.EscapeDataString(who)}")" Variant="Variant.Text">Everything by them</MudButton>
+        }
+        @if (Entry.Target is { } target) {
+            <MudButton Href="@($"/admin/audit?target={Uri.EscapeDataString(target)}")" Variant="Variant.Text">Everything on this target</MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => MudDialog.Cancel()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public AuditEntry Entry { get; set; } = null!;
+
+    internal static async Task ShowAsync(IDialogService dialogs, AuditEntry entry) =>
+        await dialogs.ShowAsync<AuditEventDialog>(entry.Action, new DialogParameters<AuditEventDialog> { { d => d.Entry, entry } }, NetiDialogs.Options());
+}

@@ -1,0 +1,58 @@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(Person.Name ?? Person.Subject)</MudText>
+    </TitleContent>
+    <DialogContent>
+        <dl class="neti-facts">
+            <dt>Id</dt><dd><code>@Person.Subject</code></dd>
+            <dt>Signs in with</dt><dd>@Person.Provider</dd>
+            <dt>First seen</dt><dd>@Date(Person.FirstSeenAt)</dd>
+            <dt>Last sign-in</dt><dd>@Date(Person.LastSignInAt)</dd>
+            <dt>Groups</dt><dd>@(Groups.Count == 0 ? "none" : string.Join(", ", Groups))</dd>
+            <dt>Servers they can use</dt><dd>@(Servers.Count == 0 ? "none" : string.Join(", ", Servers))</dd>
+            <dt>Admin</dt>
+            <dd>
+                @if (Permissions is { Owner: true }) {
+                    <span>Owner: every permission</span>
+                } else if (Permissions is { Roles.Count: > 0 } p) {
+                    <span>@string.Join(", ", p.Roles)</span>
+                    <MudText Typo="Typo.caption" Class="d-block">@string.Join(", ", p.Permissions.Order())</MudText>
+                } else {
+                    <span>no admin role: can't sign in to the admin interface</span>
+                }
+            </dd>
+            <dt>Claims from sign-in</dt>
+            <dd>
+                @if (Person.Claims.Count == 0) {
+                    <span>none</span>
+                }
+                @foreach (var claim in Person.Claims) {
+                    <code class="d-block">@claim.Type = @claim.Value</code>
+                }
+            </dd>
+        </dl>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Href="@($"/admin/audit?who={Uri.EscapeDataString(Person.Subject)}")" Variant="Variant.Text">Their audit trail</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => MudDialog.Cancel()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public PersonInfo Person { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<string> Groups { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<string> Servers { get; set; } = [];
+
+    [Parameter]
+    public PersonPermissions? Permissions { get; set; }
+
+    private static string Date(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+}

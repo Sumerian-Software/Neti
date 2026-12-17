@@ -6,13 +6,14 @@
         <MudText Typo="Typo.h6">@(Destination is null ? "Add a destination" : $"Edit {Destination.Name}")</MudText>
     </TitleContent>
     <DialogContent>
-        <MudTextField @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+        <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      Error="_nameError is not null" ErrorText="@_nameError"
                       HelperText="For example: SIEM webhook. Renaming keeps its place in the trail." />
         <MudSelect T="AuditDestinationType" @bind-Value="_type" Label="Sends" Variant="Variant.Outlined" Dense="true" Class="mb-3">
             <MudSelectItem Value="AuditDestinationType.Webhook">JSON batches to a webhook</MudSelectItem>
             <MudSelectItem Value="AuditDestinationType.Otlp">OpenTelemetry logs (OTLP/HTTP)</MudSelectItem>
         </MudSelect>
-        <MudTextField @bind-Value="_url" Label="URL" Required="true" Variant="Variant.Outlined" Immediate="true" Class="mb-3 neti-mono-input"
+        <MudTextField @ref="_urlField" @bind-Value="_url" Label="URL" Required="true" Error="_urlError is not null" ErrorText="@_urlError" Variant="Variant.Outlined" Immediate="true" Class="mb-3 neti-mono-input"
                       HelperText="@(_type == AuditDestinationType.Webhook ? "Each batch is POSTed here as JSON; any 2xx answer counts as delivered." : "The collector's base URL, e.g. https://otel.example.com:4318; logs go to /v1/logs.")" />
 
         @if (_type == AuditDestinationType.Webhook) {
@@ -54,7 +55,7 @@
 
         <MudTextField @bind-Value="_actions" Label="Only these actions" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
                       HelperText="Comma-separated prefixes, e.g. promptsecurity, admin. Empty sends every event." />
-        <MudCheckBox @bind-Value="_enabled" Label="Sending" Color="Color.Primary" />
+        <MudCheckBox @bind-Value="_enabled" Label="Send events (untick to pause)" Color="Color.Primary" />
         @if (Destination is null) {
             <MudCheckBox @bind-Value="_sendHistory" Label="Also send every event already recorded" Color="Color.Primary" />
         }
@@ -107,10 +108,21 @@
         _removeSecret = false;
     }
 
+    private MudTextField<string>? _nameField;
+    private MudTextField<string>? _urlField;
+    private string? _nameError;
+    private string? _urlError;
+
     private async Task SaveAsync() {
         _error = null;
-        if (!Uri.TryCreate(_url.Trim(), UriKind.Absolute, out var url)) {
-            _error = "Enter the full URL, starting with https://.";
+        _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : null;
+        _urlError = !Uri.TryCreate(_url.Trim(), UriKind.Absolute, out var url) ? "Enter the full URL, starting with https://." : null;
+        if (_nameError is not null) {
+            await _nameField!.FocusAsync();
+            return;
+        }
+        if (_urlError is not null || url is null) {
+            await _urlField!.FocusAsync();
             return;
         }
         Dictionary<string, string>? headers = null;

@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Neti.Modules.Access.Contracts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
@@ -56,7 +58,7 @@ internal sealed class WebSignIn {
     private bool AdministratorsOnly { get; }
 
     public void Map(IEndpointRouteBuilder endpoints, string rateLimitPolicy, string policy, bool devSignIn) {
-        endpoints.MapGet(SignInPath, (HttpContext http, ProviderRegistry providers) => Start(http, providers))
+        endpoints.MapGet(SignInPath, (HttpContext http, ProviderRegistry providers) => StartAsync(http, providers))
             .AllowAnonymous().RequireRateLimiting(rateLimitPolicy);
         endpoints.MapGet(CompletePath, (HttpContext http, ProviderRegistry providers, IAuditWriter audit, TimeProvider time, IOptions<AuthOptions> options) =>
                 CompleteAsync(http, providers, audit, time, options.Value))
@@ -72,7 +74,13 @@ internal sealed class WebSignIn {
         }
     }
 
-    private IResult Start(HttpContext http, ProviderRegistry providers) {
+    private async Task<IResult> StartAsync(HttpContext http, ProviderRegistry providers) {
+        if (!await http.RequestServices.GetRequiredService<IOwnership>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
+            return AdministratorsOnly
+                ? Results.Redirect(FirstTimeSetup.Path)
+                : HtmlPage.Message(http, "Neti isn't set up yet", "Nobody can sign in until an administrator finishes first-time setup.",
+                    StatusCodes.Status503ServiceUnavailable);
+        }
         var returnUrl = LocalReturn(http.Request.Query["ReturnUrl"]);
         string? idp = http.Request.Query["idp"];
         var provider = idp is not null ? providers.Find(idp) : providers.All.Count == 1 ? providers.All[0] : null;
@@ -157,13 +165,22 @@ internal sealed class WebSignIn {
             return HtmlPage.Message(http, "Sign-in refused", "This account may not sign in to Neti.", StatusCodes.Status403Forbidden);
         }
         await SignIns.RecordAsync(http, provider, user, principal).ConfigureAwait(false);
-        var administrator = options.Administrators.IsAdministrator(user.Subject, principal);
+        var administrator = options.Administrators.IsAdministrator(user.Subject, principal)
+            || (AdministratorsOnly && (await http.RequestServices.GetRequiredService<IPermissions>().ForAsync(user.Subject, ct).ConfigureAwait(false)).Any)
+;
         if (AdministratorsOnly && !administrator) {
             await Denied(audit, user.Subject, user.Name, "not_administrator", ct).ConfigureAwait(false);
-            return HtmlPage.Message(http, "Not an administrator",
-                "Your account signed in, but it is not allowed to administer Neti.", StatusCodes.Status403Forbidden);
+            return HtmlPage.Message(http, "No admin role",
+                $"{user.Name ?? user.Subject} signed in, but holds no role in Neti's admin interface. Ask an owner to give you one on the Roles page.",
+                StatusCodes.Status403Forbidden, (SignInPath, "Sign in with another account"), ("/account/connections", "Go to your connections"));
         }
 
+        await IssueAsync(http, user, provider.Name, audit, time, options).ConfigureAwait(false);
+        return Results.Redirect(returnUrl);
+    }
+
+    /// <summary>Signs the person in to this area and audits it; callers have already decided they may.</summary>
+    internal async Task IssueAsync(HttpContext http, SignedInUser user, string provider, IAuditWriter audit, TimeProvider time, AuthOptions options) {
         List<Claim> claims = [
             new Claim(NetiClaims.Subject, user.Subject),
             new Claim(NetiClaims.Name, user.Name ?? user.Subject),
@@ -182,9 +199,8 @@ internal sealed class WebSignIn {
             Outcome = AuditOutcome.Success,
             Actor = user.Subject,
             ActorName = user.Name,
-            Target = provider.Name,
-        }, ct).ConfigureAwait(false);
-        return Results.Redirect(returnUrl);
+            Target = provider,
+        }, http.RequestAborted).ConfigureAwait(false);
     }
 
     /// <summary>Only a local path in this area, so the sign-in cannot be used as an open redirect.</summary>

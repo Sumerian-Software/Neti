@@ -34,3 +34,14 @@ window.netiRows = {
     rows[Math.max(0, Math.min(rows.length - 1, index))]?.focus();
   }
 };
+
+window.netiDialogs = {
+  focusFirstError(tries = 20) {
+    const field = document.querySelector(".mud-dialog .mud-input-error input, .mud-dialog .mud-input-error textarea");
+    if (field) {
+      field.focus();
+    } else if (tries > 0) {
+      setTimeout(() => this.focusFirstError(tries - 1), 25);
+    }
+  }
+};

@@ -209,9 +209,17 @@ The console is flat. Depth comes from tonal layers (page, then panel, then inset
 
 **Severity.** Severity is carried by icon and weight, never by a state colour, so it can't be mistaken for an outcome. Critical is the only filled severity chip (Brick, SemiBold); High, Medium and Low are outlined in Rule Line with the text colour and their own icon. Filter chips are always outlined: selected ones take a check mark and the primary colour, unselected ones stay in secondary text.
 
-**Panels and stat tiles.** Panel White or Char Panel, a 1px rule and 16px padding. Stat tiles stack a Label, a Headline-sized number (coloured only when it carries a state, such as Denied in Burnt Ochre), and a Caption.
+**Panels and summary strips.** Panel White or Char Panel, a 1px rule and 16px padding. Counts sit in one ruled summary strip rather than separate tiles: each item is a Title-sized number (coloured only when it carries a state and is above zero) and a label, and each links to the view that explains it.
 
 **Tables.** Dense rows with hover tint (Console Teal at about 6%), uppercase Column Heads, and row rules in Table Rule. Identifiers such as tool names and actions render as `code` in Console Teal. Clicking a row opens its detail in a dialog.
+
+**Row actions.** An inline pencil, then trash, at the end of the row; the trash is secondary text and turns Brick on hover or focus. A row with more than two actions keeps its most used one inline and the rest in a ⋮ menu, and on wide tables the actions column is pinned to the right edge.
+
+**Dialogs.** Every dialog closes with Esc and a close button, and focuses itself rather than a field. A nested dialog never saves on its own: it changes the parent's pending state, which the parent's Save commits. Required fields show their error on the field and take focus.
+
+**Confirmations.** Anything hard to undo asks in one confirmation dialog: the question as the title, then a list of exactly what will happen and to whom, and a filled Brick button named for the action ("Delete stub"). Reversible single toggles don't ask; they act at once and offer Undo in the snackbar.
+
+**Read-only.** When a person's roles allow reading but not changing, the editing controls are hidden, not disabled, and one caption line with a lock says which permission they lack. A page they can't read at all shows the same message as an info panel.
 
 **Navigation.** The drawer uses Drawer Mist (Char Drawer in dark). The active item gets a 3px Rust or Ember bar on the left and Console Teal text.
 
@@ -231,6 +239,8 @@ The console is flat. Depth comes from tonal layers (page, then panel, then inset
 - **Do** show severity with icon and weight; only Critical is filled.
 - **Do** render identifiers (tool names, actions, server names, client IDs) as `code` in the primary colour.
 - **Do** give every new screen both light and dark mode from the start.
+- **Do** make the page title an `h1` and section titles `h2`, whatever their visual size.
+- **Do** use the shared confirmation, dialog options and read-only note instead of one-off versions.
 - **Do** serve every asset from Neti itself.
 
 ### Don't:

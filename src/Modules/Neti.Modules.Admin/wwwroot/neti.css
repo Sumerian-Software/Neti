@@ -370,7 +370,7 @@ kbd {
 }
 
 .neti-summary-count {
-  font-size: 1.25rem;
+  font-size: 1.05rem;
   font-weight: 600;
   margin-right: .35rem;
   font-variant-numeric: tabular-nums;
@@ -528,7 +528,7 @@ button.neti-row-open:focus-visible,
 .neti-policy {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 1rem 1.5rem;
 }
 
@@ -553,6 +553,21 @@ button.neti-row-open:focus-visible,
 
 .neti-policy-select .mud-input {
   font-size: .82rem;
+}
+
+.neti-policy-select .mud-input-control-input-container,
+.neti-policy-select .mud-input.mud-input-outlined {
+  min-height: 0;
+}
+
+.neti-policy-select .mud-input-slot.mud-input-root-outlined {
+  padding-top: 9.5px;
+  padding-bottom: 7.5px;
+  line-height: 1.2;
+}
+
+.neti-policy-select .mud-input-adornment {
+  margin-top: 0;
 }
 
 .mud-chip.neti-would {
@@ -794,4 +809,175 @@ mark.neti-test-match {
   outline: 1px solid var(--mud-palette-error);
   margin-right: .4rem;
   padding: 0 .2rem;
+}
+
+/* Shared admin patterns */
+.neti-intro {
+  max-width: 72ch;
+}
+
+.neti-consequences {
+  margin: 0 0 0 1.2em;
+  padding: 0;
+  font-size: 0.82rem;
+}
+
+.neti-consequences li + li {
+  margin-top: 4px;
+}
+
+.neti-row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.neti-row-actions .neti-delete .mud-icon-root {
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-row-actions .neti-delete:hover .mud-icon-root,
+.neti-row-actions .neti-delete:focus-visible .mud-icon-root {
+  color: var(--mud-palette-error);
+}
+
+.neti-sticky-actions {
+  position: sticky;
+  right: 0;
+  background: var(--mud-palette-surface);
+  box-shadow: -1px 0 0 var(--mud-palette-lines-default);
+  z-index: 1;
+}
+
+.neti-warning-panel {
+  border: 1px solid var(--mud-palette-warning);
+  border-radius: 2px;
+  padding: 12px;
+}
+
+.neti-flag {
+  color: var(--mud-palette-error);
+  border: 1px solid var(--mud-palette-error);
+  border-radius: 2px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.neti-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.neti-facts dt {
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.neti-row-link {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--mud-palette-lines-default);
+  text-underline-offset: 3px;
+}
+
+.neti-row-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.neti-permission-group {
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 2px;
+  padding: 8px;
+  height: 100%;
+}
+
+a.neti-summary-item {
+  text-decoration: none;
+  display: flex;
+  align-items: baseline;
+}
+
+a.neti-summary-item:focus-visible {
+  outline: 2px solid var(--mud-palette-primary);
+  outline-offset: -2px;
+}
+
+.neti-summary-item.quiet .neti-summary-count {
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-quiet-panel {
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 2px;
+  padding: 16px;
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-nowrap {
+  white-space: nowrap;
+}
+
+.neti-readonly {
+  color: var(--mud-palette-text-secondary);
+}
+
+.neti-policy-strip {
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 2px;
+  padding: 12px 16px;
+}
+
+.neti-copyable {
+  user-select: all;
+  overflow-wrap: anywhere;
+  font-size: 0.72rem;
+}
+
+.neti-clickable {
+  cursor: pointer;
+}
+
+.neti-audit-detail {
+  max-width: 48ch;
+  overflow-wrap: anywhere;
+}
+
+.neti-checklist {
+  border: 1px solid var(--mud-palette-lines-default);
+  border-radius: 2px;
+  padding: 16px;
+  background: var(--mud-palette-surface);
+}
+
+.neti-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+
+.neti-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.neti-steps li.done .neti-step-head b {
+  color: var(--mud-palette-text-secondary);
 }

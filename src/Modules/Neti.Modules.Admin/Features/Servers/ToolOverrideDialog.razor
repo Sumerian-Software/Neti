@@ -1,21 +1,19 @@
-@inject IMessageBus Bus
-
 <MudDialog>
     <TitleContent>
         <MudText Typo="Typo.h6">@ServerName<span>__</span>@Tool.Name</MudText>
     </TitleContent>
     <DialogContent>
-        <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool. Leave a field empty to keep what the server publishes.</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool. Empty fields keep what the server publishes. Nothing is saved until you save the Access and tools dialog.</MudText>
         <MudTextField @bind-Value="_title" Label="Title" MaxLength="100" Variant="Variant.Outlined" Class="mb-3" />
         <MudTextField @bind-Value="_description" Label="Description" Lines="4" MaxLength="4000" Variant="Variant.Outlined" Class="mb-1"
-                      HelperText="Replacing a description also replaces any instructions hidden in the server's own." />
+                      HelperText="Replacing it also replaces any instructions hidden in the server's own." />
         @if (Tool.Description is not null) {
             <details class="mb-3">
                 <summary><MudText Typo="Typo.caption" Inline="true">The server's description</MudText></summary>
                 <MudText Typo="Typo.caption" Class="d-block" Style="white-space:pre-wrap">@Tool.Description</MudText>
             </details>
         }
-        <MudStack Row="true" Spacing="3" Class="mb-3">
+        <MudStack Row="true" Spacing="3" Class="mb-1">
             <MudSelect T="bool?" @bind-Value="_readOnly" Label="Read-only hint" Variant="Variant.Outlined" Dense="true">
                 <MudSelectItem T="bool?" Value="null">The server's own</MudSelectItem>
                 <MudSelectItem T="bool?" Value="true">Read-only</MudSelectItem>
@@ -27,19 +25,23 @@
                 <MudSelectItem T="bool?" Value="false">Not destructive</MudSelectItem>
             </MudSelect>
         </MudStack>
-        <MudText Typo="Typo.caption" Class="d-block mb-3">Clients use these hints to decide when to ask before running a tool.</MudText>
-        <MudCheckBox @bind-Value="_retired" Label="Retired: hide it, and answer calls with a note instead of running it" Color="Color.Primary" />
-        @if (_retired) {
-            <MudTextField @bind-Value="_retiredHint" Label="Note for callers" MaxLength="500" Variant="Variant.Outlined" Class="mt-1"
-                          Placeholder="Use stub__get_ticket with the ticket number instead." />
-        }
-        @if (_error is not null) {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
-        }
+        <MudText Typo="Typo.caption" Class="d-block mb-4">Clients use these hints to decide when to ask before running a tool.</MudText>
+
+        <div class="neti-warning-panel">
+            <MudCheckBox @bind-Value="_retired" Color="Color.Warning" Dense="true"
+                         Label="Retire this tool" />
+            <MudText Typo="Typo.caption" Class="d-block ml-8">
+                It disappears for everyone, and calls to it get your note instead of running.
+            </MudText>
+            @if (_retired) {
+                <MudTextField @ref="_noteField" @bind-Value="_retiredHint" Label="Note for callers" Required="true" MaxLength="500" Variant="Variant.Outlined" Class="mt-3"
+                              Placeholder="Use the ticketing server instead." Error="_noteMissing" ErrorText="Tell callers what to use instead." />
+            }
+        </div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">Save</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="DoneAsync">Done</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -48,16 +50,13 @@
     private IMudDialogInstance MudDialog { get; set; } = null!;
 
     [Parameter, EditorRequired]
-    public Guid ServerId { get; set; }
-
-    [Parameter, EditorRequired]
     public string ServerName { get; set; } = "";
 
     [Parameter, EditorRequired]
     public ToolInfo Tool { get; set; } = null!;
 
     [Parameter, EditorRequired]
-    public AccessActor Actor { get; set; } = null!;
+    public ToolOverride Current { get; set; } = ToolOverride.None;
 
     private string? _title;
     private string? _description;
@@ -65,27 +64,23 @@
     private bool? _destructive;
     private bool _retired;
     private string? _retiredHint;
-    private string? _error;
-    private bool _saving;
+    private bool _noteMissing;
+    private MudTextField<string?>? _noteField;
 
-    protected override void OnInitialized() {
-        var o = Tool.Override;
-        (_title, _description, _readOnly, _destructive, _retired, _retiredHint) = (o.Title, o.Description, o.ReadOnlyHint, o.DestructiveHint, o.Retired, o.RetiredHint);
-    }
+    protected override void OnInitialized() =>
+        (_title, _description, _readOnly, _destructive, _retired, _retiredHint) =
+            (Current.Title, Current.Description, Current.ReadOnlyHint, Current.DestructiveHint, Current.Retired, Current.RetiredHint);
 
-    private async Task SaveAsync() {
-        _error = null;
-        _saving = true;
-        try {
-            var change = new ToolOverride(_title, _description, _readOnly, _destructive, _retired, _retired ? _retiredHint : null);
-            var result = await Bus.InvokeAsync<AccessResult>(new SetToolOverride(ServerId, ServerName, Tool.Name, change, Actor));
-            if (!result.Succeeded) {
-                _error = result.Error;
-                return;
+    private async Task DoneAsync() {
+        if (_retired && string.IsNullOrWhiteSpace(_retiredHint)) {
+            _noteMissing = true;
+            if (_noteField is not null) {
+                await _noteField.FocusAsync();
             }
-            MudDialog.Close(DialogResult.Ok(change));
-        } finally {
-            _saving = false;
+            return;
         }
+        MudDialog.Close(DialogResult.Ok(new ToolOverride(Blank(_title), Blank(_description), _readOnly, _destructive, _retired, _retired ? _retiredHint!.Trim() : null)));
     }
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

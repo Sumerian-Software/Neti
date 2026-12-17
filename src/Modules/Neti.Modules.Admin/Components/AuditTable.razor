@@ -1,23 +1,11 @@
-<MudTable Items="Entries" Dense="true" Hover="true" Elevation="1">
+@inject IDialogService Dialogs
+
+<MudTable Items="Entries" Dense="true" Hover="true" Elevation="0" Outlined="true" T="AuditEntry" OnRowClick="@((TableRowClickEventArgs<AuditEntry> e) => OpenAsync(e.Item!))" RowClass="neti-clickable">
     <HeaderContent>
-        <MudTh>When</MudTh>
-        <MudTh>Action</MudTh>
-        <MudTh>Outcome</MudTh>
-        <MudTh>Who</MudTh>
-        <MudTh>Client</MudTh>
-        <MudTh>Target</MudTh>
-        <MudTh>Reason</MudTh>
+        <AuditHeader />
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="When" Style="white-space: nowrap">@context.OccurredAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
-        <MudTd DataLabel="Action"><code>@context.Action</code></MudTd>
-        <MudTd DataLabel="Outcome">
-            <MudChip T="string" Size="Size.Small" Color="@OutcomeColor(context.Outcome)">@context.Outcome</MudChip>
-        </MudTd>
-        <MudTd DataLabel="Who">@(context.ActorName ?? context.Actor)</MudTd>
-        <MudTd DataLabel="Client">@context.ClientId</MudTd>
-        <MudTd DataLabel="Target">@context.Target</MudTd>
-        <MudTd DataLabel="Reason">@context.Reason</MudTd>
+        <AuditCells Entry="context" Open="OpenAsync" />
     </RowTemplate>
     <NoRecordsContent>
         <MudText>No audit events yet.</MudText>
@@ -33,4 +21,6 @@
         AuditOutcome.Denied => Color.Warning,
         _ => Color.Error,
     };
+
+    private Task OpenAsync(AuditEntry entry) => AuditEventDialog.ShowAsync(Dialogs, entry);
 }

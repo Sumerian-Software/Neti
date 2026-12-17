@@ -18,7 +18,7 @@ internal static class AuditDownload {
         ["id", "time", "action", "outcome", "actor", "actor_name", "client_id", "target", "reason", "duration_ms", "trace_id"];
 
     public static void Map(IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet(Path, DownloadAsync).RequireAuthorization(NetiAuthorization.AdminPolicy).ExcludeFromDescription();
+        endpoints.MapGet(Path, DownloadAsync).RequireAuthorization(NetiPermissions.Policy(NetiPermissions.AuditDownload)).ExcludeFromDescription();
 
     /// <summary>The download link for the given filters.</summary>
     public static string Url(string format, AuditQuery query) {

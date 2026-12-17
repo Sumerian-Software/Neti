@@ -150,7 +150,7 @@ public sealed record DetectionInfo(
 public sealed record DetectionQuery(
     DateTimeOffset Since, DetectionStatus? Status = null, ScanAction? Outcome = null, IReadOnlyList<Risk>? Severities = null,
     string? RuleId = null, Guid? ServerId = null, string? Search = null, int Skip = 0, int Take = 100, ScanAction? WouldOutcome = null,
-    ScanAction? RuleAction = null);
+    ScanAction? RuleAction = null, Guid? Id = null);
 
 /// <summary>One page of detections and how many match in total.</summary>
 public sealed record DetectionPage(IReadOnlyList<DetectionInfo> Items, int Total);

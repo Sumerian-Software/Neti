@@ -8,10 +8,12 @@ namespace Internal.Generated.WolverineHandlers
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
     public sealed class RecordSignInHandler1216095975 : Wolverine.Runtime.Handlers.MessageHandler
     {
+        private readonly Neti.Modules.Access.AccessPolicy _accessPolicy;
         private readonly Neti.Modules.Access.AccessStore _accessStore;
 
-        public RecordSignInHandler1216095975(Neti.Modules.Access.AccessStore accessStore)
+        public RecordSignInHandler1216095975(Neti.Modules.Access.AccessPolicy accessPolicy, Neti.Modules.Access.AccessStore accessStore)
         {
+            _accessPolicy = accessPolicy;
             _accessStore = accessStore;
         }
 
@@ -24,7 +26,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Access.RecordSignInHandler");
             
             // The actual message execution
-            await Neti.Modules.Access.RecordSignInHandler.Handle(recordSignIn, _accessStore, context, cancellation).ConfigureAwait(false);
+            await Neti.Modules.Access.RecordSignInHandler.Handle(recordSignIn, _accessStore, _accessPolicy, context, cancellation).ConfigureAwait(false);
         }
     }
 

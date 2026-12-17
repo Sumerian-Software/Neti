@@ -1,12 +1,22 @@
 @page "/admin/audit"
+@inject AdminSession Admin
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
 @inject IAuditLog AuditLog
 
 <PageTitle>Audit log · Neti admin</PageTitle>
 
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.AuditRead)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Audit log</MudText>
+    <NoAccess Permission="@NetiPermissions.AuditRead" />
+} else {
+
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-    <MudText Typo="Typo.h4">Audit log</MudText>
+    <MudText Typo="Typo.h4" HtmlTag="h1">Audit log</MudText>
     <MudSpacer />
-    <MudMenu Label="Download" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+    <MudMenu Label="Download" Disabled="!Can(NetiPermissions.AuditDownload)" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
              aria-label="Download the events matching the filters">
         <MudMenuItem Href="@AuditDownload.Url("csv", Query())" download="">CSV, for spreadsheets</MudMenuItem>
         <MudMenuItem Href="@AuditDownload.Url("jsonl", Query())" download="">JSON Lines, for tools</MudMenuItem>
@@ -14,9 +24,9 @@
 </MudStack>
 
 @if (_storage is { } storage) {
-    <MudText Typo="Typo.body2" Class="mb-4">
-        About @storage.EstimatedEvents.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {oldest.ToLocalTime():yyyy-MM-dd}" : "").
-        @(storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set Neti:Audit:RetentionDays to prune them.")
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {oldest.ToLocalTime():yyyy-MM-dd}" : "").
+        @(storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set the retention period in configuration to prune them.")
         The database refuses to change an event, or delete one younger than 30 days.
     </MudText>
 }
@@ -53,37 +63,34 @@
     </MudGrid>
 </MudPaper>
 
-<MudTable @ref="_table" T="AuditEntry" ServerData="LoadAsync" Dense="true" Hover="true" Elevation="1" RowsPerPage="50">
+<MudTable @ref="_table" T="AuditEntry" ServerData="LoadAsync" Dense="true" Hover="true" Elevation="0" Outlined="true" RowsPerPage="50"
+          OnRowClick="@((TableRowClickEventArgs<AuditEntry> e) => AuditEventDialog.ShowAsync(Dialogs, e.Item!))" RowClass="neti-clickable">
     <HeaderContent>
-        <MudTh>When</MudTh>
-        <MudTh>Action</MudTh>
-        <MudTh>Outcome</MudTh>
-        <MudTh>Who</MudTh>
-        <MudTh>Client</MudTh>
-        <MudTh>Target</MudTh>
-        <MudTh>Reason</MudTh>
-        <MudTh>ms</MudTh>
+        <AuditHeader />
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="When" Style="white-space: nowrap">@context.OccurredAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
-        <MudTd DataLabel="Action"><code>@context.Action</code></MudTd>
-        <MudTd DataLabel="Outcome"><MudChip T="string" Size="Size.Small" Color="@AuditTable.OutcomeColor(context.Outcome)">@context.Outcome</MudChip></MudTd>
-        <MudTd DataLabel="Who">
-            @(context.ActorName ?? context.Actor)
-            @if (context.ActorName is not null && context.Actor is not null) {
-                <MudText Typo="Typo.caption" Class="d-block">@context.Actor</MudText>
-            }
-        </MudTd>
-        <MudTd DataLabel="Client">@context.ClientId</MudTd>
-        <MudTd DataLabel="Target">@context.Target</MudTd>
-        <MudTd DataLabel="Reason">@context.Reason</MudTd>
-        <MudTd DataLabel="ms">@context.DurationMs?.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+        <AuditCells Entry="context" Open="e => AuditEventDialog.ShowAsync(Dialogs, e)" />
     </RowTemplate>
     <NoRecordsContent><MudText>No matching events.</MudText></NoRecordsContent>
     <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100, 200 }" /></PagerContent>
 </MudTable>
 
+}
+
 @code {
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+
+    private bool Can(string permission) => _can?.Has(permission) == true;
+
+    private async Task<bool> AllowedAsync(string permission) {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(permission)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {permission}.", Severity.Warning);
+        return false;
+    }
+
     private MudTable<AuditEntry>? _table;
     private string? _action;
     private string? _actor;
@@ -98,11 +105,27 @@
     [SupplyParameterFromQuery(Name = "target")]
     public string? InitialTarget { get; set; }
 
+    [SupplyParameterFromQuery(Name = "who")]
+    public string? InitialWho { get; set; }
+
+    [SupplyParameterFromQuery(Name = "outcome")]
+    public string? InitialOutcome { get; set; }
+
+    [SupplyParameterFromQuery(Name = "days")]
+    public int? InitialDays { get; set; }
+
     private AuditStorage? _storage;
 
     protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!_can.Has(NetiPermissions.AuditRead)) {
+            return;
+        }
         _action = InitialAction;
         _target = InitialTarget;
+        _actor = InitialWho;
+        _outcome = Enum.TryParse<AuditOutcome>(InitialOutcome, ignoreCase: true, out var outcome) ? outcome : null;
+        _from = InitialDays is > 0 and <= 3650 ? DateTime.Today.AddDays(-InitialDays.Value + 1) : null;
         _storage = await AuditLog.StorageAsync(CancellationToken.None);
     }
 

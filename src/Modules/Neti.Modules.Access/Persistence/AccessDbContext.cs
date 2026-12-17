@@ -42,6 +42,58 @@ internal sealed class GroupRecord {
     public uint Version { get; set; }
 }
 
+internal sealed class RoleRecord {
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string? Description { get; set; }
+
+    public List<string> Permissions { get; set; } = [];
+
+    public List<string> Subjects { get; set; } = [];
+
+    /// <summary>JSON array of {Claim, Value}.</summary>
+    public string Claims { get; set; } = "[]";
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public string CreatedBy { get; set; } = "";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+
+    public uint Version { get; set; }
+}
+
+internal sealed class OwnerRecord {
+    public string Subject { get; set; } = "";
+
+    public string? Name { get; set; }
+
+    public DateTimeOffset ClaimedAt { get; set; }
+}
+
+internal sealed class SetupRecord {
+    public int Id { get; set; } = 1;
+
+    /// <summary>SHA-256 of the normalised setup code; the code itself is only ever printed to the log.</summary>
+    public string? CodeHash { get; set; }
+
+    public DateTimeOffset? IssuedAt { get; set; }
+
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    public string? IssuedBy { get; set; }
+
+    public int FailedAttempts { get; set; }
+
+    public List<string> Acknowledged { get; set; } = [];
+
+    public DateTimeOffset? DismissedAt { get; set; }
+}
+
 internal sealed class ServerAccessRecord {
     public Guid ServerId { get; set; }
 
@@ -93,6 +145,12 @@ internal sealed class AccessDbContext(DbContextOptions<AccessDbContext> options)
 
     public DbSet<ServerAccessRecord> Servers => Set<ServerAccessRecord>();
 
+    public DbSet<RoleRecord> Roles => Set<RoleRecord>();
+
+    public DbSet<OwnerRecord> Owners => Set<OwnerRecord>();
+
+    public DbSet<SetupRecord> Setup => Set<SetupRecord>();
+
     public DbSet<ToolRecord> Tools => Set<ToolRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
@@ -114,6 +172,41 @@ internal sealed class AccessDbContext(DbContextOptions<AccessDbContext> options)
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(60);
             e.HasIndex(x => x.Name).IsUnique();
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(300);
+            e.Property(x => x.Subjects).HasColumnName("subjects");
+            e.Property(x => x.Claims).HasColumnName("claims").HasColumnType("jsonb");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.CreatedBy).HasColumnName("created_by").HasMaxLength(256);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.Property(x => x.Version).IsRowVersion();
+        });
+        modelBuilder.Entity<SetupRecord>(e => {
+            e.ToTable("setup");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(x => x.CodeHash).HasColumnName("code_hash").HasMaxLength(64);
+            e.Property(x => x.IssuedAt).HasColumnName("issued_at");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.IssuedBy).HasColumnName("issued_by").HasMaxLength(256);
+            e.Property(x => x.FailedAttempts).HasColumnName("failed_attempts");
+            e.Property(x => x.Acknowledged).HasColumnName("acknowledged");
+            e.Property(x => x.DismissedAt).HasColumnName("dismissed_at");
+        });
+        modelBuilder.Entity<OwnerRecord>(e => {
+            e.ToTable("owners");
+            e.HasKey(x => x.Subject);
+            e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(300);
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(256);
+            e.Property(x => x.ClaimedAt).HasColumnName("claimed_at");
+        });
+        modelBuilder.Entity<RoleRecord>(e => {
+            e.ToTable("roles");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(60);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(300);
+            e.Property(x => x.Permissions).HasColumnName("permissions");
             e.Property(x => x.Subjects).HasColumnName("subjects");
             e.Property(x => x.Claims).HasColumnName("claims").HasColumnType("jsonb");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");

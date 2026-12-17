@@ -1,7 +1,29 @@
+@inject AdminSession Admin
+
 <MudNavMenu>
     <MudNavLink Href="/admin" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
-    <MudNavLink Href="/admin/servers" Icon="@Icons.Material.Filled.Dns">MCP servers</MudNavLink>
-    <MudNavLink Href="/admin/access" Icon="@Icons.Material.Filled.Groups">Access</MudNavLink>
-    <MudNavLink Href="/admin/prompt-security" Icon="@Icons.Material.Filled.Shield">Prompt security</MudNavLink>
-    <MudNavLink Href="/admin/audit" Icon="@Icons.Material.Filled.ReceiptLong">Audit log</MudNavLink>
+    @if (_can?.Has(NetiPermissions.ServersRead) == true) {
+        <MudNavLink Href="/admin/servers" Icon="@Icons.Material.Filled.Dns">MCP servers</MudNavLink>
+    }
+    @if (_can?.Has(NetiPermissions.AccessRead) == true) {
+        <MudNavLink Href="/admin/access" Icon="@Icons.Material.Filled.Groups">Access</MudNavLink>
+    }
+    @if (_can?.Has(NetiPermissions.SignInManage) == true) {
+        <MudNavLink Href="/admin/identity" Icon="@Icons.Material.Filled.Login">Sign-in</MudNavLink>
+    }
+    @if (_can?.Has(NetiPermissions.RolesRead) == true || _can?.Has(NetiPermissions.RolesManage) == true) {
+        <MudNavLink Href="/admin/roles" Icon="@Icons.Material.Filled.AdminPanelSettings">Roles</MudNavLink>
+    }
+    @if (_can?.Has(NetiPermissions.SecurityRead) == true) {
+        <MudNavLink Href="/admin/prompt-security" Icon="@Icons.Material.Filled.Shield">Prompt security</MudNavLink>
+    }
+    @if (_can?.Has(NetiPermissions.AuditRead) == true) {
+        <MudNavLink Href="/admin/audit" Icon="@Icons.Material.Filled.ReceiptLong">Audit log</MudNavLink>
+    }
 </MudNavMenu>
+
+@code {
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+
+    protected override async Task OnInitializedAsync() => _can = await Admin.CurrentAsync();
+}

@@ -7,7 +7,7 @@
         var selected = mode == Value;
         <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")" tabindex="@(selected ? 0 : -1)"
                 class="@($"neti-segment neti-segment-{mode.ToString().ToLowerInvariant()}{(selected ? " selected" : "")}")"
-                @ref="_refs[index]" @onclick="() => ValueChanged.InvokeAsync(mode)">
+                @ref="_refs[index]" disabled="@Disabled" @onclick="() => ValueChanged.InvokeAsync(mode)">
             @mode
         </button>
     }
@@ -26,6 +26,9 @@
 
     [Parameter]
     public string Label { get; set; } = "Scan mode";
+
+    [Parameter]
+    public bool Disabled { get; set; }
 
     private async Task KeyAsync(KeyboardEventArgs e) {
         var step = e.Key switch { "ArrowRight" or "ArrowDown" => 1, "ArrowLeft" or "ArrowUp" => -1, _ => 0 };

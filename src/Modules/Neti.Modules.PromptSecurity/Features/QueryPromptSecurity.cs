@@ -66,6 +66,9 @@ internal sealed class PromptSecurityQueries(
             if (query.Severities is { } severities) {
                 detections = detections.Where(d => severities.Contains(d.Severity));
             }
+            if (query.Id is { } id) {
+                detections = detections.Where(d => d.Id == id);
+            }
             if (query.RuleId is { } ruleId) {
                 detections = detections.Where(d => d.RuleId == ruleId);
             }

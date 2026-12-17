@@ -1,0 +1,48 @@
+namespace Neti.Abstractions.Security;
+
+/// <summary>One thing a role can allow.</summary>
+public sealed record PermissionInfo(string Name, string Category, string Label, string Description);
+
+/// <summary>
+/// Every permission, by category. Each admin page action, admin endpoint and Neti MCP tool requires one. Owners, the
+/// administrators named in configuration, hold all of them.
+/// </summary>
+public static class NetiPermissions {
+    public const string AuditRead = "audit.read";
+    public const string AuditDownload = "audit.download";
+    public const string AuditDestinationsManage = "audit.destinations.manage";
+    public const string SecurityRead = "security.read";
+    public const string SecurityDetectionsRead = "security.detections.read";
+    public const string SecurityDetectionsTriage = "security.detections.triage";
+    public const string SecuritySettingsManage = "security.settings.manage";
+    public const string ServersRead = "servers.read";
+    public const string ServersManage = "servers.manage";
+    public const string ServersReconnect = "servers.reconnect";
+    public const string AccessRead = "access.read";
+    public const string AccessManage = "access.manage";
+    public const string SignInManage = "signin.manage";
+    public const string RolesRead = "roles.read";
+    public const string RolesManage = "roles.manage";
+
+    /// <summary>The catalog, in display order.</summary>
+    public static IReadOnlyList<PermissionInfo> All { get; } = [
+        new(AuditRead, "Audit", "Read the audit log", "Search the audit log and see destination status."),
+        new(AuditDownload, "Audit", "Download audit events", "Download audit events as CSV or JSON Lines."),
+        new(AuditDestinationsManage, "Audit", "Manage destinations", "Add, change, test and delete audit destinations."),
+        new(SecurityRead, "Prompt security", "See prompt security", "See totals, modes, rules and scanner health."),
+        new(SecurityDetectionsRead, "Prompt security", "Read detection excerpts", "Open detections and read their excerpts, which can contain client data."),
+        new(SecurityDetectionsTriage, "Prompt security", "Triage detections", "Mark detections confirmed, false positive or resolved."),
+        new(SecuritySettingsManage, "Prompt security", "Change prompt security", "Change modes, rules, custom rules, exceptions and the fail mode."),
+        new(ServersRead, "MCP servers", "See servers", "See servers, their health and their tools."),
+        new(ServersManage, "MCP servers", "Manage servers", "Add, change, enable, disable and delete servers."),
+        new(ServersReconnect, "MCP servers", "Reconnect servers", "Reconnect a server on every node."),
+        new(AccessRead, "Access", "See access", "See people, access groups and who can use each server."),
+        new(AccessManage, "Access", "Manage access", "Change access groups, server access, tool choices and tool overrides."),
+        new(SignInManage, "Sign-in", "Manage sign-in", "Add, change and remove identity providers and who may sign in with them."),
+        new(RolesRead, "Roles", "See roles", "See roles, who holds them and who the owners are."),
+        new(RolesManage, "Roles", "Manage roles", "Create and change roles and who holds them. Anyone with this can grant themselves anything."),
+    ];
+
+    /// <summary>Policy name requiring one permission.</summary>
+    public static string Policy(string permission) => "neti.permission:" + permission;
+}

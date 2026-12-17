@@ -37,17 +37,13 @@ internal sealed class PostgresAuditLog(IDbContextFactory<AuditDbContext> databas
     public async ValueTask<AuditStorage> StorageAsync(CancellationToken cancellationToken) {
         var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
-            var size = await db.Database.SqlQuery<StorageRow>($"""
-                SELECT GREATEST(c.reltuples, 0)::bigint AS "Rows", pg_total_relation_size(c.oid) AS "Bytes"
-                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = 'audit' AND c.relname = 'events'
-                """).SingleAsync(cancellationToken).ConfigureAwait(false);
+            var bytes = await db.Database.SqlQuery<long>($"SELECT pg_total_relation_size('audit.events') AS \"Value\"")
+                .SingleAsync(cancellationToken).ConfigureAwait(false);
+            var count = await db.Events.LongCountAsync(cancellationToken).ConfigureAwait(false);
             var oldest = await db.Events.OrderBy(e => e.Id).Select(e => (DateTimeOffset?)e.OccurredAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            return new AuditStorage(size.Rows, size.Bytes, oldest, options.Value.RetentionDays);
+            return new AuditStorage(count, bytes, oldest, options.Value.RetentionDays);
         }
     }
-
-    private sealed record StorageRow(long Rows, long Bytes);
 
     private static IQueryable<AuditRecord> Filter(IQueryable<AuditRecord> events, AuditQuery query) {
         if (!string.IsNullOrWhiteSpace(query.Action)) {

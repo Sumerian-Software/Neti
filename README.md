@@ -30,7 +30,20 @@ Inside a module, code is organised in vertical slices. Each use case is one file
 
 `/admin` is a Blazor Interactive Server app with MudBlazor: a dashboard, MCP servers (add, edit, enable or disable, delete, choose how each authenticates) and the audit log. Every page and the `/_blazor` circuit require an administrator; the circuit uses WebSockets only, so multiple nodes need no sticky sessions.
 
-Administrators sign in at `/admin/signin` through the configured providers. Neti applies the provider's allow rules, then `Neti:Auth:Administrators` (listed subjects or claim rules, for example an Entra group), and issues an admin cookie that lasts at most 8 hours. Sign-ins, refusals and every change are audited. `Neti:Admin:Enabled=false` leaves the interface out of a deployment.
+Administrators sign in at `/admin/signin` through the configured providers. Neti applies the provider's allow rules and admits owners and anyone holding a role, with an admin cookie that lasts at most 8 hours. Sign-ins, refusals and every change are audited. `Neti:Admin:Enabled=false` leaves the interface out of a deployment.
+
+### Roles and permissions
+
+Every admin page action, admin endpoint and Neti tool requires a permission, grouped by category: audit (`audit.read`, `audit.download`, `audit.destinations.manage`), prompt security (`security.read`, `security.detections.read`, `security.detections.triage`, `security.settings.manage`), MCP servers (`servers.read`, `servers.manage`, `servers.reconnect`), access (`access.read`, `access.manage`) and roles (`roles.read`, `roles.manage`).
+
+- **Owners** are the people `Neti:Auth:Administrators` names (subjects or claim rules). They hold every permission and can't be changed in the interface, so nobody can be locked out. The Roles page lists them for anyone with `roles.read`.
+- **First-time setup.** While Neti has no owner, it prints a one-time setup code in its log at start (or uses `Neti:Setup:Code`). Open `/admin/setup`, enter the code, then sign in: that person becomes the owner (`access.owner.claimed`) and the code is used up. Codes are stored hashed, expire after 24 hours, allow 10 wrong attempts and are replaced on restart. Owners named in configuration skip setup. A short checklist on the dashboard then covers who can sign in, the first MCP server and the prompt security mode.
+- **Roles** are managed on the admin **Roles** page: a name, a set of permissions, and holders, either listed people or anyone whose sign-in carries a matching claim. A role with `roles.manage` can grant anything, so give it sparingly.
+- Permissions are checked on every request and action, not baked into the cookie or token, so changing or deleting a role applies to open sessions within seconds. Role changes are audited (`access.role.*`).
+
+### Neti's own tools
+
+People whose roles allow it also get Neti's own read-only tools through `/mcp`, as `neti__<tool>`: `search_audit` and `audit_summary` (who did what, and counts by person, tool or outcome), `destination_status`, `list_servers` and `list_tools`, `security_status`, `list_detections` and `get_detection`, `list_people` and `list_groups`. Each requires the permission its admin page does. Detection excerpts appear only with `security.detections.read`. Calls are audited like any tool call, and a call without the permission is refused as `permission_missing`. Results are labelled as recorded data rather than put through prompt security, which would turn every look at a detection into a new one. Nothing that changes Neti is exposed as a tool: that stays in the admin interface.
 
 ## Access
 
@@ -51,7 +64,7 @@ Every change is audited (`access.*`), and connected clients are told their tool 
 - **Rate limit.** Each user may make `Neti:Gateway:RequestsPerMinute` (600) requests a minute to `/mcp`, in bursts up to the same number; `0` turns it off. Refusals are 429 with `Retry-After`, audited as `mcp.rate_limited` at most once a minute per user.
 - **Title and instructions.** `Neti:Gateway:Title` (up to 80 characters) and `Neti:Gateway:Instructions` (up to 1500) are sent to every client at initialize. Models read the instructions, so put no secrets or client data in them.
 - **Lean endpoint.** `/mcp/lean` serves the same tools as four: `search_tools`, `describe_tool`, `call_tool` (read-only tools only) and `call_write_tool`. It suits clients that load every tool definition up front. Calls run the real tool through the same access rules, prompt security and audit, under the real tool's name. Client-side approval rules keyed on tool names see only the four, so point only clients that need it at this endpoint.
-- **Health.** The MCP servers page shows how each server answered real calls on the node serving the page. **Reconnect** closes every node's connections to a server (audited as `gateway.server.reconnect`).
+- **Health.** The MCP servers page and the dashboard read each server's health from the last hour of the audit trail, so every node agrees and a restart forgets nothing: a server is failing when its latest call failed because the server didn't answer (`server_unavailable` or `server_timeout`), not because a tool returned an error. **Reconnect** asks first, then closes every node's connections to the server (audited as `gateway.server.reconnect`).
 
 ## Audit trail
 

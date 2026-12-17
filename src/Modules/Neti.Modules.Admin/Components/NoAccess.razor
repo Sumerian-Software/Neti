@@ -1,0 +1,8 @@
+<MudAlert Severity="Severity.Info" Class="mt-4">
+    Your roles don't include <code>@Permission</code>, which this page needs. Ask someone who manages roles to add it.
+</MudAlert>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Permission { get; set; } = "";
+}

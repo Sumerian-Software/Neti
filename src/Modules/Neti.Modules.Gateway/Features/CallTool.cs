@@ -59,6 +59,7 @@ internal static partial class CallTool {
                 access = await connections.GetAccessAsync(subject, info, null, cancellationToken).ConfigureAwait(false);
             } catch (Exception ex) when (ex is not OperationCanceledException) {
                 LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);
+                ToolCallAudit.Failed(ToolCallAudit.Unavailable);
                 return ConnectTools.Error($"The sign-in service of \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
             }
             if (access.State != ConnectionState.Connected) {
@@ -90,6 +91,7 @@ internal static partial class CallTool {
                 result = await backend.CallToolAsync(forwarded, onProgress, deadline.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
                 LogCallTimedOut(sessions.Logger, info.Name, forwarded.Name, timeout);
+                ToolCallAudit.Failed(ToolCallAudit.TimedOut);
                 return ConnectTools.Error($"Backend \"{info.Name}\" did not answer \"{request.Name}\" within {Describe(timeout)}. "
                     + "The outcome is unknown: the tool may have finished, partly run or still be running. "
                     + "If it changes anything, check its effect before calling it again.");
@@ -102,6 +104,7 @@ internal static partial class CallTool {
                 }
             }
             LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);
+            ToolCallAudit.Failed(ToolCallAudit.Unavailable);
             return ConnectTools.Error($"Backend \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
         }
         return await ContentScanning.ScanResultAsync(scanner, info, forwarded.Name, result, caller, cancellationToken).ConfigureAwait(false);
@@ -138,6 +141,18 @@ internal static class ToolCallAudit {
         }
     }
 
+    /// <summary>Reasons that mean the server, not the tool, failed; server health is read from them.</summary>
+    public const string Unavailable = "server_unavailable";
+
+    public const string TimedOut = "server_timeout";
+
+    /// <summary>Records why a failed call failed, when the server rather than the tool was at fault.</summary>
+    public static void Failed(string reason) {
+        if (Current.Value is { } note) {
+            note.Failure = reason;
+        }
+    }
+
     /// <summary>Audits the call under the real tool it ran, for calls made through the lean endpoint.</summary>
     public static void Target(string tool) {
         if (Current.Value is { } note) {
@@ -149,6 +164,8 @@ internal static class ToolCallAudit {
         public string? Reason { get; set; }
 
         public string? Target { get; set; }
+
+        public string? Failure { get; set; }
     }
 
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(
@@ -165,7 +182,7 @@ internal static class ToolCallAudit {
             try {
                 var result = await next(context, cancellationToken).ConfigureAwait(false);
                 outcome = denial.Reason is not null ? AuditOutcome.Denied : result.IsError == true ? AuditOutcome.Failure : AuditOutcome.Success;
-                reason = denial.Reason ?? (result.IsError == true ? "tool_error" : null);
+                reason = denial.Reason ?? (result.IsError == true ? denial.Failure ?? "tool_error" : null);
                 return result;
             } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                 reason = "cancelled";

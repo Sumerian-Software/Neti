@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -40,42 +41,43 @@ internal static class ProviderSchemes {
         }
     }
 
-    private static void AddOidc(AuthenticationBuilder authentication, IdentityProvider provider, ProviderOptions o, AuthOptions auth) {
+    private static void AddOidc(AuthenticationBuilder authentication, IdentityProvider provider, ProviderOptions o, AuthOptions auth) =>
+        authentication.AddOpenIdConnect(provider.Scheme, provider.DisplayName, oidc => ConfigureOidc(oidc, provider, o, auth));
+
+    /// <summary>One OpenID Connect setup for providers from configuration and those added in the admin interface alike.</summary>
+    public static void ConfigureOidc(OpenIdConnectOptions oidc, IdentityProvider provider, ProviderOptions o, AuthOptions auth) {
         var authority = o.Authority!;
         var callback = new Uri(auth.IssuerUri, provider.CallbackPath.TrimStart('/')).ToString();
-
-        authentication.AddOpenIdConnect(provider.Scheme, provider.DisplayName, oidc => {
-            oidc.Authority = authority;
-            oidc.RequireHttpsMetadata = new Uri(authority).Scheme == Uri.UriSchemeHttps;
-            oidc.ClientId = o.ClientId;
-            oidc.ClientSecret = o.ClientSecret;
-            oidc.ResponseType = "code";
-            // form_post needs the correlation cookie on a cross-site POST, which browsers increasingly block.
-            oidc.ResponseMode = "query";
-            oidc.UsePkce = o.UsePkce;
-            oidc.SignInScheme = ExternalScheme;
-            oidc.CallbackPath = provider.CallbackPath;
-            oidc.MapInboundClaims = false;
-            oidc.SaveTokens = false;
-            oidc.GetClaimsFromUserInfoEndpoint = false;
-            oidc.Scope.Clear();
-            foreach (var scope in o.Scopes.Count > 0 ? o.Scopes : ["openid", "profile", "email"]) {
-                oidc.Scope.Add(scope);
-            }
-            oidc.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
-            oidc.NonceCookie.SecurePolicy = CookieSecurePolicy.Always;
-            oidc.TokenValidationParameters.IssuerValidatorUsingConfiguration = (issuer, token, parameters, configuration) =>
-                ValidateIssuer(issuer, token, parameters, configuration, o);
-            oidc.Events.OnRedirectToIdentityProvider = context => {
-                context.ProtocolMessage.RedirectUri = callback;
-                return Task.CompletedTask;
-            };
-            oidc.Events.OnAuthorizationCodeReceived = context => {
-                context.TokenEndpointRequest!.RedirectUri = callback;
-                return Task.CompletedTask;
-            };
-            oidc.Events.OnRemoteFailure = context => RemoteFailedAsync(context, provider);
-        });
+        oidc.Authority = authority;
+        oidc.RequireHttpsMetadata = new Uri(authority).Scheme == Uri.UriSchemeHttps;
+        oidc.ClientId = o.ClientId;
+        oidc.ClientSecret = o.ClientSecret;
+        oidc.ResponseType = "code";
+        // form_post needs the correlation cookie on a cross-site POST, which browsers increasingly block.
+        oidc.ResponseMode = "query";
+        oidc.UsePkce = o.UsePkce;
+        oidc.SignInScheme = ExternalScheme;
+        oidc.CallbackPath = provider.CallbackPath;
+        oidc.MapInboundClaims = false;
+        oidc.SaveTokens = false;
+        oidc.GetClaimsFromUserInfoEndpoint = false;
+        oidc.Scope.Clear();
+        foreach (var scope in o.Scopes.Count > 0 ? o.Scopes : ["openid", "profile", "email"]) {
+            oidc.Scope.Add(scope);
+        }
+        oidc.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
+        oidc.NonceCookie.SecurePolicy = CookieSecurePolicy.Always;
+        oidc.TokenValidationParameters.IssuerValidatorUsingConfiguration = (issuer, token, parameters, configuration) =>
+            ValidateIssuer(issuer, token, parameters, configuration, o);
+        oidc.Events.OnRedirectToIdentityProvider = context => {
+            context.ProtocolMessage.RedirectUri = callback;
+            return Task.CompletedTask;
+        };
+        oidc.Events.OnAuthorizationCodeReceived = context => {
+            context.TokenEndpointRequest!.RedirectUri = callback;
+            return Task.CompletedTask;
+        };
+        oidc.Events.OnRemoteFailure = context => RemoteFailedAsync(context, provider);
     }
 
     private static void AddOAuth2(AuthenticationBuilder authentication, IdentityProvider provider, ProviderOptions o) {
@@ -107,6 +109,10 @@ internal static class ProviderSchemes {
             Target = provider.Name,
             Reason = context.Failure?.Message,
         }, context.HttpContext.RequestAborted).ConfigureAwait(false);
+        if (FirstTimeSetup.InProgress(context.HttpContext)) {
+            await FirstTimeSetup.TestFailed(context.HttpContext, provider, context.Failure?.Message).ExecuteAsync(context.HttpContext).ConfigureAwait(false);
+            return;
+        }
         await HtmlPage.Message(context.HttpContext, "Sign-in failed",
             "The sign-in provider did not complete the sign-in. Start again from the application.",
             StatusCodes.Status400BadRequest).ExecuteAsync(context.HttpContext).ConfigureAwait(false);

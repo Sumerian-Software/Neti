@@ -17,7 +17,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216232953_ToolOverrides";
+    public override string LastMigrationId => "20261217025121_Setup";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -91,6 +91,27 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("groups", "access");
             });
 
+        modelBuilder.Entity("Neti.Modules.Access.OwnerRecord", b =>
+            {
+                b.Property<string>("Subject")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("ClaimedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("claimed_at");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("name");
+
+                b.HasKey("Subject");
+
+                b.ToTable("owners", "access");
+            });
+
         modelBuilder.Entity("Neti.Modules.Access.PersonRecord", b =>
             {
                 b.Property<string>("Subject")
@@ -127,6 +148,73 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("people", "access");
             });
 
+        modelBuilder.Entity("Neti.Modules.Access.RoleRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Claims")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("claims");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("CreatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("created_by");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("description");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<List<string>>("Permissions")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("permissions");
+
+                b.Property<List<string>>("Subjects")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("subjects");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UpdatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("updated_by");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("roles", "access");
+            });
+
         modelBuilder.Entity("Neti.Modules.Access.ServerAccessRecord", b =>
             {
                 b.Property<Guid>("ServerId")
@@ -158,6 +246,48 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("ServerId");
 
                 b.ToTable("servers", "access");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Access.SetupRecord", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<List<string>>("Acknowledged")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("acknowledged");
+
+                b.Property<string>("CodeHash")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("code_hash");
+
+                b.Property<DateTimeOffset?>("DismissedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dismissed_at");
+
+                b.Property<DateTimeOffset?>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<int>("FailedAttempts")
+                    .HasColumnType("integer")
+                    .HasColumnName("failed_attempts");
+
+                b.Property<DateTimeOffset?>("IssuedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("issued_at");
+
+                b.Property<string>("IssuedBy")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("issued_by");
+
+                b.HasKey("Id");
+
+                b.ToTable("setup", "access");
             });
 
         modelBuilder.Entity("Neti.Modules.Access.ToolRecord", b =>

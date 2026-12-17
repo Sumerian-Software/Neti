@@ -398,6 +398,7 @@
           "Microsoft.Extensions.Caching.Hybrid": "[11.1.0, )",
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Neti.Modules.Access.Contracts": "[0.0.0-dev, )",
+          "Neti.Persistence": "[0.0.0-dev, )",
           "StackExchange.Redis": "[3.5.0, )",
           "WolverineFx": "[7.0.2, )"
         }
@@ -425,6 +426,7 @@
           "ModelContextProtocol.AspNetCore": "[2.4.1, )",
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Neti.Modules.Access.Contracts": "[0.0.0-dev, )",
+          "Neti.Modules.Audit.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Connections.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Gateway.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.PromptSecurity.Contracts": "[0.0.0-dev, )",

@@ -5,21 +5,31 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject IJSRuntime Js
+@inject AdminSession Admin
 
 <PageTitle>Prompt security · Neti admin</PageTitle>
 
-<MudStack Row="true" AlignItems="AlignItems.End" Class="mb-3" Wrap="Wrap.Wrap" Spacing="6">
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.SecurityRead)) {
     <MudText Typo="Typo.h4" HtmlTag="h1">Prompt security</MudText>
-    <MudSpacer />
+    <NoAccess Permission="@NetiPermissions.SecurityRead" />
+} else {
+
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-3">Prompt security</MudText>
+@if (!CanManage) {
+    <ReadOnlyNote Permission="@NetiPermissions.SecuritySettingsManage" />
+}
+<div class="neti-policy-strip mb-3">
     @if (_settings is not null) {
         <div class="neti-policy" role="group" aria-label="Gateway policy">
             <div>
                 <span class="neti-policy-label" id="gateway-mode-label">Gateway mode</span>
-                <ModeSwitch Value="_settings.Mode" ValueChanged="RequestModeAsync" Label="Gateway mode" />
+                <ModeSwitch Value="_settings.Mode" ValueChanged="RequestModeAsync" Label="Gateway mode" Disabled="!CanManage" />
             </div>
             <div>
                 <span class="neti-policy-label" id="fail-mode-label">If the scanner fails</span>
-                <MudSelect T="ScanFailMode" Value="_settings.FailMode" ValueChanged="RequestFailModeAsync" Dense="true" Variant="Variant.Outlined"
+                <MudSelect T="ScanFailMode" Value="_settings.FailMode" ValueChanged="RequestFailModeAsync" Dense="true" Variant="Variant.Outlined" Disabled="!CanManage"
                            Class="neti-policy-select" aria-labelledby="fail-mode-label">
                     <MudSelectItem Value="ScanFailMode.Refuse">Refuse calls</MudSelectItem>
                     <MudSelectItem Value="ScanFailMode.Allow">Let calls through</MudSelectItem>
@@ -27,7 +37,7 @@
             </div>
         </div>
     }
-</MudStack>
+</div>
 
 @if (_settings is { Mode: not ScanMode.Enforce } settings) {
     <div class="@($"neti-banner neti-banner-{settings.Mode.ToString().ToLowerInvariant()}")" role="status">
@@ -41,7 +51,9 @@
         @if (EnforcingServers > 0) {
             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="() => _tab = 2">Server overrides</MudButton>
         }
+@if (CanManage) {
         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" OnClick="() => RequestModeAsync(ScanMode.Enforce)">Turn on enforcement</MudButton>
+}
     </div>
 }
 
@@ -149,8 +161,8 @@
         @if (_selected.Count > 0) {
             <div class="neti-bulkbar" role="region" aria-label="Selected detections">
                 <span>@SelectedIds.Count selected</span>
-                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="() => SetStatusAsync(SelectedItems, DetectionStatus.Reviewed)">Mark reviewed</MudButton>
-                <MudButton Size="Size.Small" OnClick="() => SetStatusAsync(SelectedItems, DetectionStatus.FalsePositive)">Mark false positive</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanTriage" OnClick="() => SetStatusAsync(SelectedItems, DetectionStatus.Reviewed)">Mark reviewed</MudButton>
+                <MudButton Size="Size.Small" Disabled="!CanTriage" OnClick="() => SetStatusAsync(SelectedItems, DetectionStatus.FalsePositive)">Mark false positive</MudButton>
                 <MudButton Size="Size.Small" OnClick="() => _selected.Clear()">Clear selection</MudButton>
             </div>
         }
@@ -187,7 +199,11 @@
                                 <span class="neti-count" title="@($"{context.Count} identical detections")">×@context.Count</span>
                             }
                         </span>
-                        <span class="neti-preview" title="@d.Match">@PromptSecurityView.Preview(d.Match)</span>
+                        @if (CanDetails) {
+                            <span class="neti-preview" title="@d.Match">@PromptSecurityView.Preview(d.Match)</span>
+                        } else {
+                            <span class="neti-preview">excerpt hidden</span>
+                        }
                         @if (_status is null) {
                             <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.Label(d.Status)</MudText>
                         }
@@ -243,16 +259,15 @@
 
     <MudTabPanel Text="Rules">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Rules</MudText>
-        @if (_settings is { Mode: not ScanMode.Enforce }) {
-            <div class="@($"neti-banner neti-banner-{_settings.Mode.ToString().ToLowerInvariant()} mx-3 mt-3")" role="note">
-                <MudIcon Icon="@Icons.Material.Filled.GppMaybe" Size="Size.Small" />
-                <div>The gateway is in @_settings.Mode. Actions below are @(_settings.Mode == ScanMode.Off ? "not applied, and nothing is scanned." : "recorded as “would block” or “would redact”, not applied.") Servers set to Enforce still apply them.</div>
-            </div>
-        }
         <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Wrap="Wrap.Wrap">
-            <MudText Typo="Typo.body2" Class="neti-measure">Rule actions apply where the effective mode is Enforce. Changes reach every node when you save them.</MudText>
+            <MudText Typo="Typo.body2" Class="neti-measure">
+                Rule actions apply where the effective mode is Enforce@(_settings is { Mode: ScanMode.Monitor } ? "; under the gateway's Monitor mode they're recorded as “would block” or “would redact”" : _settings is { Mode: ScanMode.Off } ? "; the gateway is Off, so nothing is scanned except on servers set otherwise" : "").
+                Changes reach every node when you save them.
+            </MudText>
             <MudSpacer />
+@if (CanManage) {
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditCustomRuleAsync(null)">Add custom rule</MudButton>
+}
         </MudStack>
         <MudTable Items="_rules" Dense="true" Elevation="0" RowClassFunc="RuleRowClass" Loading="_settings is null">
             <HeaderContent>
@@ -271,7 +286,7 @@
                 <MudTh><span class="neti-visually-hidden">Edit</span></MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="On"><MudSwitch T="bool" @bind-Value="context.Enabled" Color="Color.Primary" aria-label="@($"Enable {context.Info.Name}")" /></MudTd>
+                <MudTd DataLabel="On"><MudSwitch T="bool" @bind-Value="context.Enabled" Color="Color.Primary" Disabled="!CanManage" aria-label="@($"{context.Info.Name} on")" /></MudTd>
                 <MudTd DataLabel="Rule">
                     <MudText Typo="Typo.body1">
                         @context.Info.Name
@@ -286,14 +301,14 @@
                 </MudTd>
                 <MudTd DataLabel="Checks"><span class="neti-small">@string.Join(", ", context.Info.Points.Select(PromptSecurityView.Label))</span></MudTd>
                 <MudTd DataLabel="Severity" Style="min-width: 8rem">
-                    <MudSelect T="Risk" @bind-Value="context.Severity" Dense="true" Variant="Variant.Text" Disabled="!context.Enabled" Class="neti-compact-select" aria-label="@($"{context.Info.Name} severity")">
+                    <MudSelect T="Risk" @bind-Value="context.Severity" Dense="true" Variant="Variant.Text" Disabled="!context.Enabled || !CanManage" Class="neti-compact-select" aria-label="@($"{context.Info.Name} severity")">
                         @foreach (var severity in Enum.GetValues<Risk>()) {
                             <MudSelectItem Value="severity">@severity</MudSelectItem>
                         }
                     </MudSelect>
                 </MudTd>
                 <MudTd DataLabel="Action" Style="min-width: 8rem">
-                    <MudSelect T="ScanAction" @bind-Value="context.Action" Dense="true" Variant="Variant.Text" Disabled="!context.Enabled" Class="neti-compact-select" aria-label="@($"{context.Info.Name} action")">
+                    <MudSelect T="ScanAction" @bind-Value="context.Action" Dense="true" Variant="Variant.Text" Disabled="!context.Enabled || !CanManage" Class="neti-compact-select" aria-label="@($"{context.Info.Name} action")">
                         <MudSelectItem Value="ScanAction.Log">Log</MudSelectItem>
                         <MudSelectItem Value="ScanAction.Redact">Redact</MudSelectItem>
                         <MudSelectItem Value="ScanAction.Block">Block</MudSelectItem>
@@ -303,10 +318,10 @@
                     <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn" OnClick="() => ShowRuleHitsAsync(context.Info.Id)"
                                aria-label="@($"Show {Hits(context.Info.Id)} {context.Info.Name} detections")">@Hits(context.Info.Id)</MudButton>
                 </MudTd>
-                <MudTd Style="white-space: nowrap">
-                    @if (context.Info.Custom) {
+                <MudTd Class="neti-row-actions">
+                    @if (context.Info.Custom && CanManage) {
                         <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Edit {context.Info.Name}")" OnClick="() => EditCustomRuleAsync(context.Info)" />
-                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="@($"Delete {context.Info.Name}")" OnClick="() => DeleteCustomRuleAsync(context.Info)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Class="neti-delete" aria-label="@($"Delete {context.Info.Name}")" OnClick="() => DeleteCustomRuleAsync(context.Info)" />
                     }
                 </MudTd>
             </RowTemplate>
@@ -332,7 +347,7 @@
                     @context.Reason
                     <MudText Typo="Typo.caption" Class="d-block">@context.CreatedBy</MudText>
                 </MudTd>
-                <MudTd><MudButton Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAllowanceAsync(context)">Remove</MudButton></MudTd>
+                <MudTd Class="neti-row-actions">@if (CanManage) {<MudButton Size="Size.Small" OnClick="() => RemoveAllowanceAsync(context)">Remove</MudButton>}</MudTd>
             </RowTemplate>
             <NoRecordsContent><MudText Typo="Typo.body2" Class="mud-text-secondary">No exceptions. Every match is handled by its rule.</MudText></NoRecordsContent>
         </MudTable>
@@ -345,7 +360,7 @@
                 }
                 <MudSpacer />
                 <MudButton OnClick="DiscardRules">Discard</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveRulesAsync">Save rules</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanManage" OnClick="SaveRulesAsync">Save rules</MudButton>
             </div>
         }
     </MudTabPanel>
@@ -366,7 +381,7 @@
                 <MudTd DataLabel="Server"><code>@context.Server</code></MudTd>
                 <MudTd DataLabel="Mode">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                        <MudSelect T="ScanMode?" Value="context.Mode" ValueChanged="mode => RequestServerModeAsync(context, mode)" Dense="true" Variant="Variant.Text"
+                        <MudSelect T="ScanMode?" Value="context.Mode" ValueChanged="mode => RequestServerModeAsync(context, mode)" Dense="true" Disabled="!CanManage" Variant="Variant.Text"
                                    Class="neti-compact-select neti-server-mode" aria-label="@($"{context.Server} mode")">
                             <MudSelectItem T="ScanMode?" Value="null">Same as gateway (@_settings!.Mode)</MudSelectItem>
                             <MudSelectItem T="ScanMode?" Value="ScanMode.Off">Off</MudSelectItem>
@@ -387,6 +402,8 @@
         </MudTable>
     </MudTabPanel>
 </MudTabs>
+
+}
 
 @code {
     private const int PageSize = 100;
@@ -465,13 +482,37 @@
     private readonly HashSet<string> _selected = [];
     private ElementReference _list;
 
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+
+    private bool CanDetails => _can?.Has(NetiPermissions.SecurityDetectionsRead) == true;
+
+    private bool CanTriage => _can?.Has(NetiPermissions.SecurityDetectionsTriage) == true;
+
+    private bool CanManage => _can?.Has(NetiPermissions.SecuritySettingsManage) == true;
+
+    private async Task<bool> AllowedAsync(string permission) {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(permission)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {permission}.", Severity.Warning);
+        return false;
+    }
+
     protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!_can.Has(NetiPermissions.SecurityRead)) {
+            return;
+        }
         await LoadSettingsAsync();
         await LoadDetectionsAsync(Refresh.All);
     }
 
+    private bool _rowsAttached;
+
     protected override async Task OnAfterRenderAsync(bool firstRender) {
-        if (firstRender) {
+        if (!_rowsAttached && !string.IsNullOrEmpty(_list.Id)) {
+            _rowsAttached = true;
             try {
                 await Js.InvokeVoidAsync("netiRows.attach", _list);
             } catch (JSDisconnectedException) {
@@ -493,9 +534,12 @@
     }
 
     private async Task EditCustomRuleAsync(ScanRuleInfo? rule) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
         var dialog = await Dialogs.ShowAsync<CustomRuleDialog>(rule is null ? "Add a custom rule" : $"Edit {rule.Name}",
             new DialogParameters<CustomRuleDialog> { { d => d.Rule, rule }, { d => d.Actor, await ActorAsync() } },
-            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true });
+            NetiDialogs.Options(MaxWidth.Medium));
         if (await dialog.Result is { Canceled: false, Data: string name }) {
             Snackbar.Add(rule is null ? $"Added {name}. Every node uses it within seconds." : $"Saved {name}.", Severity.Success);
             await LoadSettingsAsync();
@@ -503,10 +547,14 @@
     }
 
     private async Task DeleteCustomRuleAsync(ScanRuleInfo rule) {
-        var ok = await Dialogs.ShowMessageBoxAsync($"Delete {rule.Name}?",
-            "It stops matching on every node and its exceptions are removed. Detections it already recorded are kept.",
-            yesText: "Delete rule", cancelText: "Cancel");
-        if (ok == true && await RunAsync(new DeleteCustomRule(rule.Id, await ActorAsync()), $"Deleted {rule.Name}.")) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
+        var ok = await Dialogs.ConfirmAsync($"Delete {rule.Name}?", "This can't be undone.", $"Delete {rule.Name}", [
+            "It stops matching on every node within seconds.",
+            "Its exceptions are removed. Detections it already recorded are kept.",
+        ]);
+        if (ok && await RunAsync(new DeleteCustomRule(rule.Id, await ActorAsync()), $"Deleted {rule.Name}.")) {
             await LoadSettingsAsync();
         }
     }
@@ -756,19 +804,23 @@
     }
 
     private async Task RequestModeAsync(ScanMode mode) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
         if (_settings is null || mode == _settings.Mode) {
             return;
         }
         string? impact = null;
         if (mode == ScanMode.Enforce) {
-            var recent = await Queries.GetSummaryAsync(DateTimeOffset.UtcNow.AddHours(-24), CancellationToken.None);
+            var window = _rangeDays == 1 ? "24 hours" : $"{_rangeDays} days";
+            var recent = await Queries.GetSummaryAsync(DateTimeOffset.UtcNow.AddDays(-_rangeDays), CancellationToken.None);
             impact = recent.WouldBlock + recent.WouldRedact == 0
-                ? "Nothing recorded in the last 24 hours would have been blocked or redacted."
-                : $"In the last 24 hours, {recent.WouldBlock} {(recent.WouldBlock == 1 ? "detection" : "detections")} would have been blocked and {recent.WouldRedact} redacted.";
+                ? $"Nothing recorded in the last {window} would have been blocked or redacted."
+                : $"In the last {window}, the period shown on this page, {recent.WouldBlock} {(recent.WouldBlock == 1 ? "detection" : "detections")} would have been blocked and {recent.WouldRedact} redacted.";
         }
         var dialog = await Dialogs.ShowAsync<ModeChangeDialog>("Change scan mode",
             new DialogParameters<ModeChangeDialog> { { d => d.From, _settings.Mode }, { d => d.To, mode }, { d => d.Impact, impact } },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            NetiDialogs.Options());
         if (await dialog.Result is { Canceled: false } result
             && await RunAsync(new SetScanMode(mode, result.Data as string, await ActorAsync()), $"Gateway set to {mode}.")) {
             await LoadSettingsAsync();
@@ -776,12 +828,15 @@
     }
 
     private async Task RequestFailModeAsync(ScanFailMode failMode) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
         if (_settings is null || failMode == _settings.FailMode) {
             return;
         }
         var dialog = await Dialogs.ShowAsync<FailModeDialog>("When the scanner fails",
             new DialogParameters<FailModeDialog> { { d => d.To, failMode } },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            NetiDialogs.Options());
         if (await dialog.Result is { Canceled: false } result
             && await RunAsync(new SetScanFailMode(failMode, result.Data as string, await ActorAsync()),
                 failMode == ScanFailMode.Refuse ? "Calls are refused when the scanner fails." : "Calls go through unscanned when the scanner fails.")) {
@@ -790,6 +845,9 @@
     }
 
     private async Task RequestServerModeAsync(ServerScanModeInfo server, ScanMode? mode) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
         var gateway = _settings!.Mode;
         var from = server.Mode ?? gateway;
         var to = mode ?? gateway;
@@ -797,7 +855,7 @@
         if (to < from) {
             var dialog = await Dialogs.ShowAsync<ModeChangeDialog>("Change scan mode",
                 new DialogParameters<ModeChangeDialog> { { d => d.Server, server.Server }, { d => d.From, from }, { d => d.To, to } },
-                new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+                NetiDialogs.Options());
             if (await dialog.Result is not { Canceled: false } result) {
                 return;
             }
@@ -810,10 +868,14 @@
     }
 
     private async Task OpenAtAsync(int index) {
+        if (!await AllowedAsync(NetiPermissions.SecurityDetectionsRead)) {
+            return;
+        }
         while (index >= 0 && index < _groups.Count) {
             var group = _groups[index];
             var dialog = await Dialogs.ShowAsync<DetectionDialog>(group.First.Rule, new DialogParameters<DetectionDialog> {
                 { d => d.Detection, group.First }, { d => d.Count, group.Count }, { d => d.Position, index + 1 }, { d => d.Total, _groups.Count },
+                { d => d.CanTriage, CanTriage }, { d => d.CanManage, CanManage },
             }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true, DefaultFocus = DefaultFocus.None });
             var result = await dialog.Result;
             switch (result?.Data) {
@@ -854,9 +916,12 @@
     }
 
     private async Task CreateAllowanceAsync(DetectionInfo detection) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
         var dialog = await Dialogs.ShowAsync<ExceptionDialog>("Create an exception",
             new DialogParameters<ExceptionDialog> { { d => d.Detection, detection } },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            NetiDialogs.Options());
         if (await dialog.Result is { Canceled: false, Data: AllowanceRequest request }
             && await RunAsync(new CreateScanAllowance(detection.Id, request.Days, request.Reason, await ActorAsync()),
                 $"Exception created for {detection.Rule} on {detection.Server}.")) {
@@ -866,6 +931,9 @@
     }
 
     private async Task SetStatusAsync(IReadOnlyList<DetectionInfo> detections, DetectionStatus status) {
+        if (!await AllowedAsync(NetiPermissions.SecurityDetectionsTriage)) {
+            return;
+        }
         var before = detections.Where(d => d.Status != status && d.Status != DetectionStatus.Excepted).GroupBy(d => d.Status)
             .ToDictionary(g => g.Key, g => g.Select(d => d.Id).ToList());
         var ids = before.Values.SelectMany(i => i).ToList();
@@ -931,12 +999,14 @@
     }
 
     private async Task SaveRulesAsync() {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
         var weakened = _rules.Where(r => r.Changed && ((r.Info.Enabled && !r.Enabled) || r.Action < r.Info.Action)).Select(r => r.Info.Name).ToList();
         if (weakened.Count > 0) {
-            var ok = await Dialogs.ShowMessageBoxAsync("Weaken rules?",
-                $"{string.Join(" and ", weakened)} will catch or stop less than before. This is recorded in the audit log.",
-                yesText: "Save rules", cancelText: "Keep editing");
-            if (ok != true) {
+            var ok = await Dialogs.ConfirmAsync("Weaken rules?",
+                "These rules will catch or stop less than before. The change is recorded in the audit log.", "Weaken and save", [.. weakened]);
+            if (!ok) {
                 return;
             }
         }
@@ -952,9 +1022,13 @@
     }
 
     private async Task RemoveAllowanceAsync(ScanAllowanceInfo allowance) {
-        var ok = await Dialogs.ShowMessageBoxAsync("Remove exception?",
-            $"{allowance.Rule} acts on this text from {allowance.Server} again.", yesText: "Remove", cancelText: "Cancel");
-        if (ok == true && await RunAsync(new RemoveScanAllowance(allowance.Id, await ActorAsync()), $"Exception for {allowance.Rule} on {allowance.Server} removed.")) {
+        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            return;
+        }
+        var ok = await Dialogs.ConfirmAsync("Remove exception?", "The rule acts on this text again.", "Remove exception", [
+            $"{allowance.Rule} matches this text from {allowance.Server} again, and acts under the server's mode.",
+        ], destructive: false);
+        if (ok && await RunAsync(new RemoveScanAllowance(allowance.Id, await ActorAsync()), $"Exception for {allowance.Rule} on {allowance.Server} removed.")) {
             await LoadSettingsAsync();
         }
     }

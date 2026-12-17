@@ -19,8 +19,15 @@ public sealed class AccessModule : INetiModule {
         services.AddModuleDbContext<AccessDbContext>(configuration, AccessDbContext.Schema);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(sp => new AccessStore(sp.GetRequiredService<IDbContextFactory<AccessDbContext>>(), sp.GetRequiredService<TimeProvider>()));
+        var owners = configuration.GetSection(OwnerOptions.Section).Get<OwnerOptions>() ?? new OwnerOptions();
         services.AddSingleton(sp => new AccessPolicy(sp.GetRequiredService<IDbContextFactory<AccessDbContext>>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AccessPolicy>>()));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AccessPolicy>>(), owners));
+        services.AddSingleton<IPermissions>(sp => sp.GetRequiredService<AccessPolicy>());
+        services.AddSingleton<IOwnership>(sp => new Ownership(
+            sp.GetRequiredService<IDbContextFactory<AccessDbContext>>(), sp.GetRequiredService<AccessPolicy>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddHostedService(sp => new SetupCodeIssuer(
+            sp.GetRequiredService<IDbContextFactory<AccessDbContext>>(), sp.GetRequiredService<AccessPolicy>(), configuration,
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SetupCodeIssuer>>()));
         services.AddSingleton<IAccessPolicy>(sp => sp.GetRequiredService<AccessPolicy>());
         services.AddSingleton<IAccessDirectory>(sp => new AccessDirectory(
             sp.GetRequiredService<IDbContextFactory<AccessDbContext>>(), sp.GetRequiredService<AccessPolicy>()));

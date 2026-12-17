@@ -28,6 +28,7 @@ public sealed class AdminModule : INetiModule {
         }
         services.AddRazorComponents().AddInteractiveServerComponents();
         services.AddCascadingAuthenticationState();
+        services.AddScoped<AdminSession>();
         services.AddMudServices(o => o.SnackbarConfiguration.PositionClass = Defaults.Classes.Position.TopCenter);
     }
 

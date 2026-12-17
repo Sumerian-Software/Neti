@@ -1,0 +1,99 @@
+@using Neti.Modules.PromptSecurity.Contracts
+@inject IOwnership Ownership
+@inject IMcpServerDirectory Servers
+@inject IPromptSecurityQueries Security
+@inject IMessageBus Bus
+
+@if (_visible) {
+    <section class="neti-checklist mb-5" aria-labelledby="setup-heading">
+        <MudStack Row="true" AlignItems="AlignItems.Baseline" Class="mb-2">
+            <MudText Typo="Typo.h6" HtmlTag="h2" id="setup-heading">@Heading</MudText>
+            <MudText Typo="Typo.caption">@_done of 2 done</MudText>
+            <MudSpacer />
+            @if (!AlwaysShow) {
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="DismissAsync">Hide this checklist</MudButton>
+            }
+        </MudStack>
+        <ol class="neti-steps">
+            <li class="@(ServerDone ? "done" : "")">
+                <div class="neti-step-head">
+                    <MudIcon Icon="@(ServerDone ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.Circle)" Size="Size.Small" Color="@(ServerDone ? Color.Success : Color.Default)" />
+                    <b>Add your first MCP server</b>
+                </div>
+                @if (ServerDone) {
+                    <MudText Typo="Typo.body2" Class="ml-7">@_servers @(_servers == 1 ? "server is" : "servers are") registered. Limit sensitive ones to groups from MCP servers → Access and tools.</MudText>
+                } else {
+                    <MudText Typo="Typo.body2" Class="ml-7">Neti offers each server's tools to signed-in people as <code>&lt;server&gt;__&lt;tool&gt;</code>.</MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="ml-7 mt-1" Href="/admin/servers?add=1">Add a server</MudButton>
+                }
+            </li>
+            <li class="@(SecurityDone ? "done" : "")">
+                <div class="neti-step-head">
+                    <MudIcon Icon="@(SecurityDone ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.Circle)" Size="Size.Small" Color="@(SecurityDone ? Color.Success : Color.Default)" />
+                    <b>Choose how prompt security starts</b>
+                </div>
+                <MudText Typo="Typo.body2" Class="ml-7">
+                    It's in <b>@_mode</b>. Monitor records what it would block or redact and changes nothing, so you can see what it catches before turning on Enforce.
+                </MudText>
+                @if (!SecurityDone) {
+                    <MudStack Row="true" Class="ml-6 mt-1">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="StartInMonitorAsync">@(_mode == ScanMode.Monitor ? "Keep Monitor" : "Start in Monitor")</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Href="/admin/prompt-security">Open prompt security</MudButton>
+                    </MudStack>
+                }
+            </li>
+        </ol>
+    </section>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public string Heading { get; set; } = "Finish setting up Neti";
+
+    [Parameter]
+    public bool AlwaysShow { get; set; }
+
+    private bool _visible;
+    private SetupProgress _progress = new(new HashSet<SetupStep>(), false);
+    private int _servers;
+    private ScanMode _mode;
+    private int _done;
+
+    private bool ServerDone => _servers > 0;
+
+    private bool SecurityDone => _progress.Acknowledged.Contains(SetupStep.PromptSecurity);
+
+    protected override async Task OnInitializedAsync() {
+        _progress = await Ownership.GetProgressAsync(CancellationToken.None);
+        _servers = (await Servers.ListAsync(CancellationToken.None)).Count;
+        _mode = (await Security.GetSettingsAsync(CancellationToken.None)).Mode;
+        _done = (ServerDone ? 1 : 0) + (SecurityDone ? 1 : 0);
+        _visible = AlwaysShow || (!_progress.Dismissed && _done < 2);
+    }
+
+    private async Task<AccessActor> ActorAsync() {
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        return new AccessActor(actor.Subject, actor.Name);
+    }
+
+    private async Task AcknowledgeAsync(SetupStep step) {
+        await Bus.InvokeAsync(new AcknowledgeSetupStep(step, await ActorAsync()));
+        await OnInitializedAsync();
+    }
+
+    private async Task StartInMonitorAsync() {
+        if (_mode != ScanMode.Monitor) {
+            var actor = await AdminActor.FromAsync(AuthenticationState);
+            await Bus.InvokeAsync<PromptSecurityResult>(new SetScanMode(ScanMode.Monitor, "first-time setup", new ScanActor(actor.Subject, actor.Name)));
+        }
+        await AcknowledgeAsync(SetupStep.PromptSecurity);
+    }
+
+    private async Task DismissAsync() {
+        await Bus.InvokeAsync(new DismissSetup(await ActorAsync()));
+        _visible = false;
+    }
+}

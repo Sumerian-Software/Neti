@@ -1,5 +1,7 @@
 @page "/admin/access"
+@inject AdminSession Admin
 @inject IAccessDirectory Directory
+@inject IPermissions Permissions
 @inject IMcpServerDirectory Servers
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
@@ -7,158 +9,203 @@
 
 <PageTitle>Access · Neti admin</PageTitle>
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-    <MudText Typo="Typo.h4">Access</MudText>
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">Add group</MudButton>
-</MudStack>
-<MudText Typo="Typo.body2" Class="mb-4">
-    Groups decide who may use a server. A server with no groups is open to everyone who can sign in; limit it from <MudLink Href="/admin/servers">MCP servers</MudLink>.
-    Members are listed people or anyone whose identity provider sends a matching claim, such as an Entra group.
-</MudText>
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.AccessRead)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access</MudText>
+    <NoAccess Permission="@NetiPermissions.AccessRead" />
+} else {
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h4" HtmlTag="h1">Access</MudText>
+        <MudSpacer />
+        @if (CanManage) {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">Add group</MudButton>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        Groups decide which servers people can use. Members are listed people, or anyone whose sign-in carries a matching claim such as an Entra group.
+    </MudText>
+    @if (!CanManage) {
+        <ReadOnlyNote Permission="@NetiPermissions.AccessManage" />
+    }
 
-<MudTabs Elevation="1" Rounded="true" TabPanelsClass="pa-4" @bind-ActivePanelIndex="_tab">
-    <MudTabPanel Text="Groups">
-        @if (_groups is null) {
-            <MudProgressLinear Indeterminate="true" />
-        } else if (_groups.Count == 0) {
-            <MudText Typo="Typo.body2">No groups yet. Add one, then limit a server to it.</MudText>
-        } else {
-            <MudTable Items="_groups" Dense="true" Elevation="0" Hover="true">
-                <HeaderContent>
-                    <MudTh>Group</MudTh>
-                    <MudTh>Members</MudTh>
-                    <MudTh>Claim rules</MudTh>
-                    <MudTh>Servers</MudTh>
-                    <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Group">
-                        @context.Name
-                        @if (context.Description is not null) {
-                            <MudText Typo="Typo.caption" Class="d-block">@context.Description</MudText>
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="Members">
-                        @Members(context)
-                        <MudText Typo="Typo.caption" Class="d-block">@context.Subjects.Count listed</MudText>
-                    </MudTd>
-                    <MudTd DataLabel="Claim rules">
-                        @foreach (var rule in context.Claims) {
-                            <code class="d-block">@rule.Claim = @rule.Value</code>
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="Servers">@ServersOf(context.Id)</MudTd>
-                    <MudTd Style="white-space:nowrap; text-align:right">
-                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {context.Name}")" OnClick="() => EditAsync(context)" />
-                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" aria-label="@($"Delete {context.Name}")" OnClick="() => DeleteAsync(context)" />
-                    </MudTd>
-                </RowTemplate>
-            </MudTable>
-        }
-    </MudTabPanel>
-    <MudTabPanel Text="People">
-        @if (_people is null) {
-            <MudProgressLinear Indeterminate="true" />
-        } else if (_people.Count == 0) {
-            <MudText Typo="Typo.body2">Nobody has signed in since access groups were added. People appear here at their next sign-in.</MudText>
-        } else {
-            <MudTable Items="_people" Dense="true" Elevation="0" Hover="true" Filter="Matches">
-                <ToolBarContent>
-                    <MudTextField @bind-Value="_search" Placeholder="Search people" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Clearable="true" Class="mt-0" />
-                </ToolBarContent>
-                <HeaderContent>
-                    <MudTh>Person</MudTh>
-                    <MudTh>Groups</MudTh>
-                    <MudTh>Claims from sign-in</MudTh>
-                    <MudTh>Last sign-in</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Person">
-                        @(context.Name ?? context.Subject)
-                        <MudText Typo="Typo.caption" Class="d-block"><code>@context.Subject</code></MudText>
-                    </MudTd>
-                    <MudTd DataLabel="Groups">
-                        @if (context.GroupIds.Count == 0) {
-                            <MudText Typo="Typo.caption">none</MudText>
-                        }
-                        @foreach (var id in context.GroupIds) {
-                            <MudChip T="string" Size="Size.Small">@GroupName(id)</MudChip>
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="Claims from sign-in">
-                        @if (context.Claims.Count == 0) {
-                            <MudText Typo="Typo.caption">none</MudText>
-                        } else {
-                            <details>
-                                <summary>@context.Claims.Count claim@(context.Claims.Count == 1 ? "" : "s")</summary>
-                                @foreach (var claim in context.Claims) {
-                                    <code class="d-block">@claim.Type = @claim.Value</code>
-                                }
-                            </details>
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="Last sign-in">@context.LastSignInAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
-                </RowTemplate>
-                <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
-            </MudTable>
-            <MudText Typo="Typo.caption" Class="d-block mt-2">
-                Claims are read at each sign-in, so a change in the identity provider applies from the person's next sign-in. Removing someone from a listed group applies at once.
-            </MudText>
-        }
-    </MudTabPanel>
-</MudTabs>
+    <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs">
+        <MudTabPanel Text="Groups">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Groups</MudText>
+            @if (_groups is null) {
+                <MudProgressLinear Indeterminate="true" />
+            } else if (_groups.Count == 0) {
+                <MudText Typo="Typo.body2" Class="pa-4">No groups yet. Every server is open to everyone who can sign in until you add one and limit a server to it.</MudText>
+            } else {
+                <MudTable Items="_groups" Dense="true" Elevation="0" Hover="true">
+                    <HeaderContent>
+                        <MudTh>Group</MudTh>
+                        <MudTh>Members</MudTh>
+                        <MudTh>Claim rules</MudTh>
+                        <MudTh>Servers</MudTh>
+                        <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Group">
+                            @context.Name
+                            @if (context.Description is not null) {
+                                <MudText Typo="Typo.caption" Class="d-block">@context.Description</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Members">
+                            @Members(context)
+                            <MudText Typo="Typo.caption" Class="d-block">@context.Subjects.Count listed</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Claim rules">
+                            @if (context.Claims.Count == 0) {
+                                <MudText Typo="Typo.caption">none</MudText>
+                            }
+                            @foreach (var rule in context.Claims) {
+                                <code class="d-block">@rule.Claim = @rule.Value</code>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Servers">@ServersOf(context.Id)</MudTd>
+                        <MudTd Class="neti-row-actions">
+                            @if (CanManage) {
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {context.Name}")" OnClick="() => EditAsync(context)" />
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Delete {context.Name}")" OnClick="() => DeleteAsync(context)" />
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+        <MudTabPanel Text="People">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">People</MudText>
+            @if (_people is null) {
+                <MudProgressLinear Indeterminate="true" />
+            } else if (_people.Count == 0) {
+                <MudText Typo="Typo.body2" Class="pa-4">Nobody has signed in yet. People appear here at their first sign-in.</MudText>
+            } else {
+                <MudTable Items="_people" Dense="true" Elevation="0" Hover="true" Filter="Matches" OnRowClick="@((TableRowClickEventArgs<PersonInfo> e) => OpenPersonAsync(e.Item!))" T="PersonInfo">
+                    <ToolBarContent>
+                        <MudTextField @bind-Value="_search" Placeholder="Search people" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Clearable="true" Class="mt-0" />
+                    </ToolBarContent>
+                    <HeaderContent>
+                        <MudTh>Person</MudTh>
+                        <MudTh>Groups</MudTh>
+                        <MudTh>Admin roles</MudTh>
+                        <MudTh>Last sign-in</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Person">
+                            <button type="button" class="neti-linkbtn neti-row-link" @onclick="() => OpenPersonAsync(context)" @onclick:stopPropagation="true">@(context.Name ?? context.Subject)</button>
+                            <MudText Typo="Typo.caption" Class="d-block"><code>@context.Subject</code></MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Groups">
+                            @if (context.GroupIds.Count == 0) {
+                                <MudText Typo="Typo.caption">none</MudText>
+                            }
+                            @foreach (var id in context.GroupIds) {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@GroupName(id)</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Admin roles">@RolesOf(context.Subject)</MudTd>
+                        <MudTd DataLabel="Last sign-in">@context.LastSignInAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+                    </RowTemplate>
+                    <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+                </MudTable>
+                <MudText Typo="Typo.caption" Class="d-block mt-2">
+                    Claims are read at each sign-in, so a change at the identity provider applies from the person's next sign-in. A change here applies at once.
+                </MudText>
+            }
+        </MudTabPanel>
+    </MudTabs>
+}
 
 @code {
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
+    private PersonPermissions? _can;
     private int _tab;
     private string? _search;
     private IReadOnlyList<AccessGroupInfo>? _groups;
     private IReadOnlyList<PersonInfo>? _people;
     private IReadOnlyList<ServerAccessInfo> _serverAccess = [];
-    private Dictionary<Guid, string> _serverNames = [];
+    private IReadOnlyList<McpServerInfo> _servers = [];
+    private Dictionary<string, PersonPermissions> _permissions = [];
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(NetiPermissions.AccessRead)) {
+            await LoadAsync();
+        }
+    }
 
     private async Task LoadAsync() {
-        var groups = Directory.ListGroupsAsync(CancellationToken.None).AsTask();
-        var people = Directory.ListPeopleAsync(CancellationToken.None).AsTask();
-        var access = Directory.ListServersAsync(CancellationToken.None).AsTask();
-        var servers = Servers.ListAsync(CancellationToken.None).AsTask();
-        await Task.WhenAll(groups, people, access, servers);
-        _groups = groups.Result;
-        _people = people.Result;
-        _serverAccess = access.Result;
-        _serverNames = servers.Result.ToDictionary(s => s.Id, s => s.Name);
+        _groups = await Directory.ListGroupsAsync(CancellationToken.None);
+        _people = await Directory.ListPeopleAsync(CancellationToken.None);
+        _serverAccess = await Directory.ListServersAsync(CancellationToken.None);
+        _servers = await Servers.ListAsync(CancellationToken.None);
+        var permissions = new Dictionary<string, PersonPermissions>(StringComparer.Ordinal);
+        foreach (var person in _people) {
+            permissions[person.Subject] = await Permissions.ForAsync(person.Subject, CancellationToken.None);
+        }
+        _permissions = permissions;
     }
 
     private string GroupName(Guid id) => _groups?.FirstOrDefault(g => g.Id == id)?.Name ?? "unknown";
 
+    private string RolesOf(string subject) => _permissions.GetValueOrDefault(subject) switch {
+        { Owner: true } => "Owner",
+        { Roles.Count: > 0 } p => string.Join(", ", p.Roles),
+        _ => "none",
+    };
+
     private string Members(AccessGroupInfo group) {
         var count = _people?.Count(p => p.GroupIds.Contains(group.Id)) ?? 0;
-        return $"{count} {(count == 1 ? "person has" : "people have")} signed in";
+        return $"{count} signed-in {(count == 1 ? "person" : "people")}";
     }
 
-    private string ServersOf(Guid group) {
-        var names = _serverAccess.Where(s => s.GroupIds.Contains(group)).Select(s => _serverNames.GetValueOrDefault(s.ServerId)).OfType<string>().Order().ToList();
-        return names.Count == 0 ? "none" : string.Join(", ", names);
-    }
+    private IEnumerable<McpServerInfo> ServersFor(Guid group) =>
+        _servers.Where(s => _serverAccess.Any(a => a.ServerId == s.Id && a.GroupIds.Contains(group)));
+
+    private string ServersOf(Guid group) => ServersFor(group).Select(s => s.Name).Order().ToList() is { Count: > 0 } names ? string.Join(", ", names) : "none";
 
     private bool Matches(PersonInfo person) => string.IsNullOrWhiteSpace(_search)
         || (person.Name ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || person.Subject.Contains(_search, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<bool> AllowedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (CanManage) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {NetiPermissions.AccessManage}.", Severity.Warning);
+        return false;
+    }
 
     private async Task<AccessActor> ActorAsync() {
         var actor = await AdminActor.FromAsync(AuthenticationState);
         return new AccessActor(actor.Subject, actor.Name);
     }
 
+    private async Task OpenPersonAsync(PersonInfo person) {
+        var groups = person.GroupIds.ToHashSet();
+        var usable = _servers.Where(s => _serverAccess.FirstOrDefault(a => a.ServerId == s.Id) is not { GroupIds.Count: > 0 } a || a.GroupIds.Any(groups.Contains))
+            .Select(s => s.Name).Order().ToList();
+        await Dialogs.ShowAsync<PersonDialog>(person.Name ?? person.Subject, new DialogParameters<PersonDialog> {
+            { d => d.Person, person }, { d => d.Groups, [.. person.GroupIds.Select(GroupName)] },
+            { d => d.Permissions, _permissions.GetValueOrDefault(person.Subject) }, { d => d.Servers, usable },
+        }, NetiDialogs.Options());
+    }
+
     private async Task EditAsync(AccessGroupInfo? group) {
-        var dialog = await Dialogs.ShowAsync<GroupDialog>(group is null ? "Add a group" : $"Edit {group.Name}",
-            new DialogParameters<GroupDialog> { { d => d.Group, group }, { d => d.People, _people ?? [] }, { d => d.Actor, await ActorAsync() } },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true, DefaultFocus = DefaultFocus.None });
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<GroupDialog>(group is null ? "Add a group" : $"Edit {group.Name}", new DialogParameters<GroupDialog> {
+            { d => d.Group, group }, { d => d.People, _people ?? [] }, { d => d.Actor, await ActorAsync() },
+            { d => d.Servers, _servers }, { d => d.ServerAccess, _serverAccess },
+        }, NetiDialogs.Options());
         if (await dialog.Result is { Canceled: false, Data: string name }) {
             Snackbar.Add(group is null ? $"Added {name}." : $"Saved {name}. Members' tool lists update within seconds.", Severity.Success);
             await LoadAsync();
@@ -166,10 +213,14 @@
     }
 
     private async Task DeleteAsync(AccessGroupInfo group) {
-        var ok = await Dialogs.ShowMessageBoxAsync($"Delete {group.Name}?",
-            "Its members lose access to servers limited to it, unless another of their groups allows them.",
-            yesText: "Delete group", cancelText: "Cancel");
-        if (ok != true) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var servers = ServersFor(group.Id).Select(s => s.Name).ToList();
+        if (!await Dialogs.ConfirmAsync($"Delete {group.Name}?", "This can't be undone.", $"Delete {group.Name}", [
+                servers.Count == 0 ? "No server is limited to it." : $"Its members lose {string.Join(", ", servers)}, unless another of their groups allows it.",
+                $"{_people?.Count(p => p.GroupIds.Contains(group.Id)) ?? 0} signed-in people are in it now.",
+            ])) {
             return;
         }
         var result = await Bus.InvokeAsync<AccessResult>(new DeleteAccessGroup(group.Id, await ActorAsync()));

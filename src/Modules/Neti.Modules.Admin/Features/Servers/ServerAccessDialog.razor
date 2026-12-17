@@ -1,90 +1,123 @@
+@using Neti.Modules.PromptSecurity.Contracts
 @inject IAccessDirectory Access
+@inject IPromptSecurityQueries Security
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">Access to @Server.Name</MudText>
+        <MudText Typo="Typo.h6">Access and tools: @Server.Name</MudText>
     </TitleContent>
     <DialogContent>
-        <MudText Typo="Typo.subtitle2">Who can use it</MudText>
-        <MudRadioGroup T="bool" @bind-Value="_restricted" Class="mb-1">
-            <MudRadio T="bool" Value="false" Color="Color.Primary">Everyone who can sign in</MudRadio>
-            <MudRadio T="bool" Value="true" Color="Color.Primary" Disabled="_groups.Count == 0">Only these groups</MudRadio>
+        @if (!CanManage) {
+            <ReadOnlyNote Permission="@NetiPermissions.AccessManage" />
+        }
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3">Who can use it</MudText>
+        <MudRadioGroup T="bool" @bind-Value="_restricted" Disabled="!CanManage" Class="mb-1">
+            <div class="d-flex flex-column">
+                <MudRadio T="bool" Value="false" Color="Color.Primary">Everyone who can sign in</MudRadio>
+                <MudRadio T="bool" Value="true" Color="Color.Primary" Disabled="_groups.Count == 0">Only these groups</MudRadio>
+            </div>
         </MudRadioGroup>
         @if (_groups.Count == 0) {
-            <MudText Typo="Typo.caption" Class="d-block mb-3">Add groups on the <MudLink Href="/admin/access">Access</MudLink> page first.</MudText>
+            <MudText Typo="Typo.caption" Class="d-block mb-3 ml-8">
+                There are no groups yet. <MudLink Href="/admin/access" Typo="Typo.caption" Underline="Underline.Always">Add a group on Access</MudLink>, then come back to limit this server to it.
+            </MudText>
         } else if (_restricted) {
-            <MudSelect T="Guid" Label="Groups" MultiSelection="true" @bind-SelectedValues="_selectedGroups" Variant="Variant.Outlined" Class="mb-3"
-                       ToStringFunc="@(id => _groups.FirstOrDefault(g => g.Id == id)?.Name ?? "")" HelperText="Others don't see its tools, and calls to them are refused and audited.">
+            <MudSelect T="Guid" Label="Groups" MultiSelection="true" @bind-SelectedValues="_selectedGroups" Variant="Variant.Outlined" Class="mb-3 ml-8" Disabled="!CanManage"
+                       ToStringFunc="@(id => _groups.FirstOrDefault(g => g.Id == id)?.Name ?? "")" HelperText="Everyone else doesn't see its tools, and their calls are refused and audited.">
                 @foreach (var group in _groups) {
                     <MudSelectItem T="Guid" Value="group.Id">@group.Name</MudSelectItem>
                 }
             </MudSelect>
         }
 
-        <MudText Typo="Typo.subtitle2" Class="mt-4">Tools</MudText>
-        <MudRadioGroup T="ToolMode" @bind-Value="_mode" Class="mb-2">
-            <MudRadio T="ToolMode" Value="ToolMode.AllowAll" Color="Color.Primary">Offer every tool unless switched off</MudRadio>
-            <MudRadio T="ToolMode" Value="ToolMode.Allowlist" Color="Color.Primary">Offer only tools switched on; new tools wait for review</MudRadio>
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Tool policy</MudText>
+        <MudRadioGroup T="ToolMode" @bind-Value="_mode" Disabled="!CanManage" Class="mb-2">
+            <div class="d-flex flex-column">
+                <MudRadio T="ToolMode" Value="ToolMode.AllowAll" Color="Color.Primary">Offer every tool unless switched off</MudRadio>
+                <MudRadio T="ToolMode" Value="ToolMode.Allowlist" Color="Color.Primary">Offer only tools switched on; new tools wait for review</MudRadio>
+            </div>
         </MudRadioGroup>
         @if (_tools is null) {
             <MudProgressLinear Indeterminate="true" />
         } else if (_tools.Count == 0) {
             <MudText Typo="Typo.body2">Neti hasn't seen this server's tools yet. They appear here after a client first lists them.</MudText>
         } else {
-            <MudTable Items="_tools" Dense="true" Elevation="0" Height="320px" FixedHeader="true">
+            <MudTable Items="_tools" Dense="true" Elevation="0" Outlined="true">
+                <ToolBarContent>
+                    <MudText Typo="Typo.caption">@_tools.Count(Offered) of @_tools.Count offered</MudText>
+                    <MudSpacer />
+                    @if (CanManage) {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ResetChoices">Follow the tool policy for every tool</MudButton>
+                    }
+                </ToolBarContent>
                 <HeaderContent>
                     <MudTh>Offered</MudTh>
                     <MudTh>Tool</MudTh>
-                    <MudTh><span class="neti-visually-hidden">Edit</span></MudTh>
+                    <MudTh><span class="neti-visually-hidden">Change</span></MudTh>
                 </HeaderContent>
                 <RowTemplate>
+                    @{ var change = OverrideOf(context); }
                     <MudTd DataLabel="Offered">
-                        @if (context.Override.Retired) {
-                            <MudChip T="string" Size="Size.Small">Retired</MudChip>
+                        @if (change.Retired) {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">Retired</MudChip>
                         } else {
-                            <MudSwitch T="bool" Value="Offered(context)" ValueChanged="on => _choices[context.Name] = on" Color="Color.Primary"
+                            <MudSwitch T="bool" Value="Offered(context)" ValueChanged="on => _choices[context.Name] = on" Color="Color.Primary" Disabled="!CanManage"
                                        aria-label="@($"Offer {context.Name}")" />
                         }
                     </MudTd>
                     <MudTd DataLabel="Tool">
                         <code>@context.Name</code>
-                        @if (!_choices.ContainsKey(context.Name)) {
-                            <MudText Typo="Typo.caption"> · follows the mode</MudText>
+                        @if (_flagged.GetValueOrDefault(context.Name) is > 0 and var flagged) {
+                            <a class="neti-flag ml-1" href="/admin/prompt-security" title="Open prompt-security detections on this tool's description">Flagged · @flagged</a>
                         }
-                        @if (context.Override.Title is { } title) {
-                            <MudText Typo="Typo.caption"> · shown as “@title”</MudText>
+                        @if (!_choices.ContainsKey(context.Name) && !change.Retired) {
+                            <MudText Typo="Typo.caption"> · follows the tool policy</MudText>
                         }
-                        @if ((context.Override.Description ?? context.Description) is { } description) {
+                        @if (_pending.ContainsKey(context.Name)) {
+                            <MudText Typo="Typo.caption"> · changed, not saved</MudText>
+                        }
+                        @if (change.Title is { } title) {
+                            <MudText Typo="Typo.caption" Class="d-block">shown as “@title”</MudText>
+                        }
+                        @if ((change.Description ?? context.Description) is { } description) {
                             <MudText Typo="Typo.caption" Class="d-block" Style="max-width:60ch">
-                                @if (context.Override.Description is not null) {
+                                @if (change.Description is not null) {
                                     <strong>Replaced: </strong>
                                 }
                                 @Short(description)
                             </MudText>
                         }
-                        @if (context.Override.ReadOnlyHint is not null || context.Override.DestructiveHint is not null) {
+                        @if (change.ReadOnlyHint is not null || change.DestructiveHint is not null) {
                             <MudText Typo="Typo.caption" Class="d-block">
-                                @(context.Override.ReadOnlyHint is { } ro ? (ro ? "read-only" : "changes things") : "")
-                                @(context.Override.DestructiveHint is { } de ? (de ? " · destructive" : " · not destructive") : "")
+                                @(change.ReadOnlyHint is { } ro ? (ro ? "read-only" : "changes things") : "")
+                                @(change.DestructiveHint is { } de ? (de ? " · destructive" : " · not destructive") : "")
                             </MudText>
                         }
+                        @if (change.Retired) {
+                            <MudText Typo="Typo.caption" Class="d-block">Callers are told: @change.RetiredHint</MudText>
+                        }
                     </MudTd>
-                    <MudTd Style="text-align:right">
-                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Change how {context.Name} is shown")" OnClick="() => EditToolAsync(context)" />
+                    <MudTd Class="neti-row-actions">
+                        @if (CanManage) {
+                            <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Change how {context.Name} is shown")" OnClick="() => EditToolAsync(context)" />
+                        }
                     </MudTd>
                 </RowTemplate>
             </MudTable>
-            <MudButton Size="Size.Small" Class="mt-1" OnClick="() => _choices.Clear()">Reset every tool to follow the mode</MudButton>
         }
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">Save</MudButton>
+        @if (CanManage) {
+            <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">Save</MudButton>
+        } else {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => MudDialog.Cancel()">Close</MudButton>
+        }
     </DialogActions>
 </MudDialog>
 
@@ -98,6 +131,12 @@
     [Parameter, EditorRequired]
     public AccessActor Actor { get; set; } = null!;
 
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    [Parameter]
+    public bool Flagged { get; set; }
+
     private IReadOnlyList<AccessGroupInfo> _groups = [];
     private IReadOnlyList<ToolInfo>? _tools;
     private bool _restricted;
@@ -105,6 +144,8 @@
     private ToolMode _mode;
     private Dictionary<string, bool> _choices = [];
     private Dictionary<string, bool> _original = [];
+    private readonly Dictionary<string, ToolOverride> _pending = [];
+    private Dictionary<string, int> _flagged = [];
     private string? _error;
     private bool _saving;
 
@@ -117,22 +158,33 @@
         _tools = await Access.ListToolsAsync(Server.Id, CancellationToken.None);
         _original = _tools.Where(t => t.Choice is not null).ToDictionary(t => t.Name, t => t.Choice!.Value);
         _choices = new(_original);
-    }
-
-    private async Task EditToolAsync(ToolInfo tool) {
-        var dialog = await Dialogs.ShowAsync<ToolOverrideDialog>($"{Server.Name}__{tool.Name}",
-            new DialogParameters<ToolOverrideDialog> {
-                { d => d.ServerId, Server.Id }, { d => d.ServerName, Server.Name }, { d => d.Tool, tool }, { d => d.Actor, Actor },
-            },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true, DefaultFocus = DefaultFocus.None });
-        if (await dialog.Result is { Canceled: false, Data: ToolOverride change }) {
-            _tools = [.. _tools!.Select(t => t.Name == tool.Name ? t with { Override = change } : t)];
+        if (Flagged) {
+            var open = await Security.ListDetectionsAsync(new DetectionQuery(DateTimeOffset.UtcNow.AddDays(-30), Status: DetectionStatus.Open, ServerId: Server.Id, Take: 500),
+                CancellationToken.None);
+            _flagged = open.Items.Where(d => d.Point == ScanPoint.ToolDescription).GroupBy(d => d.Tool).ToDictionary(g => g.Key, g => g.Count());
         }
     }
 
-    private bool Offered(ToolInfo tool) => _choices.TryGetValue(tool.Name, out var on) ? on : _mode == ToolMode.AllowAll;
+    private ToolOverride OverrideOf(ToolInfo tool) => _pending.TryGetValue(tool.Name, out var change) ? change : tool.Override;
+
+    private bool Offered(ToolInfo tool) => !OverrideOf(tool).Retired && (_choices.TryGetValue(tool.Name, out var on) ? on : _mode == ToolMode.AllowAll);
+
+    private void ResetChoices() => _choices.Clear();
 
     private static string Short(string text) => text.Length > 160 ? text[..160] + "…" : text;
+
+    private async Task EditToolAsync(ToolInfo tool) {
+        var dialog = await Dialogs.ShowAsync<ToolOverrideDialog>($"{Server.Name}__{tool.Name}",
+            new DialogParameters<ToolOverrideDialog> { { d => d.ServerName, Server.Name }, { d => d.Tool, tool }, { d => d.Current, OverrideOf(tool) } },
+            NetiDialogs.Options());
+        if (await dialog.Result is { Canceled: false, Data: ToolOverride change }) {
+            if (change == tool.Override) {
+                _pending.Remove(tool.Name);
+            } else {
+                _pending[tool.Name] = change;
+            }
+        }
+    }
 
     private async Task SaveAsync() {
         _error = null;
@@ -141,19 +193,32 @@
             _error = "Pick at least one group, or choose everyone.";
             return;
         }
-        var changes = new Dictionary<string, bool?>();
+        var retiring = _pending.Where(p => p.Value.Retired && _tools!.First(t => t.Name == p.Key).Override.Retired == false).Select(p => p.Key).ToList();
+        if (retiring.Count > 0 && !await Dialogs.ConfirmAsync($"Retire {string.Join(", ", retiring)}?",
+                "Retired tools disappear for everyone, and calls to them get your note instead of running.",
+                retiring.Count == 1 ? "Retire tool and save" : $"Retire {retiring.Count} tools and save",
+                [.. retiring.Select(name => $"{Server.Name}__{name}: \"{_pending[name].RetiredHint}\"")])) {
+            return;
+        }
+        var choices = new Dictionary<string, bool?>();
         foreach (var name in _original.Keys.Union(_choices.Keys)) {
             bool? now = _choices.TryGetValue(name, out var on) ? on : null;
             bool? before = _original.TryGetValue(name, out var was) ? was : null;
             if (now != before) {
-                changes[name] = now;
+                choices[name] = now;
             }
         }
         _saving = true;
         try {
             var result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(Server.Id, Server.Name, groups, Actor));
             if (result.Succeeded) {
-                result = await Bus.InvokeAsync<AccessResult>(new SetServerTools(Server.Id, Server.Name, _mode, changes, Actor));
+                result = await Bus.InvokeAsync<AccessResult>(new SetServerTools(Server.Id, Server.Name, _mode, choices, Actor));
+            }
+            foreach (var (tool, change) in _pending) {
+                if (!result.Succeeded) {
+                    break;
+                }
+                result = await Bus.InvokeAsync<AccessResult>(new SetToolOverride(Server.Id, Server.Name, tool, change, Actor));
             }
             if (!result.Succeeded) {
                 _error = result.Error;

@@ -9,7 +9,8 @@ public static class RecordSignInHandler {
     private const int MaxClaims = 200;
 
     /// <summary>Wolverine handler.</summary>
-    public static async Task Handle(RecordSignIn command, AccessStore store, IMessageContext messaging, CancellationToken cancellationToken) {
+    public static async Task Handle(
+        RecordSignIn command, AccessStore store, AccessPolicy policy, IMessageContext messaging, CancellationToken cancellationToken) {
         var claims = command.Claims
             .Where(c => c.Type.Length is > 0 and <= 200 && c.Value.Length is > 0 and <= 300)
             .Distinct().OrderBy(c => c.Type, StringComparer.Ordinal).ThenBy(c => c.Value, StringComparer.Ordinal).Take(MaxClaims).ToList();
@@ -31,6 +32,7 @@ public static class RecordSignInHandler {
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         if (changed) {
+            policy.Invalidate();
             await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         }
     }

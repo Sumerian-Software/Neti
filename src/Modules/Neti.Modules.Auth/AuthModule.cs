@@ -1,5 +1,7 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Neti.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
@@ -57,7 +59,21 @@ public sealed class AuthModule : INetiModule {
         services.AddSingleton<ClientMetadataResolver>();
         services.AddSingleton<ClientResolver>();
         services.AddSingleton<ClientAuthenticator>();
+        services.AddModuleDbContext<AuthDbContext>(configuration, AuthDbContext.Schema);
+        services.AddSingleton(sp => new DynamicProviders(
+            sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), sp.GetRequiredService<ISecretProtector>(),
+            sp.GetRequiredService<Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider>(),
+            sp.GetRequiredService<IOptionsMonitorCache<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>>(),
+            sp.GetRequiredService<IOptions<AuthOptions>>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DynamicProviders>>()));
+        services.AddSingleton<IConfigureOptions<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>, DynamicOidcOptions>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>,
+            Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectPostConfigureOptions>());
+        services.AddHostedService<DynamicProvidersLoader>();
+        services.AddSingleton(sp => new AuthProviderStore(
+            sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ISignInProviderStore, SignInProviderStore>();
         services.AddSingleton<ProviderRegistry>();
+        services.AddSingleton<ISignInProviders, SignInProviders>();
         services.AddSingleton<TokenIssuer>();
         services.AddHttpClient(SafeHttp.ClientName)
             .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
@@ -82,7 +98,15 @@ public sealed class AuthModule : INetiModule {
                 o.SlidingExpiration = false;
             });
         }
-        services.AddAuthorizationBuilder()
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PermissionHandler>();
+        var authorization = services.AddAuthorizationBuilder();
+        foreach (var permission in NetiPermissions.All) {
+            authorization.AddPolicy(NetiPermissions.Policy(permission.Name), policy => policy
+                .AddAuthenticationSchemes(WebSignIn.Admin.Scheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new PermissionRequirement(permission.Name)));
+        }
+        authorization
             .AddPolicy(NetiAuthorization.McpPolicy, policy => policy
                 .AddAuthenticationSchemes(NetiBearerHandler.SchemeName)
                 .RequireAuthenticatedUser()
@@ -90,7 +114,7 @@ public sealed class AuthModule : INetiModule {
             .AddPolicy(NetiAuthorization.AdminPolicy, policy => policy
                 .AddAuthenticationSchemes(WebSignIn.Admin.Scheme)
                 .RequireAuthenticatedUser()
-                .RequireClaim(NetiClaims.Role, NetiClaims.AdminRole))
+                .AddRequirements(new PermissionRequirement(null)))
             .AddPolicy(NetiAuthorization.AccountPolicy, policy => policy
                 .AddAuthenticationSchemes(WebSignIn.Account.Scheme)
                 .RequireAuthenticatedUser());
@@ -103,17 +127,14 @@ public sealed class AuthModule : INetiModule {
                 $"{DevSignInOptions.Section} lets anyone with the passphrase sign in as anyone; it runs only in Development.");
         }
 
-        var authorizeAvailable = _settings.Providers.Count > 0 || _devSignIn;
-        PublishMetadata.Map(endpoints, authorizeAvailable);
+        PublishMetadata.Map(endpoints, authorizeAvailable: true);
         IssueToken.Map(endpoints);
         RevokeToken.Map(endpoints);
         if (_settings.Registration.Enabled) {
             RegisterClient.Map(endpoints);
         }
-        if (!authorizeAvailable) {
-            return;
-        }
         WebSignIn.Admin.Map(endpoints, RateLimitPolicy, NetiAuthorization.AdminPolicy, _devSignIn);
+        FirstTimeSetup.Map(endpoints, RateLimitPolicy, RegisterRateLimitPolicy);
         WebSignIn.Account.Map(endpoints, RateLimitPolicy, NetiAuthorization.AccountPolicy, _devSignIn);
         Authorize.Map(endpoints, _devSignIn);
     }

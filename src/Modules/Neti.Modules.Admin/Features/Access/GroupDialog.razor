@@ -5,11 +5,12 @@
         <MudText Typo="Typo.h6">@(Group is null ? "Add a group" : $"Edit {Group.Name}")</MudText>
     </TitleContent>
     <DialogContent>
-        <MudTextField @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
-                      HelperText="For example: Service desk, Engineers, Automation." />
+        <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Service desk, Engineers, Automation." />
         <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" Class="mb-3" />
 
-        <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-1"
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Members</MudText>
+        <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-3"
                    ToStringFunc="Display" Disabled="People.Count == 0"
                    HelperText="@(People.Count == 0 ? "Nobody has signed in yet; add people by id below, or use a claim rule." : "People who have signed in.")">
             @foreach (var person in People) {
@@ -17,10 +18,20 @@
             }
         </MudSelect>
         <MudTextField @bind-Value="_extra" Label="Other people, by id" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                      HelperText="One per line, as provider:id, e.g. entra:5f1c… for someone who hasn't signed in yet." />
+                      Error="_extraError is not null" ErrorText="@_extraError"
+                      HelperText="One per line, as provider:id, for someone who hasn't signed in yet." />
+        <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="3" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
+                      HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member." />
 
-        <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="3" Variant="Variant.Outlined" Class="mb-1 neti-mono-input"
-                      Placeholder="groups = 0b6f2d6c-…" HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member." />
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Servers limited to this group</MudText>
+        <MudSelect T="Guid" Label="Servers" MultiSelection="true" @bind-SelectedValues="_servers" Variant="Variant.Outlined" Disabled="Servers.Count == 0"
+                   ToStringFunc="@(id => Servers.FirstOrDefault(s => s.Id == id)?.Name ?? "")"
+                   HelperText="A server not limited to any group is open to everyone who can sign in.">
+            @foreach (var server in Servers) {
+                <MudSelectItem T="Guid" Value="server.Id">@server.Name</MudSelectItem>
+            }
+        </MudSelect>
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }
@@ -41,14 +52,25 @@
     [Parameter]
     public IReadOnlyList<PersonInfo> People { get; set; } = [];
 
+    [Parameter]
+    public IReadOnlyList<McpServerInfo> Servers { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<ServerAccessInfo> ServerAccess { get; set; } = [];
+
     [Parameter, EditorRequired]
     public AccessActor Actor { get; set; } = null!;
 
+    private MudTextField<string>? _nameField;
     private string _name = "";
     private string? _description;
     private IReadOnlyCollection<string> _selected = [];
+    private IReadOnlyCollection<Guid> _servers = [];
     private string? _extra;
     private string? _claims;
+    private string? _nameError;
+    private string? _extraError;
+    private string? _claimsError;
     private string? _error;
     private bool _saving;
 
@@ -60,6 +82,7 @@
             _selected = g.Subjects.Where(known.Contains).ToList();
             _extra = string.Join('\n', g.Subjects.Where(s => !known.Contains(s)));
             _claims = string.Join('\n', g.Claims.Select(c => $"{c.Claim} = {c.Value}"));
+            _servers = ServerAccess.Where(a => a.GroupIds.Contains(g.Id)).Select(a => a.ServerId).ToList();
         }
     }
 
@@ -67,26 +90,47 @@
 
     private async Task SaveAsync() {
         _error = null;
-        var rules = new List<ClaimMatch>();
-        foreach (var line in Lines(_claims)) {
-            var equals = line.IndexOf('=');
-            if (equals <= 0 || equals == line.Length - 1) {
-                _error = $"\"{line}\" isn't a claim rule: write it as claim = value.";
-                return;
-            }
-            rules.Add(new ClaimMatch(line[..equals].Trim(), line[(equals + 1)..].Trim()));
-        }
+        _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : null;
+        var (rules, claimsError) = ClaimLines.Parse(_claims);
+        _claimsError = claimsError;
         var extra = Lines(_extra).ToList();
-        if (extra.FirstOrDefault(s => !s.Contains(':')) is { } bad) {
-            _error = $"\"{bad}\" isn't an id: ids look like provider:id.";
+        var badIds = extra.Select((s, i) => (s, i)).Where(x => !x.s.Contains(':')).Select(x => $"line {x.i + 1}").ToList();
+        _extraError = badIds.Count > 0 ? $"Ids look like provider:id ({string.Join(", ", badIds)})." : null;
+        if (_nameError is not null) {
+            await _nameField!.FocusAsync();
             return;
         }
+        if (_claimsError is not null || _extraError is not null) {
+            return;
+        }
+
+        var leaving = ServerAccess.Where(a => Group is not null && a.GroupIds.Contains(Group.Id) && !_servers.Contains(a.ServerId) && a.GroupIds.Count == 1).ToList();
+        if (leaving.Count > 0) {
+            _error = $"{string.Join(", ", leaving.Select(a => Servers.FirstOrDefault(s => s.Id == a.ServerId)?.Name ?? "a server"))} "
+                + "is limited to this group alone. Taking it off would open it to everyone: give it another group, or open it, from MCP servers.";
+            return;
+        }
+
         var settings = new AccessGroupSettings(_name, _description, [.. _selected, .. extra], rules);
         _saving = true;
         try {
             var result = await Bus.InvokeAsync<AccessResult>(Group is null
                 ? new CreateAccessGroup(settings, Actor)
                 : (object)new UpdateAccessGroup(Group.Id, settings, Actor));
+            if (result.Succeeded && await GroupIdAsync() is { } id) {
+                foreach (var server in Servers) {
+                    var current = ServerAccess.FirstOrDefault(a => a.ServerId == server.Id)?.GroupIds ?? [];
+                    var wanted = _servers.Contains(server.Id);
+                    if (wanted == current.Contains(id)) {
+                        continue;
+                    }
+                    var groups = wanted ? [.. current, id] : current.Where(g => g != id).ToList();
+                    result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(server.Id, server.Name, groups, Actor));
+                    if (!result.Succeeded) {
+                        break;
+                    }
+                }
+            }
             if (!result.Succeeded) {
                 _error = result.Error;
                 return;
@@ -96,6 +140,12 @@
             _saving = false;
         }
     }
+
+    [Inject]
+    private IAccessDirectory Directory { get; set; } = null!;
+
+    private async Task<Guid?> GroupIdAsync() => Group?.Id
+        ?? (await Directory.ListGroupsAsync(CancellationToken.None)).FirstOrDefault(g => string.Equals(g.Name, _name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id;
 
     private static IEnumerable<string> Lines(string? text) =>
         (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

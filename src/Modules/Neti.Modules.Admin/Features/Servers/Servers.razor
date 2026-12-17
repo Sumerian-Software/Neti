@@ -1,177 +1,185 @@
 @page "/admin/servers"
+@using Neti.Modules.PromptSecurity.Contracts
+@using Neti.Modules.Gateway.Contracts
+@inject AdminSession Admin
 @inject IMcpServerDirectory Directory
 @inject IAccessDirectory AccessDirectory
-@inject Neti.Modules.Gateway.Contracts.IServerHealth Health
-@inject IAuditWriter Audit
+@inject IPromptSecurityQueries Security
+@inject IAuditWriter AuditWriter
+@inject IAuditLog Audit
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
 <PageTitle>MCP servers · Neti admin</PageTitle>
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
-    <MudText Typo="Typo.h4">MCP servers</MudText>
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">
-        Add server
-    </MudButton>
-</MudStack>
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.ServersRead)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">MCP servers</MudText>
+    <NoAccess Permission="@NetiPermissions.ServersRead" />
+} else {
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h4" HtmlTag="h1">MCP servers</MudText>
+        <MudSpacer />
+        @if (Can(NetiPermissions.ServersManage)) {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Add server</MudButton>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        Tools are offered as <code>&lt;server&gt;__&lt;tool&gt;</code>. Health comes from the last hour of calls, across every node.
+    </MudText>
+    @if (!Can(NetiPermissions.ServersManage)) {
+        <ReadOnlyNote Permission="@NetiPermissions.ServersManage" />
+    }
 
-<MudText Typo="Typo.body2" Class="mb-4">
-    Each enabled server's tools are offered through the gateway as <code>&lt;name&gt;__&lt;tool&gt;</code>.
-    Changes reach every node within seconds. Health is what this node (@Environment.MachineName) has seen from real calls.
-</MudText>
-
-<MudTable Items="_servers" Hover="true" Elevation="1" Loading="_servers is null">
-    <HeaderContent>
-        <MudTh>Name</MudTh>
-        <MudTh>Display name</MudTh>
-        <MudTh>URL</MudTh>
-        <MudTh>Authentication</MudTh>
-        <MudTh>Who can use it</MudTh>
-        <MudTh>Health</MudTh>
-        <MudTh>Tool descriptions</MudTh>
-        <MudTh>Enabled</MudTh>
-        <MudTh>Last changed</MudTh>
-        <MudTh></MudTh>
-    </HeaderContent>
-    <RowTemplate>
-        <MudTd DataLabel="Name"><code>@context.Name</code></MudTd>
-        <MudTd DataLabel="Display name">@context.DisplayName</MudTd>
-        <MudTd DataLabel="URL">@context.Url</MudTd>
-        <MudTd DataLabel="Authentication">
-            @if (context.Auth.Mode == McpAuthMode.OAuth) {
-                <MudChip T="string" Size="Size.Small" Color="Color.Info">OAuth, per user</MudChip>
-            } else if (context.Auth.Mode == McpAuthMode.ApiKey) {
-                <MudChip T="string" Size="Size.Small" Color="Color.Default">API key</MudChip>
-            } else {
-                <MudText Typo="Typo.body2">None</MudText>
-            }
-        </MudTd>
-        <MudTd DataLabel="Who can use it">
-            @{ var access = _access.GetValueOrDefault(context.Id); }
-            @(access is { GroupIds.Count: > 0 } ? string.Join(", ", access.GroupIds.Select(id => _groupNames.GetValueOrDefault(id, "unknown"))) : "Everyone")
-            @if (access?.Mode == ToolMode.Allowlist) {
-                <MudText Typo="Typo.caption" Class="d-block">only approved tools</MudText>
-            }
-        </MudTd>
-        <MudTd DataLabel="Health">
-            @{ var health = _health.GetValueOrDefault(context.Name); }
-            @if (!context.Enabled) {
-                <MudText Typo="Typo.caption">disabled</MudText>
-            } else if (health is null || health.State == Neti.Modules.Gateway.Contracts.ServerHealthState.Unknown) {
-                <MudChip T="string" Size="Size.Small">Not used yet</MudChip>
-            } else if (health.State == Neti.Modules.Gateway.Contracts.ServerHealthState.Failing) {
-                <MudChip T="string" Size="Size.Small" Color="Color.Error">Failing (@health.ConsecutiveFailures)</MudChip>
-                <MudText Typo="Typo.caption" Class="d-block" Style="max-width:32ch; overflow-wrap:anywhere">@health.LastError</MudText>
-            } else {
-                <MudChip T="string" Size="Size.Small" Color="Color.Success">Answering</MudChip>
-                <MudText Typo="Typo.caption" Class="d-block">@Ago(health.LastSuccessAt) · @health.OpenSessions open</MudText>
-            }
-        </MudTd>
-        <MudTd DataLabel="Tool descriptions">
-            @{ var pin = Pin(context); }
-            @switch (pin.State) {
-                case PinState.PendingReview:
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.GppMaybe"
-                               OnClick="() => ReviewAsync(context, pin)">Review change · @Neti.Modules.Admin.Features.PromptSecurity.PromptSecurityView.Ago(pin.Change!.Seen)</MudButton>
-                    break;
-                case PinState.Pinned:
-                    <span>Pinned · @pin.Tools tools</span>
-                    <MudText Typo="Typo.caption" Class="d-block">
-                        since @pin.PinnedAt.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ·
-                        <MudLink Typo="Typo.caption" OnClick="() => UnpinAsync(context, pin)">Unpin</MudLink>
-                    </MudText>
-                    break;
-                default:
-                    <span class="mud-warning-text">Not pinned · changes aren't tracked</span>
-                    <MudText Typo="Typo.caption" Class="d-block"><MudLink Typo="Typo.caption" OnClick="() => PinAsync(context, pin)">Pin now</MudLink></MudText>
-                    break;
-            }
-        </MudTd>
-        <MudTd DataLabel="Enabled">
-            <MudSwitch T="bool" Value="context.Enabled" ValueChanged="enabled => SetEnabledAsync(context, enabled)"
-                       Color="Color.Success" aria-label="@($"Enable {context.Name}")" />
-        </MudTd>
-        <MudTd DataLabel="Last changed">
-            @context.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
-            <MudText Typo="Typo.caption">@context.UpdatedBy</MudText>
-        </MudTd>
-        <MudTd Style="white-space: nowrap">
-            <MudMenu Icon="@Icons.Material.Filled.MoreVert" AriaLabel="@($"Actions for {context.Name}")" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true">
-                <MudMenuItem Icon="@Icons.Material.Filled.Lock" OnClick="() => AccessAsync(context)">Access and tools</MudMenuItem>
-                <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="() => EditAsync(context)">Edit</MudMenuItem>
-                <MudMenuItem Icon="@Icons.Material.Filled.Sync" Disabled="!context.Enabled" OnClick="() => ReconnectAsync(context)">Reconnect</MudMenuItem>
-                <MudDivider />
-                <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => DeleteAsync(context)">Delete</MudMenuItem>
-            </MudMenu>
-        </MudTd>
-    </RowTemplate>
-    <NoRecordsContent>
-        <MudText>No servers yet. Add one to offer its tools through Neti.</MudText>
-    </NoRecordsContent>
-</MudTable>
-<MudText Typo="Typo.caption" Class="d-block mt-2">
-    Pinning keeps the tool descriptions a server had when it was approved; a changed description waits for review before any model sees it.
-    The Tool descriptions column is a preview with sample data.
-</MudText>
+    <MudTable Items="_servers" Hover="true" Elevation="0" Outlined="true" Loading="_servers is null" Class="neti-servers">
+        <HeaderContent>
+            <MudTh>Server</MudTh>
+            <MudTh>Authentication</MudTh>
+            <MudTh>Who can use it</MudTh>
+            <MudTh>Tools</MudTh>
+            <MudTh>Health</MudTh>
+            <MudTh>Enabled</MudTh>
+            <MudTh Class="neti-sticky-actions"><span class="neti-visually-hidden">Actions</span></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Server">
+                <code>@context.Name</code>
+                @if (!string.IsNullOrWhiteSpace(context.DisplayName)) {
+                    <span> · @context.DisplayName</span>
+                }
+                <MudText Typo="Typo.caption" Class="d-block">@context.Url.GetLeftPart(UriPartial.Path)</MudText>
+                <MudText Typo="Typo.caption" Class="d-block">changed @context.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)@(context.UpdatedBy is { } by ? $" by {by}" : "")</MudText>
+            </MudTd>
+            <MudTd DataLabel="Authentication">
+                @if (context.Auth.Mode == McpAuthMode.OAuth) {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">OAuth, per user</MudChip>
+                } else if (context.Auth.Mode == McpAuthMode.ApiKey) {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">API key</MudChip>
+                } else {
+                    <MudText Typo="Typo.body2">None</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Who can use it">
+                @if (!Can(NetiPermissions.AccessRead)) {
+                    <MudText Typo="Typo.caption">hidden</MudText>
+                } else {
+                    var access = _access.GetValueOrDefault(context.Id);
+                    @(access is { GroupIds.Count: > 0 } ? string.Join(", ", access.GroupIds.Select(id => _groupNames.GetValueOrDefault(id, "unknown"))) : "Everyone")
+                    @if (access?.Mode == ToolMode.Allowlist) {
+                        <MudText Typo="Typo.caption" Class="d-block">approved tools only</MudText>
+                    }
+                }
+            </MudTd>
+            <MudTd DataLabel="Tools">
+                @if (_tools.GetValueOrDefault(context.Id) is { Total: > 0 } t) {
+                    <span>@t.Offered of @t.Total offered</span>
+                } else {
+                    <MudText Typo="Typo.caption">not listed yet</MudText>
+                }
+                @if (_flagged.GetValueOrDefault(context.Name) is > 0 and var flagged) {
+                    <a class="neti-flag d-inline-block mt-1" href="/admin/prompt-security" title="Open detections on this server's tool descriptions">Flagged · @flagged</a>
+                }
+            </MudTd>
+            <MudTd DataLabel="Health">
+                @{ var health = _auditHealth.GetValueOrDefault(context.Name); }
+                @if (!context.Enabled) {
+                    <MudText Typo="Typo.caption">disabled</MudText>
+                } else if (health is null || health.Calls == 0) {
+                    <MudText Typo="Typo.caption">no calls in the last hour</MudText>
+                } else if (health.Failing) {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error">Failing</MudChip>
+                    <MudText Typo="Typo.caption" Class="d-block">last call @ServerHealthFromAudit.Describe(health.LastFailure) · @health.ServerFailures of @health.Calls calls failed</MudText>
+                } else {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Healthy</MudChip>
+                    <MudText Typo="Typo.caption" Class="d-block">last call @Ago(health.LastCallAt) · @health.Calls @(health.Calls == 1 ? "call" : "calls") this hour</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Enabled">
+                @if (Can(NetiPermissions.ServersManage)) {
+                    <MudSwitch T="bool" Value="context.Enabled" ValueChanged="enabled => SetEnabledAsync(context, enabled)" Color="Color.Primary"
+                               aria-label="@($"{context.Name} enabled")" />
+                } else {
+                    <MudText Typo="Typo.body2">@(context.Enabled ? "Yes" : "No")</MudText>
+                }
+            </MudTd>
+            <MudTd Class="neti-sticky-actions neti-row-actions">
+                @if (Can(NetiPermissions.AccessRead)) {
+                    <MudTooltip Text="Access and tools">
+                        <MudIconButton Icon="@Icons.Material.Filled.Lock" Size="Size.Small" aria-label="@($"Access and tools for {context.Name}")" OnClick="() => AccessAsync(context)" />
+                    </MudTooltip>
+                }
+                @if (Can(NetiPermissions.ServersManage) || Can(NetiPermissions.ServersReconnect)) {
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" AriaLabel="@($"More actions for {context.Name}")" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true">
+                        @if (Can(NetiPermissions.ServersManage)) {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Edit" OnClick="() => Later(() => EditAsync(context))">Edit</MudMenuItem>
+                        }
+                        @if (Can(NetiPermissions.ServersReconnect)) {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Sync" Disabled="!context.Enabled" OnClick="() => Later(() => ReconnectAsync(context))">Reconnect</MudMenuItem>
+                        }
+                        @if (Can(NetiPermissions.ServersManage)) {
+                            <MudDivider />
+                            <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => Later(() => DeleteAsync(context))">Delete</MudMenuItem>
+                        }
+                    </MudMenu>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>No servers yet. Add one to offer its tools through Neti.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
 
 @code {
-    private readonly Dictionary<Guid, ToolDescriptionState> _pins = [];
-
-    private ToolDescriptionState Pin(McpServerInfo server) {
-        if (!_pins.TryGetValue(server.Id, out var state)) {
-            state = ToolDescriptionSamples.For(server.Name, _pins.Count);
-            _pins[server.Id] = state;
-        }
-        return state;
-    }
-
-    private async Task ReviewAsync(McpServerInfo server, ToolDescriptionState pin) {
-        var dialog = await Dialogs.ShowAsync<ToolChangeDialog>($"Review {pin.Change!.Tool}",
-            new DialogParameters<ToolChangeDialog> { { d => d.Server, server.Name }, { d => d.Change, pin.Change } },
-            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true });
-        if (await dialog.Result is { Canceled: false, Data: ToolDecision decision }) {
-            var tool = pin.Change.Tool;
-            pin.State = PinState.Pinned;
-            pin.PinnedAt = decision == ToolDecision.Accept ? DateTimeOffset.Now : pin.PinnedAt;
-            pin.Change = null;
-            Snackbar.Add(decision switch {
-                ToolDecision.Accept => $"Accepted the new description of {tool}.",
-                ToolDecision.Disable => $"Disabled {tool}; the gateway no longer offers it.",
-                _ => $"Kept the pinned description of {tool}.",
-            } + " (Preview: not saved.)", Severity.Info);
-        }
-    }
-
-    private async Task UnpinAsync(McpServerInfo server, ToolDescriptionState pin) {
-        var ok = await Dialogs.ShowMessageBoxAsync($"Unpin {server.Name}'s tool descriptions?",
-            $"Whatever {server.Name} publishes from now on reaches models without review, and changed descriptions are no longer flagged.",
-            yesText: "Unpin", cancelText: "Cancel");
-        if (ok == true) {
-            pin.State = PinState.NotPinned;
-        }
-    }
-
-    private async Task PinAsync(McpServerInfo server, ToolDescriptionState pin) {
-        var ok = await Dialogs.ShowMessageBoxAsync($"Pin {server.Name}'s tool descriptions?",
-            $"The descriptions {server.Name} publishes now become the approved baseline. Later changes wait for review before any model sees them.",
-            yesText: "Pin now", cancelText: "Cancel");
-        if (ok == true) {
-            pin.State = PinState.Pinned;
-            pin.PinnedAt = DateTimeOffset.Now;
-        }
-    }
-
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
+    private PersonPermissions? _can;
     private IReadOnlyList<McpServerInfo>? _servers;
-
-    protected override Task OnInitializedAsync() => LoadAsync();
-
     private Dictionary<Guid, ServerAccessInfo> _access = [];
-    private IReadOnlyDictionary<string, Neti.Modules.Gateway.Contracts.ServerHealth> _health = new Dictionary<string, Neti.Modules.Gateway.Contracts.ServerHealth>();
+    private Dictionary<Guid, string> _groupNames = [];
+    private Dictionary<Guid, (int Offered, int Total)> _tools = [];
+    private Dictionary<string, int> _flagged = [];
+    private Dictionary<string, AuditHealth> _auditHealth = [];
+
+    private bool Can(string permission) => _can?.Has(permission) == true;
+
+    [SupplyParameterFromQuery(Name = "add")]
+    public int? OpenAdd { get; set; }
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(NetiPermissions.ServersRead)) {
+            await LoadAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender && OpenAdd == 1 && Can(NetiPermissions.ServersManage)) {
+            await AddAsync();
+        }
+    }
+
+    private async Task LoadAsync() {
+        _servers = await Directory.ListAsync(CancellationToken.None);
+        if (Can(NetiPermissions.AccessRead)) {
+            _access = (await AccessDirectory.ListServersAsync(CancellationToken.None)).ToDictionary(a => a.ServerId);
+            _groupNames = (await AccessDirectory.ListGroupsAsync(CancellationToken.None)).ToDictionary(g => g.Id, g => g.Name);
+        }
+        var tools = new Dictionary<Guid, (int, int)>();
+        foreach (var server in _servers) {
+            var list = await AccessDirectory.ListToolsAsync(server.Id, CancellationToken.None);
+            tools[server.Id] = (list.Count(t => t.Offered), list.Count(t => !t.Override.Retired));
+        }
+        _tools = tools;
+        if (Can(NetiPermissions.SecurityRead)) {
+            var open = await Security.ListDetectionsAsync(new DetectionQuery(DateTimeOffset.UtcNow.AddDays(-30), Status: DetectionStatus.Open, Take: 500), CancellationToken.None);
+            _flagged = open.Items.Where(d => d.Point == ScanPoint.ToolDescription).GroupBy(d => d.Server).ToDictionary(g => g.Key, g => g.Count());
+        }
+        _auditHealth = await ServerHealthFromAudit.ReadAsync(Audit, _servers, CancellationToken.None);
+    }
 
     private static string Ago(DateTimeOffset? at) {
         if (at is not { } value) {
@@ -181,77 +189,127 @@
         return age.TotalMinutes < 1 ? "just now" : age.TotalHours < 1 ? $"{age.TotalMinutes:0} min ago" : age.TotalDays < 1 ? $"{age.TotalHours:0} h ago" : $"{age.TotalDays:0} d ago";
     }
 
-    private async Task ReconnectAsync(McpServerInfo server) {
-        var actor = await AdminActor.FromAsync(AuthenticationState);
-        await Bus.PublishAsync(new Neti.Modules.Gateway.Contracts.ReconnectServer(server.Name, actor.Subject));
-        await Audit.WriteAsync(new AuditEvent {
-            Action = "gateway.server.reconnect", Outcome = AuditOutcome.Success, Actor = actor.Subject, ActorName = actor.Name, Target = server.Name,
-        }, CancellationToken.None);
-        Snackbar.Add($"Reconnecting {server.Name} on every node. Users of per-user servers reconnect on their next call.", Severity.Info);
-        await Task.Delay(1500);
-        _health = Health.Snapshot();
-    }
-    private Dictionary<Guid, string> _groupNames = [];
+    // Lets the row menu close before the dialog opens instead of staying drawn over it.
+    private void Later(Func<Task> action) => _ = InvokeAsync(async () => {
+        try {
+            await action();
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Snackbar.Add($"That didn't work: {ex.Message}", Severity.Error);
+        }
+    });
 
-    private async Task LoadAsync() {
-        _servers = await Directory.ListAsync(CancellationToken.None);
-        _access = (await AccessDirectory.ListServersAsync(CancellationToken.None)).ToDictionary(a => a.ServerId);
-        _groupNames = (await AccessDirectory.ListGroupsAsync(CancellationToken.None)).ToDictionary(g => g.Id, g => g.Name);
-        _health = Health.Snapshot();
+    private async Task<bool> AllowedAsync(string permission) {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(permission)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {permission}.", Severity.Warning);
+        StateHasChanged();
+        return false;
     }
+
+    private async Task<Actor> ActorAsync() => await AdminActor.FromAsync(AuthenticationState);
 
     private async Task AccessAsync(McpServerInfo server) {
-        var actor = await AdminActor.FromAsync(AuthenticationState);
-        var dialog = await Dialogs.ShowAsync<ServerAccessDialog>($"Access to {server.Name}",
-            new DialogParameters<ServerAccessDialog> { { d => d.Server, server }, { d => d.Actor, new AccessActor(actor.Subject, actor.Name) } },
-            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true, DefaultFocus = DefaultFocus.None });
+        if (!await AllowedAsync(NetiPermissions.AccessRead)) {
+            return;
+        }
+        var actor = await ActorAsync();
+        var dialog = await Dialogs.ShowAsync<ServerAccessDialog>($"Access and tools: {server.Name}",
+            new DialogParameters<ServerAccessDialog> {
+                { d => d.Server, server }, { d => d.Actor, new AccessActor(actor.Subject, actor.Name) },
+                { d => d.CanManage, Can(NetiPermissions.AccessManage) }, { d => d.Flagged, Can(NetiPermissions.SecurityRead) },
+            },
+            NetiDialogs.Options(MaxWidth.Medium));
         if (await dialog.Result is { Canceled: false }) {
-            Snackbar.Add($"Saved access to {server.Name}. Clients' tool lists update within seconds.", Severity.Success);
+            Snackbar.Add($"Saved access and tools for {server.Name}. Clients' tool lists update within seconds.", Severity.Success);
             await LoadAsync();
         }
     }
 
+    private async Task ReconnectAsync(McpServerInfo server) {
+        if (!await AllowedAsync(NetiPermissions.ServersReconnect)) {
+            return;
+        }
+        if (!await Dialogs.ConfirmAsync($"Reconnect {server.Name}?", "Use this when a server was restarted or swapped and calls to it are failing.",
+                $"Reconnect {server.Name}", [
+                    "Every node closes its connections to it, including each person's own session with it.",
+                    "Calls already running may fail; people reconnect automatically on their next call.",
+                ], destructive: false)) {
+            return;
+        }
+        var actor = await ActorAsync();
+        await Bus.PublishAsync(new ReconnectServer(server.Name, actor.Subject));
+        await AuditWriter.WriteAsync(new AuditEvent {
+            Action = "gateway.server.reconnect", Outcome = AuditOutcome.Success, Actor = actor.Subject, ActorName = actor.Name, Target = server.Name,
+        }, CancellationToken.None);
+        Snackbar.Add($"Reconnecting {server.Name} on every node.", Severity.Info);
+    }
+
     private async Task AddAsync() {
-        var dialog = await Dialogs.ShowAsync<ServerDialog>("Add MCP server");
+        if (!await AllowedAsync(NetiPermissions.ServersManage)) {
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<ServerDialog>("Add MCP server", NetiDialogs.Options(MaxWidth.Medium));
         if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
-            var actor = await AdminActor.FromAsync(AuthenticationState);
+            var actor = await ActorAsync();
             await RunAsync(new CreateMcpServer(form.Name, form.DisplayName, form.ParsedUrl, form.Auth, actor), $"Added {form.Name}.");
         }
     }
 
     private async Task EditAsync(McpServerInfo server) {
-        var parameters = new DialogParameters<ServerDialog> { { d => d.Server, server } };
-        var dialog = await Dialogs.ShowAsync<ServerDialog>($"Edit {server.Name}", parameters);
+        if (!await AllowedAsync(NetiPermissions.ServersManage)) {
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<ServerDialog>($"Edit {server.Name}", new DialogParameters<ServerDialog> { { d => d.Server, server } },
+            NetiDialogs.Options(MaxWidth.Medium));
         if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
-            var actor = await AdminActor.FromAsync(AuthenticationState);
+            var actor = await ActorAsync();
             await RunAsync(new UpdateMcpServer(server.Id, form.DisplayName, form.ParsedUrl, server.Enabled, form.Auth, server.Version, actor), $"Saved {server.Name}.");
         }
     }
 
     private async Task SetEnabledAsync(McpServerInfo server, bool enabled) {
-        var actor = await AdminActor.FromAsync(AuthenticationState);
-        await RunAsync(new UpdateMcpServer(server.Id, server.DisplayName, server.Url, enabled, McpServerAuthSettings.Keep(server.Auth), server.Version, actor),
-            enabled ? $"Enabled {server.Name}." : $"Disabled {server.Name}.");
+        if (!await AllowedAsync(NetiPermissions.ServersManage)) {
+            return;
+        }
+        var actor = await ActorAsync();
+        var result = await Bus.InvokeAsync<RegistryResult>(
+            new UpdateMcpServer(server.Id, server.DisplayName, server.Url, enabled, McpServerAuthSettings.Keep(server.Auth), server.Version, actor));
+        await LoadAsync();
+        StateHasChanged();
+        if (!result.Succeeded) {
+            Snackbar.Add(result.Error ?? "The change was refused.", Severity.Error);
+        } else if (enabled) {
+            Snackbar.Add($"Enabled {server.Name}. Its tools reach clients within seconds.", Severity.Success);
+        } else {
+            Snackbar.Add($"Disabled {server.Name}: its tools are gone for everyone.", Severity.Info, o => {
+                o.Action = "Undo";
+                o.ActionColor = Color.Primary;
+                o.OnClick = _ => InvokeAsync(() => SetEnabledAsync(_servers!.First(s => s.Id == server.Id), true));
+            });
+        }
     }
 
     private async Task DeleteAsync(McpServerInfo server) {
-        var confirmed = await Dialogs.ShowMessageBoxAsync(
-            $"Delete {server.Name}?",
-            $"Its tools disappear from the gateway on every node. Clients calling {server.Name}__… tools will get errors.",
-            yesText: "Delete", cancelText: "Cancel");
-        if (confirmed == true) {
-            var actor = await AdminActor.FromAsync(AuthenticationState);
-            await RunAsync(new DeleteMcpServer(server.Id, actor), $"Deleted {server.Name}.");
+        if (!await AllowedAsync(NetiPermissions.ServersManage)) {
+            return;
         }
+        var tools = _tools.GetValueOrDefault(server.Id);
+        if (!await Dialogs.ConfirmAsync($"Delete {server.Name}?", "This can't be undone.", $"Delete {server.Name}", [
+                $"Its {(tools.Total > 0 ? $"{tools.Total} tools disappear" : "tools disappear")} for every technician, on every node, within seconds.",
+                $"Calls to {server.Name}__… tools fail from then on.",
+            ])) {
+            return;
+        }
+        var actor = await ActorAsync();
+        await RunAsync(new DeleteMcpServer(server.Id, actor), $"Deleted {server.Name}.");
     }
 
     private async Task RunAsync(object command, string success) {
         var result = await Bus.InvokeAsync<RegistryResult>(command);
-        if (result.Succeeded) {
-            Snackbar.Add(success, Severity.Success);
-        } else {
-            Snackbar.Add(result.Error ?? "The change was refused.", Severity.Error);
-        }
+        Snackbar.Add(result.Succeeded ? success : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
         await LoadAsync();
+        StateHasChanged();
     }
 }

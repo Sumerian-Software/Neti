@@ -1,17 +1,23 @@
 @using Neti.Modules.Admin.Features.AuditLog
+@inject AdminSession Admin
 @inject IAuditExportStatus ExportStatus
 @inject IAuditDestinations Destinations
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
-<MudPaper Class="pa-4 mb-4" Elevation="1">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-        <MudText Typo="Typo.h6" id="destinations-heading">Destinations</MudText>
+<MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="destinations-heading">Destinations</MudText>
         <MudSpacer />
         <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh destination status" OnClick="LoadAsync" />
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">Add destination</MudButton>
+        @if (Can(NetiPermissions.AuditDestinationsManage)) {
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Class="neti-nowrap" OnClick="() => EditAsync(null)">Add destination</MudButton>
+        }
     </MudStack>
+    @if (_can is not null && !Can(NetiPermissions.AuditDestinationsManage)) {
+        <ReadOnlyNote Permission="@NetiPermissions.AuditDestinationsManage" />
+    }
     @if (_exports is null) {
         <MudProgressLinear Indeterminate="true" />
     } else if (_exports.Count == 0) {
@@ -60,11 +66,11 @@
                         <MudText Typo="Typo.caption" Class="d-block">from @context.Node</MudText>
                     }
                 </MudTd>
-                <MudTd Style="white-space:nowrap; text-align:right">
-                    @if (Find(context) is { } destination) {
+                <MudTd Class="neti-row-actions">
+                    @if (Find(context) is { } destination && Can(NetiPermissions.AuditDestinationsManage)) {
                         <MudButton Size="Size.Small" Disabled="_testing == destination.Id" OnClick="() => TestAsync(destination)" aria-label="@($"Send a test event to {destination.Name}")">Test</MudButton>
                         <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {destination.Name}")" OnClick="() => EditAsync(destination)" />
-                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" aria-label="@($"Delete {destination.Name}")" OnClick="() => DeleteAsync(destination)" />
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Delete {destination.Name}")" OnClick="() => DeleteAsync(destination)" />
                     }
                 </MudTd>
             </RowTemplate>
@@ -76,6 +82,19 @@
 </MudPaper>
 
 @code {
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+
+    private bool Can(string permission) => _can?.Has(permission) == true;
+
+    private async Task<bool> AllowedAsync(string permission) {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(permission)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {permission}.", Severity.Warning);
+        return false;
+    }
+
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
@@ -83,7 +102,10 @@
     private Dictionary<Guid, AuditDestinationInfo> _destinations = [];
     private Guid? _testing;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        await LoadAsync();
+    }
 
     private async Task LoadAsync() {
         var destinations = await Destinations.ListAsync(CancellationToken.None);
@@ -100,9 +122,12 @@
     }
 
     private async Task EditAsync(AuditDestinationInfo? destination) {
+        if (!await AllowedAsync(NetiPermissions.AuditDestinationsManage)) {
+            return;
+        }
         var dialog = await Dialogs.ShowAsync<DestinationDialog>(destination is null ? "Add a destination" : $"Edit {destination.Name}",
             new DialogParameters<DestinationDialog> { { d => d.Destination, destination }, { d => d.Actor, await ActorAsync() } },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true, DefaultFocus = DefaultFocus.None });
+            NetiDialogs.Options());
         if (await dialog.Result is { Canceled: false, Data: string name }) {
             Snackbar.Add(destination is null ? $"Added {name}. Use Test to check the receiver." : $"Saved {name}.", Severity.Success);
             await LoadAsync();
@@ -110,10 +135,14 @@
     }
 
     private async Task DeleteAsync(AuditDestinationInfo destination) {
-        var ok = await Dialogs.ShowMessageBoxAsync($"Delete {destination.Name}?",
-            "Neti stops sending to it and forgets how far it got. Events already delivered stay where they are.",
-            yesText: "Delete destination", cancelText: "Cancel");
-        if (ok != true) {
+        if (!await AllowedAsync(NetiPermissions.AuditDestinationsManage)) {
+            return;
+        }
+        var ok = await Dialogs.ConfirmAsync($"Delete {destination.Name}?", "This can't be undone.", $"Delete {destination.Name}", [
+            "Neti stops sending to it on every node and forgets how far it got.",
+            "Events already delivered stay where they are; adding it again starts from now.",
+        ]);
+        if (!ok) {
             return;
         }
         var result = await Bus.InvokeAsync<AuditDestinationResult>(new DeleteAuditDestination(destination.Id, await ActorAsync()));
@@ -122,6 +151,9 @@
     }
 
     private async Task TestAsync(AuditDestinationInfo destination) {
+        if (!await AllowedAsync(NetiPermissions.AuditDestinationsManage)) {
+            return;
+        }
         _testing = destination.Id;
         try {
             var result = await Bus.InvokeAsync<AuditDestinationResult>(new TestAuditDestination(destination.Id, await ActorAsync()), timeout: TimeSpan.FromSeconds(30));

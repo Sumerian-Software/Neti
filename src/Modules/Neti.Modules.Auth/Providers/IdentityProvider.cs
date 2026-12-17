@@ -37,10 +37,10 @@ internal sealed class IdentityProvider {
 
     public string Scheme => $"neti.idp.{Name}";
 
-    /// <summary>The claims access group rules can match, as the provider sent them.</summary>
-    public IReadOnlyList<(string Type, string Value)> GroupClaimsOf(ClaimsPrincipal principal) {
+    /// <summary>The claims group, role and owner rules can match, as the provider sent them.</summary>
+    public IReadOnlyList<(string Type, string Value)> GroupClaimsOf(ClaimsPrincipal principal, IEnumerable<string> alsoKeep) {
         IEnumerable<string> types = Options is { GroupClaims.Count: > 0 } o ? o.GroupClaims : DefaultGroupClaims;
-        return [.. types.SelectMany(t => principal.FindAll(t).Select(c => (t, c.Value)))];
+        return [.. types.Concat(alsoKeep).Distinct(StringComparer.Ordinal).SelectMany(t => principal.FindAll(t).Select(c => (t, c.Value)))];
     }
 
     public string CallbackPath => $"/signin/{Name}";

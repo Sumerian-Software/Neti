@@ -12,8 +12,9 @@ internal static partial class SignIns {
     public static async Task RecordAsync(HttpContext http, IdentityProvider provider, SignedInUser user, ClaimsPrincipal principal) {
         var services = http.RequestServices;
         try {
+            var ownerClaims = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthOptions>>().Value.Administrators.Claims.Select(r => r.Claim);
             await services.GetRequiredService<IMessageBus>().InvokeAsync(new RecordSignIn(
-                user.Subject, user.Name, provider.Name, [.. provider.GroupClaimsOf(principal).Select(c => new PersonClaim(c.Type, c.Value))]),
+                user.Subject, user.Name, provider.Name, [.. provider.GroupClaimsOf(principal, ownerClaims.Concat([provider.EmailClaim, "email_verified", "hd"])).Select(c => new PersonClaim(c.Type, c.Value))]),
                 http.RequestAborted).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             LogRecordFailed(services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(SignIns)), ex, user.Subject);
