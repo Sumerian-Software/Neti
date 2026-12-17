@@ -5,6 +5,11 @@ namespace Neti.Modules.Access;
 
 internal static class SetupCodes {
     public const int MaxAttempts = 10;
+
+    public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(15);
+
+    public static bool IsLocked(SetupRecord setup, DateTimeOffset now) =>
+        setup.FailedAttempts >= MaxAttempts && setup.LastFailedAt > now - Lockout;
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
     // Crockford base32: no I, L, O or U, so a code read from a log can't be mistyped as a lookalike.

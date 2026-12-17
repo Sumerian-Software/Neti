@@ -38,6 +38,7 @@ internal static class Messaging {
             opts.Policies.AutoApplyTransactions();
             // Shared with the scoped module DbContext so a refusal can discard the handler's pending changes.
             opts.CodeGeneration.AlwaysUseServiceLocationFor<AuditScope>();
+            opts.Policies.ForMessagesOfType<IAuditedCommand>().AddMiddleware(typeof(PermissionMiddleware));
             opts.Policies.ForMessagesOfType<IAuditedCommand>().AddMiddleware(typeof(AuditMiddleware));
             opts.Policies.UseDurableLocalQueues();
             opts.Policies.UseDurableOutboxOnAllSendingEndpoints();

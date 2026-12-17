@@ -1,5 +1,3 @@
-using Neti.Abstractions.Audit;
-using Neti.Modules.Audit.Contracts;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Admin.Components;
@@ -12,22 +10,11 @@ internal sealed record AuditHealth(bool Failing, int Calls, int ServerFailures, 
 
 internal static class ServerHealthFromAudit {
     public static readonly TimeSpan Window = TimeSpan.FromHours(1);
-    private static readonly string[] ServerFailures = ["server_unavailable", "server_timeout"];
 
     public static async Task<Dictionary<string, AuditHealth>> ReadAsync(AuditLogClient audit, IEnumerable<McpServerInfo> servers, CancellationToken ct) {
-        var since = DateTimeOffset.UtcNow - Window;
-        var result = new Dictionary<string, AuditHealth>(StringComparer.Ordinal);
-        foreach (var server in servers.Where(s => s.Enabled)) {
-            var prefix = server.Name + McpServerNames.ToolSeparator;
-            var page = await audit.QueryAsync(new AuditQuery(Action: "mcp.tool.call", Target: prefix, From: since, Take: 100), ct).ConfigureAwait(false);
-            var calls = page.Entries.Where(e => e.Target?.StartsWith(prefix, StringComparison.Ordinal) == true && e.Outcome != AuditOutcome.Denied).ToList();
-            var failures = calls.Where(e => e.Outcome == AuditOutcome.Failure && ServerFailures.Contains(e.Reason)).ToList();
-            var latest = calls.FirstOrDefault();
-            result[server.Name] = new AuditHealth(
-                latest is not null && failures.Count > 0 && ReferenceEquals(latest, failures[0]),
-                calls.Count, failures.Count, latest?.OccurredAt, failures.FirstOrDefault()?.Reason);
-        }
-        return result;
+        var report = await audit.ServerHealthAsync([.. servers.Where(s => s.Enabled).Select(s => s.Name)], ct).ConfigureAwait(false);
+        return report.ToDictionary(h => h.Server, h => new AuditHealth(h.Failing, h.Calls, h.ServerFailures, h.LastCallAt, h.LastFailure),
+            StringComparer.Ordinal);
     }
 
     public static string Describe(string? reason) => reason == "server_timeout" ? "didn't answer in time" : "unreachable";

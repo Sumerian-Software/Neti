@@ -17,14 +17,16 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
         <MudText Typo="Typo.h4" HtmlTag="h1">Sign-in</MudText>
         <MudSpacer />
+        @if (_can.Owner) {
         <MudMenu Label="Add provider" StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
             <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Entra))">Microsoft Entra ID</MudMenuItem>
             <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Google))">Google Workspace</MudMenuItem>
             <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Oidc))">Other OpenID Connect</MudMenuItem>
         </MudMenu>
+        }
     </MudStack>
     <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
-        The identity providers people sign in with, to the admin interface and from MCP clients. Changes apply on every node within seconds.
+        The identity providers people sign in with, to the admin interface and from MCP clients. Only owners can change them; changes apply on every node within seconds.
     </MudText>
 
     <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true">
@@ -56,10 +58,16 @@
                 }
             </MudTd>
             <MudTd Class="neti-row-actions">
-                @if (context.Added is { } added) {
+                @if (context.Kind != "development sign-in") {
+                    <MudTooltip Text="Test sign-in: see what the provider sends and whether the rules let an account in">
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Login" Href="@($"/admin/identity/test/{Uri.EscapeDataString(context.Name)}")" Target="_blank"
+                                       aria-label="@($"Test sign-in with {context.Display}")" />
+                    </MudTooltip>
+                }
+                @if (context.Added is { } added && _can.Owner) {
                     <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {added.DisplayName}")" OnClick="() => EditAsync(added, added.Preset)" />
                     <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Delete {added.DisplayName}")" OnClick="() => DeleteAsync(added)" />
-                } else {
+                } else if (context.Added is null) {
                     <MudText Typo="Typo.caption">set in configuration</MudText>
                 }
             </MudTd>
@@ -96,10 +104,10 @@
 
     private async Task<bool> AllowedAsync() {
         _can = await Admin.CurrentAsync();
-        if (_can.Has(NetiPermissions.SignInManage)) {
+        if (_can.Owner) {
             return true;
         }
-        Snackbar.Add($"Your roles don't include {NetiPermissions.SignInManage}.", Severity.Warning);
+        Snackbar.Add("Only owners can change sign-in providers.", Severity.Warning);
         return false;
     }
 
@@ -114,8 +122,11 @@
                 { d => d.TakenNames, [.. _rows.Select(r => r.Name)] },
             }, NetiDialogs.Options(MaxWidth.Medium));
         if (await dialog.Result is { Canceled: false, Data: string name }) {
-            Snackbar.Add(provider is null ? $"Added {name}. It's on the sign-in page now." : $"Saved {name}.", Severity.Success);
             await LoadAsync();
+            var on = _rows.FirstOrDefault(r => r.Name == name)?.Added?.Enabled == true;
+            Snackbar.Add(provider is not null ? $"Saved {name}."
+                : on ? $"Added {name}. It's on the sign-in page now."
+                : $"Added {name}, switched off. Use Test sign-in on its row, then switch it on.", Severity.Success);
             StateHasChanged();
         }
     }
@@ -126,7 +137,7 @@
         }
         if (!await Dialogs.ConfirmAsync($"Remove {provider.DisplayName}?", "This can't be undone.", $"Remove {provider.DisplayName}", [
                 "People who sign in with it can't sign in to Neti any more, from the admin interface or MCP clients.",
-                "Their existing MCP sessions keep working until their tokens expire.",
+                "Their MCP sessions end too: their clients must sign in again with another provider.",
             ])) {
             return;
         }

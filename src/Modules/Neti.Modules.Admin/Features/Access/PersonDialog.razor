@@ -1,3 +1,7 @@
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
 <MudDialog>
     <TitleContent>
         <MudText Typo="Typo.h6">@(Person.Name ?? Person.Subject)</MudText>
@@ -34,6 +38,9 @@
     </DialogContent>
     <DialogActions>
         <MudButton Href="@($"/admin/audit?who={Uri.EscapeDataString(Person.Subject)}")" Variant="Variant.Text">Their audit trail</MudButton>
+        @if (CanManage && Actor is not null) {
+            <MudButton Variant="Variant.Text" Color="Color.Error" Disabled="_signingOut" OnClick="SignOutEverywhereAsync">Sign out everywhere</MudButton>
+        }
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => MudDialog.Cancel()">Close</MudButton>
     </DialogActions>
 </MudDialog>
@@ -53,6 +60,38 @@
 
     [Parameter]
     public PersonPermissions? Permissions { get; set; }
+
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    [Parameter]
+    public AccessActor? Actor { get; set; }
+
+    private bool _signingOut;
+
+    private async Task SignOutEverywhereAsync() {
+        var who = Person.Name ?? Person.Subject;
+        if (Actor is null || !await Dialogs.ConfirmAsync($"Sign {who} out everywhere?", "Every MCP client they use stops working at once.",
+                "Sign out everywhere", [
+                    "Their access and refresh tokens are revoked on every Neti node.",
+                    "They can sign in again unless their sign-in provider turns them away, so disable them there too when offboarding.",
+                ])) {
+            return;
+        }
+        _signingOut = true;
+        try {
+            var result = await Bus.InvokeAsync<PersonSessionsRevoked>(new RevokePersonSessions(Person.Subject, Actor.Subject, Actor.Name));
+            Snackbar.Add(result.Count switch {
+                0 => $"{who} had no active sessions.",
+                1 => $"Signed {who} out of 1 session.",
+                var n => $"Signed {who} out of {n} sessions.",
+            }, Severity.Success);
+        } catch (UnauthorizedAccessException) {
+            Snackbar.Add($"Your roles don't include {NetiPermissions.AccessManage}.", Severity.Warning);
+        } finally {
+            _signingOut = false;
+        }
+    }
 
     private static string Date(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 }

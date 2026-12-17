@@ -31,7 +31,7 @@ internal sealed class AccessDirectory(IDbContextFactory<AccessDbContext> databas
         await using (db.ConfigureAwait(false)) {
             var servers = await db.Servers.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
             return servers.Select(s => new ServerAccessInfo(s.ServerId, s.GroupIds,
-                s.ToolMode == ToolModes.Allowlist ? ToolMode.Allowlist : ToolMode.AllowAll)).ToList();
+                s.ToolMode == ToolModes.Allowlist ? ToolMode.Allowlist : ToolMode.AllowAll, s.Audience)).ToList();
         }
     }
 

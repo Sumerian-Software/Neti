@@ -76,6 +76,9 @@ public sealed class AuthModule : INetiModule {
         services.AddSingleton<ProviderRegistry>();
         services.AddSingleton<ISignInProviders, SignInProviders>();
         services.AddSingleton<TokenIssuer>();
+        services.AddSingleton(sp => new SessionRevoker(sp.GetRequiredService<ITokenStore>(),
+            sp.GetRequiredService<Microsoft.Extensions.Caching.Hybrid.HybridCache>(), sp.GetRequiredService<ProviderRegistry>(),
+            sp.GetRequiredService<IDbContextFactory<AuthDbContext>>()));
         services.AddHttpClient(SafeHttp.ClientName)
             .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
 
@@ -136,6 +139,7 @@ public sealed class AuthModule : INetiModule {
         }
         WebSignIn.Admin.Map(endpoints, RateLimitPolicy, NetiAuthorization.AdminPolicy, _devSignIn);
         FirstTimeSetup.Map(endpoints, RateLimitPolicy, RegisterRateLimitPolicy);
+        TestProvider.Map(endpoints);
         WebSignIn.Account.Map(endpoints, RateLimitPolicy, NetiAuthorization.AccountPolicy, _devSignIn);
         Authorize.Map(endpoints, _devSignIn);
     }

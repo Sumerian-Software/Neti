@@ -21,6 +21,9 @@ public static class NetiPermissions {
     public const string AccessRead = "access.read";
     public const string AccessManage = "access.manage";
     public const string SignInManage = "signin.manage";
+
+    /// <summary>Not a permission a role can hold: the action is reserved for owners.</summary>
+    public const string Owner = "owner";
     public const string RolesRead = "roles.read";
     public const string RolesManage = "roles.manage";
 
@@ -38,7 +41,7 @@ public static class NetiPermissions {
         new(ServersReconnect, "MCP servers", "Reconnect servers", "Reconnect a server on every node."),
         new(AccessRead, "Access", "See access", "See people, access groups and who can use each server."),
         new(AccessManage, "Access", "Manage access", "Change access groups, server access, tool choices and tool overrides."),
-        new(SignInManage, "Sign-in", "Manage sign-in", "Add, change and remove identity providers and who may sign in with them."),
+        new(SignInManage, "Sign-in", "See sign-in settings", "See the identity providers and who may sign in with them. Only owners can change them, since a provider decides who people are."),
         new(RolesRead, "Roles", "See roles", "See roles, who holds them and who the owners are."),
         new(RolesManage, "Roles", "Manage roles", "Create and change roles and who holds them. Anyone with this can grant themselves anything."),
     ];

@@ -75,7 +75,7 @@ internal sealed class IdentityProvider {
             var domain = email is null ? null : email[(email.LastIndexOf('@') + 1)..];
             if (email is null || !email.Contains('@', StringComparison.Ordinal)
                 || !Options.AllowedEmailDomains.Contains(domain!, StringComparer.OrdinalIgnoreCase)
-                || string.Equals(Value(principal, "email_verified"), "false", StringComparison.OrdinalIgnoreCase)) {
+                || !EmailVerified(principal)) {
                 return (null, "email_domain_not_allowed");
             }
         }
@@ -88,4 +88,12 @@ internal sealed class IdentityProvider {
     }
 
     private static string? Value(ClaimsPrincipal principal, string type) => principal.FindFirst(type)?.Value;
+
+    /// <summary>
+    /// Whether the provider vouches for the email: a standard <c>email</c> claim counts only with <c>email_verified</c> true,
+    /// since self-service providers let anyone claim any address. Other claims, such as Entra's <c>preferred_username</c>,
+    /// are issued by the directory itself.
+    /// </summary>
+    public bool EmailVerified(ClaimsPrincipal principal) =>
+        EmailClaim != "email" || string.Equals(Value(principal, "email_verified"), "true", StringComparison.OrdinalIgnoreCase);
 }

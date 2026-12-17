@@ -36,10 +36,14 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
 
     public async ValueTask<bool> CanUseServerAsync(string? subject, Guid serverId, CancellationToken cancellationToken) {
         var snapshot = await CurrentAsync(cancellationToken).ConfigureAwait(false);
-        if (!snapshot.ServerGroups.TryGetValue(serverId, out var groups)) {
-            return true;
+        if (!snapshot.ServerGroups.TryGetValue(serverId, out var access)) {
+            return false;
         }
-        return subject is not null && snapshot.GroupsOf(subject).Overlaps(groups);
+        return access.Audience switch {
+            ServerAudience.Everyone => true,
+            ServerAudience.Groups => subject is not null && snapshot.GroupsOf(subject).Overlaps(access.Groups),
+            _ => false,
+        };
     }
 
     public async ValueTask<bool> IsOfferedAsync(Guid serverId, string tool, CancellationToken cancellationToken) {
@@ -115,7 +119,7 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
             .Select(k => new ToolRule(k.Item1, k.Item2, snapshot.Choices.TryGetValue(k, out var on) ? on : null, snapshot.Overrides.GetValueOrDefault(k)))
             .ToList();
         return new GatewayAccessRules(
-            [.. snapshot.ServerGroups.Select(s => new ServerGroupRule(s.Key, [.. s.Value]))],
+            [.. snapshot.ServerGroups.Select(s => new ServerGroupRule(s.Key, s.Value.Audience, [.. s.Value.Groups]))],
             [.. snapshot.PeopleClaims.Keys.Select(subject => new MemberGroups(subject, [.. snapshot.GroupsOf(subject)])).Where(m => m.GroupIds.Count > 0)],
             [.. snapshot.Allowlist],
             tools);
@@ -164,7 +168,7 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
             var claimed = await db.Owners.AsNoTracking().Select(o => o.Subject).ToListAsync(ct).ConfigureAwait(false);
             return new Snapshot(
                 _time.GetUtcNow(),
-                servers.Where(s => s.GroupIds.Count > 0).ToFrozenDictionary(s => s.ServerId, s => (IReadOnlySet<Guid>)s.GroupIds.ToFrozenSet()),
+                servers.ToFrozenDictionary(s => s.ServerId, s => (s.Audience, (IReadOnlySet<Guid>)s.GroupIds.ToFrozenSet())),
                 servers.Where(s => s.ToolMode == ToolModes.Allowlist).Select(s => s.ServerId).ToFrozenSet(),
                 tools.Where(t => t.Enabled is not null).ToFrozenDictionary(t => (t.ServerId, t.Name), t => t.Enabled!.Value),
                 tools.Select(t => (Key: (t.ServerId, t.Name), Override: ToolOverrides.From(t))).Where(t => t.Override.IsSet)
@@ -184,7 +188,7 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
 
     private sealed record Snapshot(
         DateTimeOffset LoadedAt,
-        FrozenDictionary<Guid, IReadOnlySet<Guid>> ServerGroups,
+        FrozenDictionary<Guid, (ServerAudience Audience, IReadOnlySet<Guid> Groups)> ServerGroups,
         FrozenSet<Guid> Allowlist,
         FrozenDictionary<(Guid, string), bool> Choices,
         FrozenDictionary<(Guid, string), ToolOverride> Overrides,

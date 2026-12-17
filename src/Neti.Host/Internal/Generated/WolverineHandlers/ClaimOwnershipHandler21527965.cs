@@ -2,8 +2,10 @@
 #pragma warning disable
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Neti.Abstractions.Audit;
 using Neti.Modules.Access;
 using System.Collections.Generic;
+using Wolverine.Runtime;
 
 namespace Internal.Generated.WolverineHandlers
 {
@@ -13,17 +15,21 @@ namespace Internal.Generated.WolverineHandlers
     {
         private readonly Microsoft.Extensions.DependencyInjection.IServiceScopeFactory _serviceScopeFactory;
         private readonly Microsoft.Extensions.Logging.ILogger<Neti.Modules.Access.AccessPolicy> _loggerOfAccessPolicy;
+        private readonly Neti.Abstractions.Audit.IAuditWriter _auditWriter;
         private readonly Neti.Modules.Access.AccessPolicy _accessPolicy;
         private readonly Neti.Modules.Access.AccessStore _accessStore;
         private readonly System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> _domainEventScraperIEnumerable;
+        private readonly Wolverine.Runtime.IWolverineRuntime _wolverineRuntime;
 
-        public ClaimOwnershipHandler21527965(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory serviceScopeFactory, Microsoft.Extensions.Logging.ILogger<Neti.Modules.Access.AccessPolicy> loggerOfAccessPolicy, Neti.Modules.Access.AccessPolicy accessPolicy, Neti.Modules.Access.AccessStore accessStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable)
+        public ClaimOwnershipHandler21527965(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory serviceScopeFactory, Microsoft.Extensions.Logging.ILogger<Neti.Modules.Access.AccessPolicy> loggerOfAccessPolicy, Neti.Abstractions.Audit.IAuditWriter auditWriter, Neti.Modules.Access.AccessPolicy accessPolicy, Neti.Modules.Access.AccessStore accessStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
         {
             _serviceScopeFactory = serviceScopeFactory;
             _loggerOfAccessPolicy = loggerOfAccessPolicy;
+            _auditWriter = auditWriter;
             _accessPolicy = accessPolicy;
             _accessStore = accessStore;
             _domainEventScraperIEnumerable = domainEventScraperIEnumerable;
+            _wolverineRuntime = wolverineRuntime;
         }
 
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
@@ -49,6 +55,7 @@ namespace Internal.Generated.WolverineHandlers
 
             try
             {
+                await Neti.Host.Messaging.PermissionMiddleware.BeforeAsync(claimOwnership, _wolverineRuntime, _auditWriter, cancellation).ConfigureAwait(false);
                 Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("message.handler", "Neti.Modules.Access.ClaimOwnershipHandler");
                 Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Access.ClaimOwnershipHandler");
                 

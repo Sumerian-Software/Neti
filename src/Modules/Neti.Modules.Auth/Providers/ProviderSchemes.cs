@@ -109,6 +109,10 @@ internal static class ProviderSchemes {
             Target = provider.Name,
             Reason = context.Failure?.Message,
         }, context.HttpContext.RequestAborted).ConfigureAwait(false);
+        if (TestProvider.IsTest(context.Properties)) {
+            await TestProvider.Failed(context.HttpContext, provider, context.Failure?.Message).ExecuteAsync(context.HttpContext).ConfigureAwait(false);
+            return;
+        }
         if (FirstTimeSetup.InProgress(context.HttpContext)) {
             await FirstTimeSetup.TestFailed(context.HttpContext, provider, context.Failure?.Message).ExecuteAsync(context.HttpContext).ConfigureAwait(false);
             return;

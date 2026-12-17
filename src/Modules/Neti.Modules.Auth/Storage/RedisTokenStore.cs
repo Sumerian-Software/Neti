@@ -11,6 +11,9 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     private const string FamilyPrefix = "neti:auth:family:";
     private const string CodePrefix = "neti:auth:code:";
     private const string ConsentPrefix = "neti:auth:consent:";
+    private const string SubjectPrefix = "neti:auth:subject:";
+    private const string SubjectsKey = "neti:auth:subjects";
+    private const string SubjectMember = "s:";
 
     // Spending and replay detection must be one step, or two concurrent redemptions could both
     // miss the spent marker. Returns {1, grant} when redeemed, {2, grant} when already spent, {} when unknown.
@@ -40,7 +43,7 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         var batch = Db.CreateBatch();
         var writes = new List<Task> { batch.StringSetAsync(AccessPrefix + tokenHash, json, ttl) };
         if (family is not null) {
-            AddToFamily(batch, writes, family, InMemoryTokenStore.AccessMember(tokenHash));
+            AddToFamily(batch, writes, family, InMemoryTokenStore.AccessMember(tokenHash), grant.ExpiresAt);
         }
         batch.Execute();
         await Task.WhenAll(writes).WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -59,7 +62,7 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         var json = JsonSerializer.SerializeToUtf8Bytes(grant, AuthJsonContext.Default.RefreshGrant);
         var batch = Db.CreateBatch();
         var writes = new List<Task> { batch.StringSetAsync(RefreshPrefix + tokenHash, json, ttl) };
-        AddToFamily(batch, writes, grant, InMemoryTokenStore.RefreshMember(tokenHash));
+        AddToFamily(batch, writes, grant, InMemoryTokenStore.RefreshMember(tokenHash), grant.ExpiresAt);
         batch.Execute();
         await Task.WhenAll(writes).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -88,10 +91,13 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         var members = await Db.SetMembersAsync(familyKey).WaitAsync(cancellationToken).ConfigureAwait(false);
         var keys = new List<RedisKey>(members.Length + 1) { familyKey };
         var accessHashes = new List<string>();
+        string? subject = null;
         foreach (var member in members) {
             var value = member.ToString();
             var hash = value[2..];
-            if (value.StartsWith("a:", StringComparison.Ordinal)) {
+            if (value.StartsWith(SubjectMember, StringComparison.Ordinal)) {
+                subject = hash;
+            } else if (value.StartsWith("a:", StringComparison.Ordinal)) {
                 keys.Add(AccessPrefix + hash);
                 accessHashes.Add(hash);
             } else {
@@ -99,7 +105,24 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
             }
         }
         await Db.KeyDeleteAsync([.. keys]).WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (subject is not null) {
+            await Db.SortedSetRemoveAsync(SubjectPrefix + subject, familyId).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
         return accessHashes;
+    }
+
+    public async ValueTask<IReadOnlyList<string>> FamiliesOfAsync(string subject, CancellationToken cancellationToken) {
+        var families = await Db.SortedSetRangeByScoreAsync(SubjectPrefix + subject, time.GetUtcNow().ToUnixTimeMilliseconds(), double.PositiveInfinity,
+            Exclude.Start).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return [.. families.Select(f => f.ToString())];
+    }
+
+    public async ValueTask<IReadOnlyList<string>> SubjectsAsync(CancellationToken cancellationToken) {
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        await Db.SortedSetRemoveRangeByScoreAsync(SubjectsKey, double.NegativeInfinity, now).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var subjects = await Db.SortedSetRangeByScoreAsync(SubjectsKey, now, double.PositiveInfinity, Exclude.Start)
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+        return [.. subjects.Select(s => s.ToString())];
     }
 
     public async ValueTask StoreCodeAsync(string codeHash, AuthorizationCodeGrant grant, CancellationToken cancellationToken) {
@@ -123,10 +146,17 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         await Db.StringSetAsync(ConsentPrefix + InMemoryTokenStore.ConsentKey(subject, clientId), "1", lifetime)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
 
-    private static void AddToFamily(IBatch batch, List<Task> writes, RefreshGrant family, string member) {
+    private static void AddToFamily(IBatch batch, List<Task> writes, RefreshGrant family, string member, DateTimeOffset memberExpiresAt) {
         var key = (RedisKey)(FamilyPrefix + family.FamilyId);
-        writes.Add(batch.SetAddAsync(key, member));
+        writes.Add(batch.SetAddAsync(key, [member, SubjectMember + family.Subject]));
         writes.Add(batch.KeyExpireAsync(key, family.FamilyExpiresAt.UtcDateTime));
+
+        var subjectKey = (RedisKey)(SubjectPrefix + family.Subject);
+        var until = memberExpiresAt.ToUnixTimeMilliseconds();
+        writes.Add(batch.SortedSetAddAsync(subjectKey, family.FamilyId, until, SortedSetWhen.GreaterThan));
+        writes.Add(batch.KeyExpireAsync(subjectKey, memberExpiresAt.UtcDateTime, ExpireWhen.HasNoExpiry));
+        writes.Add(batch.KeyExpireAsync(subjectKey, memberExpiresAt.UtcDateTime, ExpireWhen.GreaterThanCurrentExpiry));
+        writes.Add(batch.SortedSetAddAsync(SubjectsKey, family.Subject, until, SortedSetWhen.GreaterThan));
     }
 
     private TimeSpan? TimeToLive(DateTimeOffset expiresAt) {

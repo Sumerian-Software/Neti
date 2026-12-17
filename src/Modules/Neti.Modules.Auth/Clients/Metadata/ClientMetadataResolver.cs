@@ -110,8 +110,9 @@ internal sealed partial class ClientMetadataResolver(
             return Failed("document client_id does not match its URL");
         }
         if (document.RedirectUris is not { Count: > 0 and <= 10 } redirects
-            || redirects.Any(r => !Uri.TryCreate(r, UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.Fragment))) {
-            return Failed("document needs 1 to 10 absolute redirect_uris");
+            || redirects.Any(r => !Uri.TryCreate(r, UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.Fragment)
+                || !AuthOptions.IsSecureOrLoopback(u))) {
+            return Failed("document needs 1 to 10 absolute redirect_uris, https or http for localhost");
         }
         if (document.TokenEndpointAuthMethod is not (null or "none")) {
             return Failed("only token_endpoint_auth_method none is supported");

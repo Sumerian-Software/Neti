@@ -20,8 +20,15 @@ internal static class NetiHost {
         builder.Services.AddProblemDetails();
         builder.Services.AddRateLimiter(o => o.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
-        builder.Services.Configure<ForwardedHeadersOptions>(o =>
-            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
+        builder.Services.Configure<ForwardedHeadersOptions>(o => {
+            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            foreach (var proxy in builder.Configuration.GetSection("Neti:ForwardedHeaders:KnownProxies").Get<string[]>() ?? []) {
+                o.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+            }
+            foreach (var network in builder.Configuration.GetSection("Neti:ForwardedHeaders:KnownNetworks").Get<string[]>() ?? []) {
+                o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+            }
+        });
 
         foreach (var module in NetiModules.All) {
             module.AddServices(builder.Services, builder.Configuration);
@@ -32,6 +39,19 @@ internal static class NetiHost {
 
         var app = builder.Build();
         app.UseForwardedHeaders();
+        app.Use(static (context, next) => {
+            if (context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/account")) {
+                context.Response.Headers.XFrameOptions = "DENY";
+                context.Response.OnStarting(static state => {
+                    var response = (HttpResponse)state;
+                    if (!response.Headers.ContainsKey("Content-Security-Policy")) {
+                        response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+                    }
+                    return Task.CompletedTask;
+                }, context.Response);
+            }
+            return next(context);
+        });
         app.UseExceptionHandler();
         app.UseAuthentication();
         app.UseAuthorization();

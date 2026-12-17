@@ -21,17 +21,25 @@ internal sealed class Ownership(IDbContextFactory<AccessDbContext> databases, Ac
         var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             var setup = await db.Setup.FirstOrDefaultAsync(s => s.Id == 1, cancellationToken).ConfigureAwait(false);
-            if (setup is not { CodeHash: not null } || setup.ExpiresAt < time.GetUtcNow() || setup.FailedAttempts >= SetupCodes.MaxAttempts) {
+            var now = time.GetUtcNow();
+            if (setup is not { CodeHash: not null } || setup.ExpiresAt < now) {
                 return (SetupCodeCheck.Unavailable, 0);
+            }
+            if (SetupCodes.IsLocked(setup, now)) {
+                return (SetupCodeCheck.Locked, 0);
             }
             if (SetupCodes.Matches(code, setup.CodeHash)) {
                 return (SetupCodeCheck.Valid, SetupCodes.MaxAttempts - setup.FailedAttempts);
             }
-            var failed = await db.Database.SqlQuery<int>(
-                $"UPDATE access.setup SET failed_attempts = failed_attempts + 1 WHERE id = 1 RETURNING failed_attempts AS \"Value\"")
-                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var windowStart = now - SetupCodes.Lockout;
+            var failed = await db.Database.SqlQuery<int>($"""
+                UPDATE access.setup
+                SET failed_attempts = CASE WHEN last_failed_at IS NULL OR last_failed_at < {windowStart} THEN 1 ELSE failed_attempts + 1 END,
+                    last_failed_at = {now}
+                WHERE id = 1 RETURNING failed_attempts AS "Value"
+                """).ToListAsync(cancellationToken).ConfigureAwait(false);
             var left = SetupCodes.MaxAttempts - failed.FirstOrDefault();
-            return left > 0 ? (SetupCodeCheck.Wrong, left) : (SetupCodeCheck.Unavailable, 0);
+            return left > 0 ? (SetupCodeCheck.Wrong, left) : (SetupCodeCheck.Locked, 0);
         }
     }
 

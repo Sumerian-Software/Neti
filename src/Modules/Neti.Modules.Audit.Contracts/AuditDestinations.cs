@@ -1,3 +1,4 @@
+using Neti.Abstractions.Security;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
@@ -49,6 +50,8 @@ public sealed record CreateAuditDestination(AuditDestinationSettings Settings, A
     string IAuditedCommand.AuditAction => "audit.destination.created";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AuditDestinationsManage;
 }
 
 /// <summary>Change a destination; its position in the trail is kept.</summary>
@@ -56,6 +59,8 @@ public sealed record UpdateAuditDestination(Guid Id, AuditDestinationSettings Se
     string IAuditedCommand.AuditAction => "audit.destination.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AuditDestinationsManage;
 }
 
 /// <summary>Remove a destination and its position in the trail.</summary>
@@ -63,6 +68,8 @@ public sealed record DeleteAuditDestination(Guid Id, AuditActor Actor) : IAudite
     string IAuditedCommand.AuditAction => "audit.destination.deleted";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AuditDestinationsManage;
 }
 
 /// <summary>Send one test event to a saved destination, outside the trail.</summary>

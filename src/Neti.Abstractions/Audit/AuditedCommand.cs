@@ -17,8 +17,14 @@ public interface IAuditedCommand {
     /// <summary>The audit action, e.g. <c>access.group.created</c>.</summary>
     string AuditAction { get; }
 
-    /// <summary>Who asked; null only for changes made by first-time setup.</summary>
+    /// <summary>Who asked; null only for changes made by first-time setup, before Neti has an owner.</summary>
     IAuditActor? AuditActor { get; }
+
+    /// <summary>
+    /// The permission the actor must hold, <see cref="Security.NetiPermissions.Owner"/> for owner-only changes, or null when
+    /// the handler checks for itself.
+    /// </summary>
+    string? RequiredPermission { get; }
 }
 
 /// <summary>What an audited command did, for the entry written after its handler runs. One per handled message.</summary>

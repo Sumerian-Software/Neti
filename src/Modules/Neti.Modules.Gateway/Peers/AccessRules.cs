@@ -6,7 +6,7 @@ using Wolverine.Runtime;
 namespace Neti.Modules.Gateway;
 
 /// <summary>
-/// The gateway's own copy of the access rules, fetched from the Access module when they change on any node, or every
+/// The gateway's own copy of the access rules, fetched from the Access module after a change on any node, or every
 /// minute. If a refresh fails the previous rules stay; with none fetched yet, calls fail rather than open restricted servers.
 /// </summary>
 public sealed class AccessRules(IWolverineRuntime runtime, TimeProvider time) : IDisposable {
@@ -21,13 +21,17 @@ public sealed class AccessRules(IWolverineRuntime runtime, TimeProvider time) : 
 
     internal void Invalidate() => _stale = true;
 
-    /// <summary>Whether the person may use the server: unlimited servers are open to everyone signed in.</summary>
+    /// <summary>Whether the person may use the server; one nobody has been given access to yet is open to nobody.</summary>
     public async ValueTask<bool> CanUseServerAsync(string? subject, Guid serverId, CancellationToken cancellationToken) {
         var rules = await CurrentAsync(cancellationToken).ConfigureAwait(false);
-        if (!rules.ServerGroups.TryGetValue(serverId, out var groups)) {
-            return true;
+        if (!rules.Servers.TryGetValue(serverId, out var server)) {
+            return false;
         }
-        return subject is not null && rules.MemberGroups.TryGetValue(subject, out var held) && held.Overlaps(groups);
+        return server.Audience switch {
+            ServerAudience.Everyone => true,
+            ServerAudience.Groups => subject is not null && rules.MemberGroups.TryGetValue(subject, out var held) && held.Overlaps(server.Groups),
+            _ => false,
+        };
     }
 
     /// <summary>Whether the tool is offered: retired tools never are; otherwise the admin's choice, or the server's default.</summary>
@@ -92,24 +96,29 @@ public sealed class AccessRules(IWolverineRuntime runtime, TimeProvider time) : 
 
     private sealed record Rules(
         DateTimeOffset FetchedAt,
-        FrozenDictionary<Guid, FrozenSet<Guid>> ServerGroups,
+        FrozenDictionary<Guid, (ServerAudience Audience, FrozenSet<Guid> Groups)> Servers,
         FrozenDictionary<string, FrozenSet<Guid>> MemberGroups,
         FrozenSet<Guid> Allowlist,
         FrozenDictionary<(Guid, string), ToolRule> Tools) {
         public static Rules From(GatewayAccessRules r, DateTimeOffset now) => new(
             now,
-            r.Servers.ToFrozenDictionary(s => s.ServerId, s => s.GroupIds.ToFrozenSet()),
+            r.Servers.ToFrozenDictionary(s => s.ServerId, s => (s.Audience, s.GroupIds.ToFrozenSet())),
             r.Members.ToFrozenDictionary(m => m.Subject, m => m.GroupIds.ToFrozenSet(), StringComparer.Ordinal),
             r.AllowlistServers.ToFrozenSet(),
             r.Tools.ToFrozenDictionary(t => (t.ServerId, t.Tool), t => t));
     }
 }
 
-/// <summary>Refreshes the gateway's copy of the access rules when they change on any node.</summary>
-public static class GatewayAccessChangedHandler {
+/// <summary>
+/// Once this node's Access module has dropped stale rules: marks the gateway's copy stale, then tells this node's clients
+/// their tools changed, so the lists they fetch next use the new rules.
+/// </summary>
+public static class GatewayAccessRulesRefreshedHandler {
     /// <summary>Wolverine handler.</summary>
-    public static void Handle(AccessChanged message, AccessRules rules) {
+    public static async Task Handle(AccessRulesRefreshed message, AccessRules rules, ClientSessions clients) {
         ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(clients);
         rules.Invalidate();
+        await clients.ToolsChangedAsync(null).ConfigureAwait(false);
     }
 }

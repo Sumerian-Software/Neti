@@ -23,6 +23,10 @@ internal sealed class ProviderRegistry {
 
     public IReadOnlyList<IdentityProvider> Configured => _configured;
 
+    /// <summary>A non-dev provider by name, switched on or off, for an administrator's test sign-in only.</summary>
+    public IdentityProvider? FindForTest(string name) =>
+        _configured.FirstOrDefault(p => p.Name == name && !p.IsDev) ?? (_dynamic.FindForTest(name) is { } added ? IdentityProvider.From(added) : null);
+
     public IdentityProvider? Find(string? name) {
         if (name is null) {
             return null;

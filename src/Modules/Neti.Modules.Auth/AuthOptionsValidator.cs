@@ -7,6 +7,8 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
         GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.ClientCredentials,
     };
 
+    private const string ClientSubjectPrefix = "client";
+
     public ValidateOptionsResult Validate(string? name, AuthOptions options) {
         var errors = new List<string>();
         var s = AuthOptions.Section;
@@ -39,6 +41,9 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
             if (c.GrantTypes.Contains(GrantTypes.ClientCredentials) && !confidential) {
                 errors.Add($"{at}: client_credentials needs a SecretHash");
             }
+            if (!string.IsNullOrWhiteSpace(c.Subject) && !c.Subject.StartsWith(ClientSubjectPrefix + ":", StringComparison.Ordinal)) {
+                errors.Add($"{at}:Subject must start with 'client:' so a client can never act as a person");
+            }
             if (c.GrantTypes.Contains(GrantTypes.AuthorizationCode)) {
                 if (c.RedirectUris.Count == 0) {
                     errors.Add($"{at}: authorization_code needs at least one RedirectUris entry");
@@ -62,8 +67,8 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
         for (var i = 0; i < options.Providers.Count; i++) {
             var p = options.Providers[i];
             var at = $"{AuthOptions.Section}:Providers:{i}";
-            if (!IsName(p.Name) || p.Name == IdentityProvider.DevName || !names.Add(p.Name)) {
-                errors.Add($"{at}:Name must be unique, 1-32 lowercase letters, digits or dashes, and not '{IdentityProvider.DevName}'");
+            if (!IsName(p.Name) || p.Name is IdentityProvider.DevName or ClientSubjectPrefix || !names.Add(p.Name)) {
+                errors.Add($"{at}:Name must be unique, 1-32 lowercase letters, digits or dashes, and not '{IdentityProvider.DevName}' or '{ClientSubjectPrefix}'");
             }
             if (string.IsNullOrWhiteSpace(p.ClientId)) {
                 errors.Add($"{at}:ClientId is required");

@@ -1,3 +1,4 @@
+using Neti.Abstractions.Security;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
@@ -66,6 +67,8 @@ public sealed record CreateMcpServer(string Name, string? DisplayName, Uri Url, 
     string IAuditedCommand.AuditAction => "registry.server.created";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ServersManage;
 }
 
 /// <summary>Change a server. Fails if it changed since <c>Version</c> was read.</summary>
@@ -74,6 +77,8 @@ public sealed record UpdateMcpServer(
     string IAuditedCommand.AuditAction => "registry.server.updated";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ServersManage;
 }
 
 /// <summary>Remove a server.</summary>
@@ -81,6 +86,8 @@ public sealed record DeleteMcpServer(Guid Id, Actor Actor) : IAuditedCommand {
     string IAuditedCommand.AuditAction => "registry.server.deleted";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.ServersManage;
 }
 
 /// <summary>Outcome of a registry command.</summary>

@@ -21,7 +21,7 @@
                     <b>Add your first MCP server</b>
                 </div>
                 @if (ServerDone) {
-                    <MudText Typo="Typo.body2" Class="ml-7">@_servers @(_servers == 1 ? "server is" : "servers are") registered. Limit sensitive ones to groups from MCP servers → Access and tools.</MudText>
+                    <MudText Typo="Typo.body2" Class="ml-7">@_servers @(_servers == 1 ? "server is" : "servers are") registered. New servers are open to nobody until you choose who can use them, under MCP servers → Access and tools.</MudText>
                 } else {
                     <MudText Typo="Typo.body2" Class="ml-7">Neti offers each server's tools to signed-in people as <code>&lt;server&gt;__&lt;tool&gt;</code>.</MudText>
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="ml-7 mt-1" Href="/admin/servers?add=1">Add a server</MudButton>

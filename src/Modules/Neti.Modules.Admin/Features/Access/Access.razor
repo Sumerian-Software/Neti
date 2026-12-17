@@ -190,11 +190,13 @@
 
     private async Task OpenPersonAsync(PersonInfo person) {
         var groups = person.GroupIds.ToHashSet();
-        var usable = _servers.Where(s => _serverAccess.FirstOrDefault(a => a.ServerId == s.Id) is not { GroupIds.Count: > 0 } a || a.GroupIds.Any(groups.Contains))
+        var usable = _servers.Where(s => _serverAccess.FirstOrDefault(a => a.ServerId == s.Id) is { } a
+                && (a.Audience == ServerAudience.Everyone || (a.Audience == ServerAudience.Groups && a.GroupIds.Any(groups.Contains))))
             .Select(s => s.Name).Order().ToList();
         await Dialogs.ShowAsync<PersonDialog>(person.Name ?? person.Subject, new DialogParameters<PersonDialog> {
             { d => d.Person, person }, { d => d.Groups, [.. person.GroupIds.Select(GroupName)] },
             { d => d.Permissions, _permissions.GetValueOrDefault(person.Subject) }, { d => d.Servers, usable },
+            { d => d.CanManage, CanManage }, { d => d.Actor, CanManage ? await ActorAsync() : null },
         }, NetiDialogs.Options());
     }
 

@@ -67,8 +67,8 @@ public sealed record GetGatewayAccessRules;
 public sealed record GatewayAccessRules(
     IReadOnlyList<ServerGroupRule> Servers, IReadOnlyList<MemberGroups> Members, IReadOnlyList<Guid> AllowlistServers, IReadOnlyList<ToolRule> Tools);
 
-/// <summary>The groups a server is limited to.</summary>
-public sealed record ServerGroupRule(Guid ServerId, IReadOnlyList<Guid> GroupIds);
+/// <summary>Who may use a server; a server missing from the rules is open to nobody.</summary>
+public sealed record ServerGroupRule(Guid ServerId, ServerAudience Audience, IReadOnlyList<Guid> GroupIds);
 
 /// <summary>The groups a person is in.</summary>
 public sealed record MemberGroups(string Subject, IReadOnlyList<Guid> GroupIds);
@@ -81,3 +81,9 @@ public sealed record ServerToolsSeen(Guid ServerId, IReadOnlyList<SeenTool> Tool
 
 /// <summary>A tool a server listed.</summary>
 public sealed record SeenTool(string Name, string? Description);
+
+/// <summary>
+/// Published on each node once its Access module has dropped access rules a change made stale, so a copy fetched from
+/// now on is current. The gateway refreshes its copy on this, not on <see cref="AccessChanged"/>, which could arrive first.
+/// </summary>
+public sealed record AccessRulesRefreshed;

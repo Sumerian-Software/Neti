@@ -8,6 +8,7 @@ COPY src/Modules/Neti.Modules.Access/*.csproj src/Modules/Neti.Modules.Access/pa
 COPY src/Modules/Neti.Modules.Access.Contracts/*.csproj src/Modules/Neti.Modules.Access.Contracts/packages.lock.json src/Modules/Neti.Modules.Access.Contracts/
 COPY src/Modules/Neti.Modules.Audit/*.csproj src/Modules/Neti.Modules.Audit/packages.lock.json src/Modules/Neti.Modules.Audit/
 COPY src/Modules/Neti.Modules.Auth/*.csproj src/Modules/Neti.Modules.Auth/packages.lock.json src/Modules/Neti.Modules.Auth/
+COPY src/Modules/Neti.Modules.Auth.Contracts/*.csproj src/Modules/Neti.Modules.Auth.Contracts/packages.lock.json src/Modules/Neti.Modules.Auth.Contracts/
 COPY src/Modules/Neti.Modules.Connections/*.csproj src/Modules/Neti.Modules.Connections/packages.lock.json src/Modules/Neti.Modules.Connections/
 COPY src/Modules/Neti.Modules.Connections.Contracts/*.csproj src/Modules/Neti.Modules.Connections.Contracts/packages.lock.json src/Modules/Neti.Modules.Connections.Contracts/
 COPY src/Modules/Neti.Modules.PromptSecurity/*.csproj src/Modules/Neti.Modules.PromptSecurity/packages.lock.json src/Modules/Neti.Modules.PromptSecurity/

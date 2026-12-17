@@ -23,6 +23,7 @@ public sealed partial class DynamicProviders : IDisposable {
     private readonly HashSet<string> _configured;
     private readonly SemaphoreSlim _reload = new(1, 1);
     private ConcurrentDictionary<string, ProviderOptions> _current = new(StringComparer.Ordinal);
+    private ConcurrentDictionary<string, ProviderOptions> _testable = new(StringComparer.Ordinal);
 
     internal DynamicProviders(IDbContextFactory<AuthDbContext> databases, ISecretProtector protector, IAuthenticationSchemeProvider schemes,
         IOptionsMonitorCache<OpenIdConnectOptions> optionsCache, IOptions<AuthOptions> auth, ILogger<DynamicProviders> logger) {
@@ -39,11 +40,14 @@ public sealed partial class DynamicProviders : IDisposable {
 
     internal IReadOnlyCollection<ProviderOptions> All => [.. _current.Values.OrderBy(p => p.Name, StringComparer.Ordinal)];
 
+    /// <summary>A provider set up in the admin interface, switched on or off, for a test sign-in by an administrator.</summary>
+    internal ProviderOptions? FindForTest(string name) => _testable.GetValueOrDefault(name);
+
     internal bool IsConfigured(string name) => _configured.Contains(name);
 
     internal bool TryGetByScheme(string scheme, out ProviderOptions options) {
         var name = scheme.StartsWith("neti.idp.", StringComparison.Ordinal) ? scheme["neti.idp.".Length..] : scheme;
-        return _current.TryGetValue(name, out options!);
+        return _testable.TryGetValue(name, out options!);
     }
 
     internal static string SecretContext(string name) => $"auth.provider.secret:{name}";
@@ -54,7 +58,7 @@ public sealed partial class DynamicProviders : IDisposable {
             var db = await _databases.CreateDbContextAsync(ct).ConfigureAwait(false);
             List<ProviderRecord> records;
             await using (db.ConfigureAwait(false)) {
-                records = await db.Providers.AsNoTracking().Where(p => p.Enabled).ToListAsync(ct).ConfigureAwait(false);
+                records = await db.Providers.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             }
             var next = new ConcurrentDictionary<string, ProviderOptions>(StringComparer.Ordinal);
             foreach (var record in records.Where(r => !_configured.Contains(r.Name))) {
@@ -65,7 +69,9 @@ public sealed partial class DynamicProviders : IDisposable {
                     LogSecretUnreadable(_logger, ex, record.Name);
                 }
             }
-            foreach (var name in _current.Keys.Union(next.Keys)) {
+            var enabled = new ConcurrentDictionary<string, ProviderOptions>(
+                next.Where(p => records.Any(r => r.Name == p.Key && r.Enabled)), StringComparer.Ordinal);
+            foreach (var name in _testable.Keys.Union(next.Keys)) {
                 var scheme = $"neti.idp.{name}";
                 _schemes.RemoveScheme(scheme);
                 _optionsCache.TryRemove(scheme);
@@ -73,7 +79,8 @@ public sealed partial class DynamicProviders : IDisposable {
                     _schemes.AddScheme(new AuthenticationScheme(scheme, options.DisplayName, typeof(OpenIdConnectHandler)));
                 }
             }
-            _current = next;
+            _testable = next;
+            _current = enabled;
         } finally {
             _reload.Release();
         }

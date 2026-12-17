@@ -4,18 +4,18 @@ using Neti.Modules.Access;
 
 namespace Internal.Generated.WolverineHandlers
 {
-    // START: AccessChangedHandlerHandler59172501
+    // START: AccessChangedHandler634879736
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
-    public sealed class AccessChangedHandlerHandler59172501 : Wolverine.Runtime.Handlers.MessageHandler
+    public sealed class AccessChangedHandler634879736 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Access.AccessPolicy _accessPolicy;
 
-        public AccessChangedHandlerHandler59172501(Neti.Modules.Access.AccessPolicy accessPolicy)
+        public AccessChangedHandler634879736(Neti.Modules.Access.AccessPolicy accessPolicy)
         {
             _accessPolicy = accessPolicy;
         }
 
-        public override System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
+        public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
         {
             // The actual message body
             var accessChanged = (Neti.Modules.Access.Contracts.AccessChanged)context.Envelope.Message;
@@ -24,13 +24,15 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Access.AccessChangedHandler");
             
             // The actual message execution
-            Neti.Modules.Access.AccessChangedHandler.Handle(accessChanged, _accessPolicy);
+            var outgoing1 = Neti.Modules.Access.AccessChangedHandler.Handle(accessChanged, _accessPolicy);
 
-            return System.Threading.Tasks.Task.CompletedTask;
+            
+            // Outgoing, cascaded message
+            await context.EnqueueCascadingAsync(outgoing1).ConfigureAwait(false);
         }
     }
 
-    // END: AccessChangedHandlerHandler59172501
+    // END: AccessChangedHandler634879736
     
     
 }

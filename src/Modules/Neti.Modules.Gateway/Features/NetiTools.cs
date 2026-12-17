@@ -53,7 +53,7 @@ internal static class NetiTools {
             """{"type":"object","properties":{}}""",
             async c => await c.Service<AuditClient>().ListExportsAsync(c.Ct).ConfigureAwait(false)),
         new("list_servers", NetiPermissions.ServersRead,
-            "The MCP servers behind Neti: enabled, how Neti authenticates, health on this node, and who may use them.",
+            "The MCP servers behind Neti: enabled, how Neti authenticates, health over the last hour across all nodes, and who may use them.",
             """{"type":"object","properties":{}}""",
             ListServersAsync),
         new("list_tools", NetiPermissions.ServersRead,
@@ -156,14 +156,21 @@ internal static class NetiTools {
 
     private static async ValueTask<object> ListServersAsync(Context c) {
         var servers = await c.Service<RegistryClient>().ListAsync(c.Ct).ConfigureAwait(false);
-        var health = c.Service<IServerHealth>().Snapshot();
+        var health = (await c.Service<AuditClient>().ServerHealthAsync([.. servers.Where(s => s.Enabled).Select(s => s.Name)], c.Ct).ConfigureAwait(false))
+            .ToDictionary(h => h.Server, StringComparer.Ordinal);
         var showAccess = c.Held.Has(NetiPermissions.AccessRead);
         var access = showAccess ? (await c.Service<AccessClient>().ListServersAsync(c.Ct).ConfigureAwait(false)).ToDictionary(a => a.ServerId) : [];
         var groups = showAccess ? (await c.Service<AccessClient>().ListGroupsAsync(c.Ct).ConfigureAwait(false)).ToDictionary(g => g.Id, g => g.Name) : [];
         return servers.Select(s => new {
             s.Name, s.DisplayName, url = s.Url.GetLeftPart(UriPartial.Path), s.Enabled, auth = s.Auth.Mode.ToString(),
-            health = health.GetValueOrDefault(s.Name) is { } h ? new { state = h.State.ToString(), h.LastSuccessAt, h.LastError, h.ConsecutiveFailures, node = h.Node } : null,
-            whoCanUse = !showAccess ? null : access.GetValueOrDefault(s.Id) is { GroupIds.Count: > 0 } a ? string.Join(", ", a.GroupIds.Select(id => groups.GetValueOrDefault(id, "unknown"))) : "everyone",
+            health = health.GetValueOrDefault(s.Name) is { } h
+                ? new { state = h.Failing ? "Failing" : h.Calls == 0 ? "NoRecentCalls" : "Healthy", callsLastHour = h.Calls, serverFailuresLastHour = h.ServerFailures, h.LastCallAt, h.LastFailure }
+                : null,
+            whoCanUse = !showAccess ? null : access.GetValueOrDefault(s.Id) switch {
+                { Audience: ServerAudience.Everyone } => "everyone",
+                { Audience: ServerAudience.Groups } a => string.Join(", ", a.GroupIds.Select(id => groups.GetValueOrDefault(id, "unknown"))),
+                _ => "nobody yet",
+            },
             toolMode = !showAccess ? null : (access.GetValueOrDefault(s.Id)?.Mode ?? ToolMode.AllowAll).ToString(),
         });
     }

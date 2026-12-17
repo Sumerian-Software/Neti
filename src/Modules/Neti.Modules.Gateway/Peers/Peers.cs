@@ -94,6 +94,10 @@ public sealed class AuditClient(IWolverineRuntime runtime) {
         }
     }
 
+    /// <summary>Each server's health over the last hour, as every node recorded it.</summary>
+    public async ValueTask<IReadOnlyList<ServerCallHealth>> ServerHealthAsync(IReadOnlyList<string> servers, CancellationToken cancellationToken) =>
+        (await Bus.InvokeAsync<ServerHealthReport>(new GetServerHealth(servers), cancellationToken).ConfigureAwait(false)).Items;
+
     /// <summary>Each destination's delivery state.</summary>
     public async ValueTask<IReadOnlyList<AuditExportState>> ListExportsAsync(CancellationToken cancellationToken) =>
         (await Bus.InvokeAsync<AuditExports>(new ListAuditExports(), cancellationToken).ConfigureAwait(false)).Items;

@@ -26,6 +26,12 @@ public interface ITokenStore {
     /// <summary>Removes every token of a family and returns the access token hashes removed.</summary>
     ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken);
 
+    /// <summary>The families of a subject that still hold an unexpired token.</summary>
+    ValueTask<IReadOnlyList<string>> FamiliesOfAsync(string subject, CancellationToken cancellationToken);
+
+    /// <summary>Every subject with a family that still holds an unexpired token.</summary>
+    ValueTask<IReadOnlyList<string>> SubjectsAsync(CancellationToken cancellationToken);
+
     /// <summary>Stores an authorization code until it expires.</summary>
     ValueTask StoreCodeAsync(string codeHash, AuthorizationCodeGrant grant, CancellationToken cancellationToken);
 

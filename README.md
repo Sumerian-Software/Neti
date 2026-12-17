@@ -55,10 +55,10 @@ People whose roles allow it also get Neti's own read-only tools through `/mcp`, 
 
 ## Access
 
-By default everyone who can sign in may use every enabled server and every tool. Administrators narrow that on the admin **Access** page and on each server's **Access** dialog:
+A new server is open to nobody until an administrator chooses who may use it, on each server's **Access** dialog (the dialog opens straight after adding a server). Groups are managed on the admin **Access** page:
 
 - **Access groups.** A group's members are listed people, or anyone whose identity provider sends a matching claim (for example `groups = <Entra group id>`). Neti records each person and the claims named by the provider's `GroupClaims` (default `groups` and `roles`) at every sign-in, so a change at the provider applies from the person's next sign-in. A change in Neti applies within seconds.
-- **Who can use a server.** Everyone, or only members of chosen groups. Other people don't see its tools, and their calls are refused and audited as `Denied` (`server_not_allowed`). A group that is a server's only group can't be deleted, so a server is never opened by accident.
+- **Who can use a server.** Nobody yet, only members of chosen groups, or everyone who can sign in. Other people don't see its tools, and their calls are refused and audited as `Denied` (`server_not_allowed`). A group that is a server's only group can't be deleted, so a server is never opened by accident.
 - **Which tools a server offers.** In *allow all* mode, every tool is offered unless switched off. In *allowlist* mode, only tools switched on are offered, so a tool a server adds later stays hidden until an administrator approves it. Neti records each server's tools as clients list them. Calls to a tool that isn't offered are refused and audited (`tool_not_offered`).
 
 - **What clients see of a tool.** An administrator can give a tool a different title or description, or set its read-only and destructive hints, which clients use to decide when to ask before running it. Replacing a description also replaces anything a server hid in it. A tool can be retired: it is hidden, and a call to it is answered with the administrator's note (audited as `tool_retired`) without reaching the server.

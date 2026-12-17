@@ -27,6 +27,7 @@ services:
     image: neti:local
     command: ["migrate"]
     environment:
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       Neti__Auth__Issuer: ${NETI_ISSUER:-http://localhost:8080}
       ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
     depends_on:

@@ -34,8 +34,17 @@ Self-hosted and open source: each MSP runs its own Neti in front of its own tool
 
 ## Capabilities and Constraints
 
-- **Built:** OAuth 2 authorization server for MCP clients (static clients, dynamic registration, client metadata documents); sign-in through any OIDC provider; registry of backend MCP servers with no auth, a shared API key, or per-user OAuth; per-technician connections with encrypted, refreshed tokens; a gateway that merges tools as `<server>__<tool>` and notifies clients when their tools change; an audit log with export.
-- **Admin UI pages:** Dashboard, MCP servers, Audit log (with export status), and Prompt security. Prompt security is a mockup with sample data and isn't wired to a backend yet.
+- **Built:**
+  - OAuth 2 authorization server for MCP clients: static clients, dynamic registration and client metadata documents.
+  - Sign-in through any OIDC provider, with providers configured or added in the admin UI (Entra, Google Workspace and generic OIDC presets).
+  - A guided first-time setup, gated by a one-time code from the log.
+  - A registry of backend MCP servers with no auth, a shared API key, or per-user OAuth.
+  - Per-technician connections with encrypted, refreshed tokens.
+  - A gateway that merges tools as `<server>__<tool>`, applies access groups and per-tool policy, and notifies clients when their tools change.
+  - Prompt security that scans arguments, results and tool descriptions in Monitor or Enforce mode.
+  - Roles and permissions, owners, and Neti's own read-only MCP tools.
+  - An append-only audit log, written automatically for admin changes, with downloads and exporters.
+- **Admin UI pages:** Dashboard, MCP servers, Access, Sign-in, Roles, Prompt security, and Audit log (with destinations and export status).
 - **Stack:** .NET, Blazor Interactive Server with MudBlazor for the admin UI. The sign-in, consent and account pages are server-rendered HTML outside the Blazor app.
 - **Desktop-first:** designed for wide screens at a desk. Phones only need to work.
 - **No external assets:** the UI loads nothing from CDNs or third parties. Fonts and scripts are served by Neti, for locked-down networks.

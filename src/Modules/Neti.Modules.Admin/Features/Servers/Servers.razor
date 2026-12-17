@@ -66,7 +66,11 @@
                     <MudText Typo="Typo.caption">hidden</MudText>
                 } else {
                     var access = _access.GetValueOrDefault(context.Id);
-                    @(access is { GroupIds.Count: > 0 } ? string.Join(", ", access.GroupIds.Select(id => _groupNames.GetValueOrDefault(id, "unknown"))) : "Everyone")
+                    @if (access is null || access.Audience == ServerAudience.Nobody) {
+                        <MudText Typo="Typo.body2" Inline="true" Color="Color.Warning">Nobody yet</MudText>
+                    } else {
+                        @(access.Audience == ServerAudience.Everyone ? "Everyone" : string.Join(", ", access.GroupIds.Select(id => _groupNames.GetValueOrDefault(id, "unknown"))))
+                    }
                     @if (access?.Mode == ToolMode.Allowlist) {
                         <MudText Typo="Typo.caption" Class="d-block">approved tools only</MudText>
                     }
@@ -253,7 +257,11 @@
         var dialog = await Dialogs.ShowAsync<ServerDialog>("Add MCP server", NetiDialogs.Options(MaxWidth.Medium));
         if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
             var actor = await ActorAsync();
-            await RunAsync(new CreateMcpServer(form.Name, form.DisplayName, form.ParsedUrl, form.Auth, actor), $"Added {form.Name}.");
+            var added = await RunAsync(new CreateMcpServer(form.Name, form.DisplayName, form.ParsedUrl, form.Auth, actor),
+                $"Added {form.Name}. Nobody can use it until you choose who.");
+            if (added && Can(NetiPermissions.AccessManage) && _servers?.FirstOrDefault(s => s.Name == form.Name) is { } server) {
+                await AccessAsync(server);
+            }
         }
     }
 
@@ -306,10 +314,11 @@
         await RunAsync(new DeleteMcpServer(server.Id, actor), $"Deleted {server.Name}.");
     }
 
-    private async Task RunAsync(object command, string success) {
+    private async Task<bool> RunAsync(object command, string success) {
         var result = await Bus.InvokeAsync<RegistryResult>(command);
         Snackbar.Add(result.Succeeded ? success : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
         await LoadAsync();
         StateHasChanged();
+        return result.Succeeded;
     }
 }

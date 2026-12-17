@@ -42,11 +42,7 @@ internal static partial class ProviderRules {
             claims.Add(new(provider.EmailClaim, shown));
         }
         var (user, refusal) = provider.Admit(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, name)));
-        var why = refusal switch {
-            "email_domain_not_allowed" => "your email's domain isn't on the list",
-            { } r when r.StartsWith("missing_claim:", StringComparison.Ordinal) => $"your sign-in doesn't carry the {r["missing_claim:".Length..]} it requires",
-            _ => "your account doesn't meet them",
-        };
+        var why = TestProvider.Refusal(refusal);
         return user is null ? $"These rules would turn your own account away: {why}. Change them so your account still meets them." : null;
     }
 
@@ -59,6 +55,9 @@ internal static partial class ProviderRules {
     public static string? Invalid(SignInProviderDraft d, bool isNew, bool hasStoredSecret, bool protectorAvailable) {
         if (!NamePattern().IsMatch(d.Name)) {
             return "The name must be 1-32 lowercase letters, digits or dashes; it becomes part of people's ids and the redirect URI.";
+        }
+        if (d.Name is "client" or "dev") {
+            return $"\"{d.Name}\" is reserved; choose another name.";
         }
         if (string.IsNullOrWhiteSpace(d.DisplayName) || d.DisplayName.Trim().Length > 100) {
             return "Give the provider a display name of up to 100 characters; people see it on the sign-in page.";

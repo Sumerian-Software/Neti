@@ -10,7 +10,13 @@ public static class SetServerGroupsHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(
         SetServerGroups command, AccessDbContext db, AccessStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
-        var wanted = command.GroupIds.Distinct().ToList();
+        if (!Enum.IsDefined(command.Audience)) {
+            return audit.Refuse("Choose who may use the server.");
+        }
+        var wanted = command.Audience == ServerAudience.Groups ? command.GroupIds.Distinct().ToList() : [];
+        if (command.Audience == ServerAudience.Groups && wanted.Count == 0) {
+            return audit.Refuse("Choose at least one group, or another option.");
+        }
         var names = await db.Groups.Where(g => wanted.Contains(g.Id)).OrderBy(g => g.Name).Select(g => g.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
         if (names.Count != wanted.Count) {
             return audit.Refuse("One of those groups no longer exists; reload and try again.");
@@ -19,14 +25,19 @@ public static class SetServerGroupsHandler {
         if (record is null) {
             record = new ServerAccessRecord { ServerId = command.ServerId };
             db.Servers.Add(record);
-        } else if (record.GroupIds.Order().SequenceEqual(wanted.Order())) {
+        } else if (record.Audience == command.Audience && record.GroupIds.Order().SequenceEqual(wanted.Order())) {
             audit.Unchanged();
             return AccessResult.Ok();
         }
         record.GroupIds = wanted;
+        record.Audience = command.Audience;
         record.UpdatedAt = store.Time.GetUtcNow();
         record.UpdatedBy = AccessChanges.Who(command.Actor);
-        audit.Changed(command.ServerName, names.Count == 0 ? "everyone" : string.Join(", ", names));
+        audit.Changed(command.ServerName, command.Audience switch {
+            ServerAudience.Everyone => "everyone",
+            ServerAudience.Groups => string.Join(", ", names),
+            _ => "nobody",
+        });
         await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         return AccessResult.Ok();
     }
@@ -77,5 +88,9 @@ public static class SetServerToolsHandler {
 /// <summary>Reloads this node's access rules after a change on any node.</summary>
 public static class AccessChangedHandler {
     /// <summary>Wolverine handler.</summary>
-    public static void Handle(AccessChanged message, AccessPolicy policy) => policy.Invalidate();
+    public static AccessRulesRefreshed Handle(AccessChanged message, AccessPolicy policy) {
+        ArgumentNullException.ThrowIfNull(policy);
+        policy.Invalidate();
+        return new AccessRulesRefreshed();
+    }
 }

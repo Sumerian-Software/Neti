@@ -21,7 +21,7 @@ public static partial class ClaimOwnershipHandler {
         var setup = await db.Setup.FirstOrDefaultAsync(s => s.Id == 1, cancellationToken).ConfigureAwait(false);
         if (await db.Owners.AnyAsync(cancellationToken).ConfigureAwait(false)
             || setup is not { CodeHash: not null } || setup.ExpiresAt < store.Time.GetUtcNow()
-            || setup.FailedAttempts >= SetupCodes.MaxAttempts || !SetupCodes.Matches(command.Code, setup.CodeHash)) {
+            || SetupCodes.IsLocked(setup, store.Time.GetUtcNow()) || !SetupCodes.Matches(command.Code, setup.CodeHash)) {
             audit.Unchanged();
             return false;
         }

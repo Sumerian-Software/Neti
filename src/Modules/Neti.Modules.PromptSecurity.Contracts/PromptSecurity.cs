@@ -1,3 +1,4 @@
+using Neti.Abstractions.Security;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
@@ -165,6 +166,8 @@ public sealed record SetScanMode(ScanMode Mode, string? Reason, ScanActor Actor)
     string IAuditedCommand.AuditAction => "promptsecurity.mode.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Set what happens when the scanner fails. Letting calls through needs a reason.</summary>
@@ -172,6 +175,8 @@ public sealed record SetScanFailMode(ScanFailMode FailMode, string? Reason, Scan
     string IAuditedCommand.AuditAction => "promptsecurity.failmode.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Set or clear a server's own mode. A reason is required when it weakens scanning.</summary>
@@ -179,6 +184,8 @@ public sealed record SetServerScanMode(Guid ServerId, string Server, ScanMode? M
     string IAuditedCommand.AuditAction => "promptsecurity.server_mode.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>A rule's settings in a save.</summary>
@@ -189,6 +196,8 @@ public sealed record SaveScanRules(IReadOnlyList<ScanRuleSetting> Rules, ScanAct
     string IAuditedCommand.AuditAction => "promptsecurity.rules.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Add a custom rule.</summary>
@@ -196,6 +205,8 @@ public sealed record CreateCustomRule(CustomRuleDraft Rule, ScanActor Actor) : I
     string IAuditedCommand.AuditAction => "promptsecurity.custom_rule.created";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Change a custom rule.</summary>
@@ -203,6 +214,8 @@ public sealed record UpdateCustomRule(string Id, CustomRuleDraft Rule, ScanActor
     string IAuditedCommand.AuditAction => "promptsecurity.custom_rule.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Remove a custom rule and its exceptions. Its detections are kept.</summary>
@@ -210,6 +223,8 @@ public sealed record DeleteCustomRule(string Id, ScanActor Actor) : IAuditedComm
     string IAuditedCommand.AuditAction => "promptsecurity.custom_rule.deleted";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Move detections to a triage status.</summary>
@@ -217,6 +232,8 @@ public sealed record SetDetectionStatus(IReadOnlyList<Guid> Ids, DetectionStatus
     string IAuditedCommand.AuditAction => "promptsecurity.detection.triaged";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecurityDetectionsTriage;
 }
 
 /// <summary>Allow a detection's exact match for its rule on its server for a number of days.</summary>
@@ -224,6 +241,8 @@ public sealed record CreateScanAllowance(Guid DetectionId, int Days, string Reas
     string IAuditedCommand.AuditAction => "promptsecurity.allowance.created";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Remove an allowance.</summary>
@@ -231,6 +250,8 @@ public sealed record RemoveScanAllowance(Guid Id, ScanActor Actor) : IAuditedCom
     string IAuditedCommand.AuditAction => "promptsecurity.allowance.removed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.SecuritySettingsManage;
 }
 
 /// <summary>Outcome of a prompt security command.</summary>

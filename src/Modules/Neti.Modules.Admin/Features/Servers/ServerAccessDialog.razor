@@ -13,17 +13,18 @@
             <ReadOnlyNote Permission="@NetiPermissions.AccessManage" />
         }
         <MudText Typo="Typo.subtitle2" HtmlTag="h3">Who can use it</MudText>
-        <MudRadioGroup T="bool" @bind-Value="_restricted" Disabled="!CanManage" Class="mb-1">
+        <MudRadioGroup T="ServerAudience" @bind-Value="_audience" Disabled="!CanManage" Class="mb-1">
             <div class="d-flex flex-column">
-                <MudRadio T="bool" Value="false" Color="Color.Primary">Everyone who can sign in</MudRadio>
-                <MudRadio T="bool" Value="true" Color="Color.Primary" Disabled="_groups.Count == 0">Only these groups</MudRadio>
+                <MudRadio T="ServerAudience" Value="ServerAudience.Nobody" Color="Color.Primary">Nobody yet</MudRadio>
+                <MudRadio T="ServerAudience" Value="ServerAudience.Groups" Color="Color.Primary" Disabled="_groups.Count == 0">Only these groups</MudRadio>
+                <MudRadio T="ServerAudience" Value="ServerAudience.Everyone" Color="Color.Primary">Everyone who can sign in</MudRadio>
             </div>
         </MudRadioGroup>
         @if (_groups.Count == 0) {
             <MudText Typo="Typo.caption" Class="d-block mb-3 ml-8">
                 There are no groups yet. <MudLink Href="/admin/access" Typo="Typo.caption" Underline="Underline.Always">Add a group on Access</MudLink>, then come back to limit this server to it.
             </MudText>
-        } else if (_restricted) {
+        } else if (_audience == ServerAudience.Groups) {
             <MudSelect T="Guid" Label="Groups" MultiSelection="true" @bind-SelectedValues="_selectedGroups" Variant="Variant.Outlined" Class="mb-3 ml-8" Disabled="!CanManage"
                        ToStringFunc="@(id => _groups.FirstOrDefault(g => g.Id == id)?.Name ?? "")" HelperText="Everyone else doesn't see its tools, and their calls are refused and audited.">
                 @foreach (var group in _groups) {
@@ -139,7 +140,7 @@
 
     private IReadOnlyList<AccessGroupInfo> _groups = [];
     private IReadOnlyList<ToolInfo>? _tools;
-    private bool _restricted;
+    private ServerAudience _audience;
     private IReadOnlyCollection<Guid> _selectedGroups = [];
     private ToolMode _mode;
     private Dictionary<string, bool> _choices = [];
@@ -152,7 +153,7 @@
     protected override async Task OnInitializedAsync() {
         _groups = await Access.ListGroupsAsync(CancellationToken.None);
         var settings = (await Access.ListServersAsync(CancellationToken.None)).FirstOrDefault(s => s.ServerId == Server.Id);
-        _restricted = settings is { GroupIds.Count: > 0 };
+        _audience = settings?.Audience ?? ServerAudience.Nobody;
         _selectedGroups = [.. settings?.GroupIds ?? []];
         _mode = settings?.Mode ?? ToolMode.AllowAll;
         _tools = await Access.ListToolsAsync(Server.Id, CancellationToken.None);
@@ -188,9 +189,9 @@
 
     private async Task SaveAsync() {
         _error = null;
-        var groups = _restricted ? _selectedGroups.ToList() : [];
-        if (_restricted && groups.Count == 0) {
-            _error = "Pick at least one group, or choose everyone.";
+        var groups = _audience == ServerAudience.Groups ? _selectedGroups.ToList() : [];
+        if (_audience == ServerAudience.Groups && groups.Count == 0) {
+            _error = "Pick at least one group, or choose another option.";
             return;
         }
         var retiring = _pending.Where(p => p.Value.Retired && _tools!.First(t => t.Name == p.Key).Override.Retired == false).Select(p => p.Key).ToList();
@@ -210,7 +211,7 @@
         }
         _saving = true;
         try {
-            var result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(Server.Id, Server.Name, groups, Actor));
+            var result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(Server.Id, Server.Name, _audience, groups, Actor));
             if (result.Succeeded) {
                 result = await Bus.InvokeAsync<AccessResult>(new SetServerTools(Server.Id, Server.Name, _mode, choices, Actor));
             }

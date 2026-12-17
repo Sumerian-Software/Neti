@@ -66,3 +66,18 @@ public sealed record ListAuditDestinations;
 
 /// <summary>The configured destinations.</summary>
 public sealed record AuditDestinationList(IReadOnlyList<AuditDestinationInfo> Items);
+
+/// <summary>
+/// Each server's health read from the audit trail over the last hour, so every node agrees and a restart forgets nothing.
+/// Replies <see cref="ServerHealthReport"/>.
+/// </summary>
+public sealed record GetServerHealth(IReadOnlyList<string> Servers);
+
+/// <summary>Health of the servers asked about.</summary>
+public sealed record ServerHealthReport(IReadOnlyList<ServerCallHealth> Items);
+
+/// <summary>
+/// A server's recent calls. Failing when its latest call failed because the server, not the tool, didn't answer;
+/// <c>LastFailure</c> is then <c>server_unavailable</c> or <c>server_timeout</c>.
+/// </summary>
+public sealed record ServerCallHealth(string Server, bool Failing, int Calls, int ServerFailures, DateTimeOffset? LastCallAt, string? LastFailure);

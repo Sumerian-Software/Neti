@@ -1,3 +1,4 @@
+using Neti.Modules.Access.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Neti.Persistence;
@@ -89,6 +90,8 @@ internal sealed class SetupRecord {
 
     public int FailedAttempts { get; set; }
 
+    public DateTimeOffset? LastFailedAt { get; set; }
+
     public List<string> Acknowledged { get; set; } = [];
 
     public DateTimeOffset? DismissedAt { get; set; }
@@ -98,6 +101,8 @@ internal sealed class ServerAccessRecord {
     public Guid ServerId { get; set; }
 
     public List<Guid> GroupIds { get; set; } = [];
+
+    public ServerAudience Audience { get; set; } = ServerAudience.Nobody;
 
     public string ToolMode { get; set; } = ToolModes.AllowAll;
 
@@ -191,7 +196,8 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             e.Property(x => x.IssuedBy).HasColumnName("issued_by").HasMaxLength(256);
             e.Property(x => x.FailedAttempts).HasColumnName("failed_attempts");
-            e.Property(x => x.Acknowledged).HasColumnName("acknowledged");
+            e.Property(x => x.LastFailedAt).HasColumnName("last_failed_at");
+            e.PrimitiveCollection(x => x.Acknowledged).HasColumnName("acknowledged");
             e.Property(x => x.DismissedAt).HasColumnName("dismissed_at");
         });
         modelBuilder.Entity<OwnerRecord>(e => {
@@ -222,6 +228,7 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             e.HasKey(x => x.ServerId);
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.GroupIds).HasColumnName("group_ids");
+            e.Property(x => x.Audience).HasColumnName("audience").HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.ToolMode).HasColumnName("tool_mode").HasMaxLength(16);
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);

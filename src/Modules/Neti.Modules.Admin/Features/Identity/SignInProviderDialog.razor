@@ -29,6 +29,7 @@
         <MudTextField @bind-Value="_claims" Label="And only people with these claims" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
                       Placeholder="groups = 0b6f2d6c-…" HelperText="One per line as claim = value; several values for one claim mean any of them." />
         <MudCheckBox @bind-Value="_enabled" Label="On: show it on the sign-in page" Color="Color.Primary" />
+        <MudText Typo="Typo.caption" Class="d-block ml-8">To check it first, save it switched off and use <b>Test sign-in</b> on its row, then switch it on.</MudText>
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }

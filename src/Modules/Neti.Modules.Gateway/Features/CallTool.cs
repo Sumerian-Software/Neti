@@ -32,15 +32,9 @@ internal static partial class CallTool {
             ToolCallAudit.Deny("server_not_allowed");
             return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
         }
-        if (forwarded.Name != ConnectTools.ConnectTool
-            && await policy.OverrideAsync(info.Id, forwarded.Name, cancellationToken).ConfigureAwait(false) is { Retired: true } retired) {
-            ToolCallAudit.Deny("tool_retired");
-            return ConnectTools.Error($"Tool \"{request.Name}\" has been retired and was not run."
-                + (retired.RetiredHint is { } hint ? $" {hint}" : " Ask an administrator what replaces it."));
-        }
-        if (forwarded.Name != ConnectTools.ConnectTool && !await policy.IsOfferedAsync(info.Id, forwarded.Name, cancellationToken).ConfigureAwait(false)) {
-            ToolCallAudit.Deny("tool_not_offered");
-            return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
+        var connectByNeti = server.Shared is null && forwarded.Name == ConnectTools.ConnectTool;
+        if (!connectByNeti && await RefusedByPolicyAsync(policy, info, forwarded.Name, request.Name, cancellationToken).ConfigureAwait(false) is { } refusedByPolicy) {
+            return refusedByPolicy;
         }
 
         Backend backend;
@@ -64,8 +58,13 @@ internal static partial class CallTool {
                 return await ConnectTools.ConnectionRequiredAsync(connections, info, access.State, forwarded.Name, urlElicitation, cancellationToken).ConfigureAwait(false);
             }
             backend = sessions.UserBackend(info, subject);
-            if (forwarded.Name == ConnectTools.ConnectTool && !await HasToolAsync(backend, ConnectTools.ConnectTool, cancellationToken).ConfigureAwait(false)) {
-                return ConnectTools.Text($"Your {ConnectTools.Display(info)} account is already connected. Its tools are listed as {info.Name}{McpServerNames.ToolSeparator}<tool>.");
+            if (connectByNeti) {
+                if (!await HasToolAsync(backend, ConnectTools.ConnectTool, cancellationToken).ConfigureAwait(false)) {
+                    return ConnectTools.Text($"Your {ConnectTools.Display(info)} account is already connected. Its tools are listed as {info.Name}{McpServerNames.ToolSeparator}<tool>.");
+                }
+                if (await RefusedByPolicyAsync(policy, info, forwarded.Name, request.Name, cancellationToken).ConfigureAwait(false) is { } refusedConnect) {
+                    return refusedConnect;
+                }
             }
         }
 
@@ -106,6 +105,20 @@ internal static partial class CallTool {
             return ConnectTools.Error($"Backend \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
         }
         return await ContentScanning.ScanResultAsync(scanner, info, forwarded.Name, result, caller, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<CallToolResult?> RefusedByPolicyAsync(
+        AccessRules policy, McpServerInfo info, string tool, string requested, CancellationToken cancellationToken) {
+        if (await policy.OverrideAsync(info.Id, tool, cancellationToken).ConfigureAwait(false) is { Retired: true } retired) {
+            ToolCallAudit.Deny("tool_retired");
+            return ConnectTools.Error($"Tool \"{requested}\" has been retired and was not run."
+                + (retired.RetiredHint is { } hint ? $" {hint}" : " Ask an administrator what replaces it."));
+        }
+        if (!await policy.IsOfferedAsync(info.Id, tool, cancellationToken).ConfigureAwait(false)) {
+            ToolCallAudit.Deny("tool_not_offered");
+            return ConnectTools.Error($"Unknown tool \"{requested}\".");
+        }
+        return null;
     }
 
     private static async Task<bool> HasToolAsync(Backend backend, string name, CancellationToken cancellationToken) {

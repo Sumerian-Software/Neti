@@ -57,6 +57,7 @@ internal sealed partial class SetupCodeIssuer(
                 setup.ExpiresAt = now + SetupCodes.Lifetime;
                 setup.IssuedBy = Environment.MachineName;
                 setup.FailedAttempts = 0;
+                setup.LastFailedAt = null;
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await transaction.CommitAsync(ct).ConfigureAwait(false);
                 var url = $"{configuration["Neti:Auth:Issuer"]?.TrimEnd('/') ?? ""}/admin/setup";

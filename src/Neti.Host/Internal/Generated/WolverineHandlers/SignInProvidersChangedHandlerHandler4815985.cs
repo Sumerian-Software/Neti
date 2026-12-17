@@ -4,13 +4,13 @@ using Neti.Modules.Auth;
 
 namespace Internal.Generated.WolverineHandlers
 {
-    // START: SignInProvidersChangedHandler853626142
+    // START: SignInProvidersChangedHandlerHandler4815985
     [global::System.CodeDom.Compiler.GeneratedCode("JasperFx", "1.0.0")]
-    public sealed class SignInProvidersChangedHandler853626142 : Wolverine.Runtime.Handlers.MessageHandler
+    public sealed class SignInProvidersChangedHandlerHandler4815985 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Auth.DynamicProviders _dynamicProviders;
 
-        public SignInProvidersChangedHandler853626142(Neti.Modules.Auth.DynamicProviders dynamicProviders)
+        public SignInProvidersChangedHandlerHandler4815985(Neti.Modules.Auth.DynamicProviders dynamicProviders)
         {
             _dynamicProviders = dynamicProviders;
         }
@@ -28,7 +28,7 @@ namespace Internal.Generated.WolverineHandlers
         }
     }
 
-    // END: SignInProvidersChangedHandler853626142
+    // END: SignInProvidersChangedHandlerHandler4815985
     
     
 }

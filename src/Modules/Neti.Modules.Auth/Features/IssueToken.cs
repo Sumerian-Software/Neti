@@ -18,6 +18,7 @@ internal static class IssueToken {
         ClientAuthenticator authenticator,
         TokenIssuer issuer,
         ITokenStore store,
+        SessionRevoker sessions,
         IMessageBus bus,
         IAuditWriter audit,
         TimeProvider time,
@@ -49,7 +50,7 @@ internal static class IssueToken {
         var result = grantType switch {
             GrantTypes.ClientCredentials => await ClientCredentialsAsync(client, form, issuer, ct).ConfigureAwait(false),
             GrantTypes.AuthorizationCode => await AuthorizationCodeAsync(client, form, issuer, store, time, ct).ConfigureAwait(false),
-            _ => await RefreshAsync(client, form, issuer, store, bus, ct).ConfigureAwait(false),
+            _ => await RefreshAsync(client, form, issuer, store, sessions, bus, ct).ConfigureAwait(false),
         };
 
         if (result.Error is { } error) {
@@ -116,7 +117,8 @@ internal static class IssueToken {
     }
 
     private static async ValueTask<GrantResult> RefreshAsync(
-        OAuthClient client, IFormCollection form, TokenIssuer issuer, ITokenStore store, IMessageBus bus, CancellationToken ct) {
+        OAuthClient client, IFormCollection form, TokenIssuer issuer, ITokenStore store, SessionRevoker sessions, IMessageBus bus,
+        CancellationToken ct) {
         string? refreshToken = form["refresh_token"];
         if (string.IsNullOrEmpty(refreshToken)) {
             return GrantResult.Fail("invalid_request", "refresh_token is required");
@@ -133,6 +135,11 @@ internal static class IssueToken {
                     await bus.InvokeAsync(new RevokeTokenFamily(grant.FamilyId, grant.Subject, client.ClientId, "client_mismatch"), ct)
                         .ConfigureAwait(false);
                     return GrantResult.Fail("invalid_grant", "refresh token is invalid", "client_mismatch");
+                }
+                if (!await sessions.ProviderExistsAsync(grant.Subject, ct).ConfigureAwait(false)) {
+                    await bus.InvokeAsync(new RevokeTokenFamily(grant.FamilyId, grant.Subject, client.ClientId, "provider_removed"), ct)
+                        .ConfigureAwait(false);
+                    return GrantResult.Fail("invalid_grant", "refresh token is invalid", "provider_removed");
                 }
                 if (!Scopes.TryNarrow(form["scope"], grant.Scopes, out var scopes)) {
                     return GrantResult.Fail("invalid_scope", "requested scope exceeds the original grant");

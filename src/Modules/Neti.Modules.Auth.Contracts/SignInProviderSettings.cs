@@ -1,3 +1,4 @@
+using Neti.Abstractions.Security;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
@@ -52,6 +53,8 @@ public sealed record SaveSignInProvider(SignInProviderDraft Draft, bool IsNew, s
     string IAuditedCommand.AuditAction => "auth.provider.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => ActorSubject is null ? null : new ChangeActor(ActorSubject, ActorName);
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.Owner;
 }
 
 /// <summary>Remove a provider set up in the admin interface.</summary>
@@ -59,6 +62,8 @@ public sealed record DeleteSignInProvider(string Name, string ActorSubject, stri
     string IAuditedCommand.AuditAction => "auth.provider.deleted";
 
     IAuditActor? IAuditedCommand.AuditActor => new ChangeActor(ActorSubject, ActorName);
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.Owner;
 }
 
 /// <summary>Outcome of a provider change, with a message for people when refused.</summary>

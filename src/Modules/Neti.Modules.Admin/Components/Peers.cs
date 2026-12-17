@@ -60,6 +60,9 @@ internal sealed class AuditLogClient(IWolverineRuntime runtime) : PeerClient(run
     public async ValueTask<AuditPage> QueryAsync(AuditQuery query, CancellationToken cancellationToken) =>
         await AskAsync<AuditPage>(new QueryAudit(query), cancellationToken).ConfigureAwait(false);
 
+    public async ValueTask<IReadOnlyList<ServerCallHealth>> ServerHealthAsync(IReadOnlyList<string> servers, CancellationToken cancellationToken) =>
+        (await AskAsync<ServerHealthReport>(new GetServerHealth(servers), cancellationToken).ConfigureAwait(false)).Items;
+
     public async ValueTask<AuditStorage> StorageAsync(CancellationToken cancellationToken) =>
         await AskAsync<AuditStorage>(new GetAuditStorage(), cancellationToken).ConfigureAwait(false);
 }

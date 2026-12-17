@@ -107,7 +107,7 @@
         var leaving = ServerAccess.Where(a => Group is not null && a.GroupIds.Contains(Group.Id) && !_servers.Contains(a.ServerId) && a.GroupIds.Count == 1).ToList();
         if (leaving.Count > 0) {
             _error = $"{string.Join(", ", leaving.Select(a => Servers.FirstOrDefault(s => s.Id == a.ServerId)?.Name ?? "a server"))} "
-                + "is limited to this group alone. Taking it off would open it to everyone: give it another group, or open it, from MCP servers.";
+                + "is limited to this group alone. Give it another group, or choose who can use it, from MCP servers first.";
             return;
         }
 
@@ -125,7 +125,7 @@
                         continue;
                     }
                     var groups = wanted ? [.. current, id] : current.Where(g => g != id).ToList();
-                    result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(server.Id, server.Name, groups, Actor));
+                    result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(server.Id, server.Name, ServerAudience.Groups, groups, Actor));
                     if (!result.Succeeded) {
                         break;
                     }

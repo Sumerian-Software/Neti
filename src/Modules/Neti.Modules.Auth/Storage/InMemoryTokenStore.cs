@@ -9,6 +9,8 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
     private readonly Dictionary<string, HashSet<string>> _families = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AuthorizationCodeGrant> _codes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _consents = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _subjects = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _familySubjects = new(StringComparer.Ordinal);
     private int _writesSincePrune;
 
     private DateTimeOffset Now => time.GetUtcNow();
@@ -24,6 +26,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
             _access[tokenHash] = grant;
             if (family is not null) {
                 Family(family.FamilyId).Add(AccessMember(tokenHash));
+                IndexFamily(family.Subject, family.FamilyId, grant.ExpiresAt);
             }
         }
         return ValueTask.CompletedTask;
@@ -47,6 +50,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
             PruneOccasionally();
             _refresh[tokenHash] = grant;
             Family(grant.FamilyId).Add(RefreshMember(tokenHash));
+            IndexFamily(grant.Subject, grant.FamilyId, grant.ExpiresAt);
         }
         return ValueTask.CompletedTask;
     }
@@ -67,6 +71,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
 
     public ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken) {
         lock (_gate) {
+            UnindexFamily(familyId);
             if (!_families.Remove(familyId, out var members)) {
                 return ValueTask.FromResult<IReadOnlyList<string>>([]);
             }
@@ -82,6 +87,23 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
                 }
             }
             return ValueTask.FromResult<IReadOnlyList<string>>(removed);
+        }
+    }
+
+    public ValueTask<IReadOnlyList<string>> FamiliesOfAsync(string subject, CancellationToken cancellationToken) {
+        lock (_gate) {
+            if (!_subjects.TryGetValue(subject, out var families)) {
+                return ValueTask.FromResult<IReadOnlyList<string>>([]);
+            }
+            var now = Now;
+            return ValueTask.FromResult<IReadOnlyList<string>>([.. families.Where(f => f.Value > now).Select(f => f.Key)]);
+        }
+    }
+
+    public ValueTask<IReadOnlyList<string>> SubjectsAsync(CancellationToken cancellationToken) {
+        lock (_gate) {
+            var now = Now;
+            return ValueTask.FromResult<IReadOnlyList<string>>([.. _subjects.Where(s => s.Value.Values.Any(until => until > now)).Select(s => s.Key)]);
         }
     }
 
@@ -129,6 +151,35 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
         Prune(_refresh, g => g.ExpiresAt, now);
         Prune(_spent, g => g.FamilyExpiresAt, now);
         Prune(_codes, g => g.ExpiresAt, now);
+        foreach (var (subject, families) in _subjects) {
+            foreach (var (familyId, until) in families) {
+                if (until <= now) {
+                    families.Remove(familyId);
+                    _familySubjects.Remove(familyId);
+                }
+            }
+            if (families.Count == 0) {
+                _subjects.Remove(subject);
+            }
+        }
+    }
+
+    private void IndexFamily(string subject, string familyId, DateTimeOffset until) {
+        if (!_subjects.TryGetValue(subject, out var families)) {
+            families = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+            _subjects[subject] = families;
+        }
+        if (!families.TryGetValue(familyId, out var current) || until > current) {
+            families[familyId] = until;
+        }
+        _familySubjects[familyId] = subject;
+    }
+
+    private void UnindexFamily(string familyId) {
+        if (_familySubjects.Remove(familyId, out var subject) && _subjects.TryGetValue(subject, out var families)
+            && families.Remove(familyId) && families.Count == 0) {
+            _subjects.Remove(subject);
+        }
     }
 
     private static void Prune<T>(Dictionary<string, T> map, Func<T, DateTimeOffset> expiresAt, DateTimeOffset now) {

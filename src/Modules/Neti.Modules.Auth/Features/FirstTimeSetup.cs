@@ -56,7 +56,7 @@ internal static class FirstTimeSetup {
             """, StatusCodes.Status400BadRequest, wide: true);
     }
 
-    private static string Explain(string? error) => error switch {
+    internal static string Explain(string? error) => error switch {
         null => "Check the provider's settings and try again.",
         _ when error.Contains("AADSTS7000215", StringComparison.Ordinal) =>
             "The client secret is wrong: in Entra, copy the secret's Value, not its Secret ID, and enter it again.",
@@ -108,7 +108,7 @@ internal static class FirstTimeSetup {
 
     private static void Save(HttpContext http, State state) =>
         http.Response.Cookies.Append(Cookie, Protector(http).Protect(JsonSerializer.Serialize(state, Json), Lifetime), new CookieOptions {
-            HttpOnly = true, Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, Path = "/admin", MaxAge = Lifetime,
+            HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/admin", MaxAge = Lifetime,
         });
 
     private static void Forget(HttpContext http) => http.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/admin" });
@@ -361,6 +361,8 @@ internal static class FirstTimeSetup {
         var email = tested.Email;
         var domain = email is not null && email.Contains('@', StringComparison.Ordinal) ? email[(email.LastIndexOf('@') + 1)..].ToLowerInvariant() : null;
         var consumer = domain is not null && ConsumerDomains.Contains(domain);
+        var verified = preset == SignInPreset.Entra
+            || tested.Claims.Any(c => c[0] == "email_verified" && string.Equals(c[1], "true", StringComparison.OrdinalIgnoreCase));
         var hd = tested.Claims.FirstOrDefault(c => c[0] == "hd")?[1];
         var groups = tested.Claims.Where(c => c[0] is "groups" or "roles").Select(c => c[1]).Distinct().ToList();
         var overage = tested.Claims.Any(c => c[0] is "_claim_names" or "hasgroups");
@@ -374,24 +376,31 @@ internal static class FirstTimeSetup {
                 <input type="hidden" name="hd" value="{{e.Encode(hd)}}">
                 """);
         }
-        if (domain is not null && !consumer) {
+        if (domain is not null && !consumer && verified) {
             var recommended = preset != SignInPreset.Entra && !(preset == SignInPreset.Google && hd is not null);
             scope.Append($$"""
                 <label class="choice"><input type="radio" name="mode" value="domain" {{(recommended ? "checked" : "")}}>
-                  <span>People with an <b>@{{e.Encode(domain)}}</b> email<small>{{(recommended ? "Recommended. " : "")}}Anyone else is turned away by Neti{{(preset == SignInPreset.Oidc ? ", as long as your provider verifies people's email addresses" : "")}}.</small></span></label>
+                  <span>People with an <b>@{{e.Encode(domain)}}</b> email<small>{{(recommended ? "Recommended. " : "")}}Anyone else is turned away by Neti, and so is anyone whose address the provider hasn't verified.</small></span></label>
                 <input type="hidden" name="domain" value="{{e.Encode(domain)}}">
                 """);
         }
         var anyoneChecked = scope.Length == 0 || preset == SignInPreset.Entra;
-        scope.Append($$"""
+        if (preset != SignInPreset.Google) {
+            scope.Append($$"""
             <label class="choice"><input type="radio" name="mode" value="anyone" {{(anyoneChecked ? "checked" : "")}}>
               <span>{{(preset == SignInPreset.Entra ? "Whoever Entra lets in" : $"Anyone who can sign in to {e.Encode(provider.DisplayName)}")}}<small class="{{(preset == SignInPreset.Entra ? "" : "warn")}}">{{(preset == SignInPreset.Entra
                 ? "With Assignment required set in Entra, that's only the people you assigned. Tick their group below so Neti checks it too."
-                : "⚠ Including guests and contractors, unless you tick a group below. They can use every server you add later.")}}</small></span></label>
+                : "⚠ Including guests and contractors, and anyone at all if the provider lets people sign themselves up, unless you tick a group below. They can use every server you add later.")}}</small></span></label>
             """);
+        }
         var consumerNote = consumer
             ? $"<p class=\"warn\">⚠ {e.Encode(domain!)} is a public email service, so limiting sign-in to it would let anyone with a {e.Encode(domain!)} address in. Use a group instead.</p>"
-            : "";
+            : domain is not null && !verified
+                ? "<p class=\"warn\">⚠ Your provider didn't say this email address is verified, so Neti can't limit sign-in by email domain. Use a group, or have the provider send <code>email_verified</code>.</p>"
+                : "";
+        if (preset == SignInPreset.Google && scope.Length == 0) {
+            consumerNote += "<p class=\"warn\">⚠ That's a personal Google account. Google sign-in has to be limited to your Workspace: test again with an account in your Google Workspace.</p>";
+        }
         var groupChoices = groups.Count > 0
             ? $"<fieldset><legend>{(preset == SignInPreset.Entra ? "And only members of (recommended: the group you assigned)" : "And only members of these groups (optional)")}</legend>"
                 + (preset == SignInPreset.Entra ? "<p class=\"hint\">Entra sends group object IDs. Find each group's ID under Groups → the group → Overview.</p>" : "")
@@ -460,12 +469,16 @@ internal static class FirstTimeSetup {
                 await audit.WriteAsync(new AuditEvent { Action = "access.setup.code", Outcome = AuditOutcome.Denied, Reason = "no code available" },
                     http.RequestAborted).ConfigureAwait(false);
                 return HtmlPage.Message(http, "No setup code is waiting",
-                    "The code expired, was used, or too many wrong codes were tried. Restart Neti and it prints a new one in its log.", StatusCodes.Status410Gone);
+                    "The code expired or was used. Restart every Neti instance and one of them prints a new code in its log.", StatusCodes.Status410Gone);
+            case SetupCodeCheck.Locked:
+                await audit.WriteAsync(new AuditEvent { Action = "access.setup.code", Outcome = AuditOutcome.Denied, Reason = "too many wrong codes" },
+                    http.RequestAborted).ConfigureAwait(false);
+                return CodeForm(http, "Too many wrong codes were tried. Wait 15 minutes, then enter the code from Neti's log.");
             default:
                 await audit.WriteAsync(new AuditEvent { Action = "access.setup.code", Outcome = AuditOutcome.Denied, Reason = "wrong code" },
                     http.RequestAborted).ConfigureAwait(false);
                 return CodeForm(http, left > 0
-                    ? $"That isn't the setup code. {left} {(left == 1 ? "attempt" : "attempts")} left before Neti needs a restart for a new one."
+                    ? $"That isn't the setup code. {left} {(left == 1 ? "attempt" : "attempts")} left before setup pauses for 15 minutes."
                     : "Enter the setup code from Neti's log.");
         }
     }
@@ -595,6 +608,9 @@ internal static class FirstTimeSetup {
         var form = await http.Request.ReadFormAsync(http.RequestAborted).ConfigureAwait(false);
         var mode = form["mode"].ToString();
         var record = (await store.ListAsync(http.RequestAborted).ConfigureAwait(false)).FirstOrDefault(p => p.Name == name);
+        if (record is { Preset: SignInPreset.Google } && mode is not ("workspace" or "domain")) {
+            return RestrictPage(http, provider, tested, record, "Limit Google sign-in to your Workspace or its email domain; any Google account could sign in otherwise.");
+        }
         if (record is not null && mode != "keep") {
             var groups = form["group"].Where(g => tested.Claims.Any(c => c[0] is "groups" or "roles" && c[1] == g)).Select(g => g!).ToList();
             var groupClaim = tested.Claims.FirstOrDefault(c => c[0] == "groups" && groups.Contains(c[1])) is not null ? "groups" : "roles";

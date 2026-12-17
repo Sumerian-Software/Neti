@@ -17,7 +17,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217040936_Messaging";
+    public override string LastMigrationId => "20261217053450_ServerAudience";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -223,6 +223,12 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("server_id");
 
+                b.Property<string>("Audience")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("audience");
+
                 b.Property<List<Guid>>("GroupIds")
                     .IsRequired()
                     .HasColumnType("uuid[]")
@@ -255,7 +261,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("id");
 
-                b.Property<List<string>>("Acknowledged")
+                b.PrimitiveCollection<List<string>>("Acknowledged")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("acknowledged");
@@ -285,6 +291,10 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(256)
                     .HasColumnType("character varying(256)")
                     .HasColumnName("issued_by");
+
+                b.Property<DateTimeOffset?>("LastFailedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_failed_at");
 
                 b.HasKey("Id");
 

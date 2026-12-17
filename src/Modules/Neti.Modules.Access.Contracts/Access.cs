@@ -1,3 +1,4 @@
+using Neti.Abstractions.Security;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 
@@ -45,7 +46,19 @@ public enum ToolMode {
 }
 
 /// <summary>Who may use a server and which of its tools are offered. No groups means everyone who can sign in.</summary>
-public sealed record ServerAccessInfo(Guid ServerId, IReadOnlyList<Guid> GroupIds, ToolMode Mode);
+public sealed record ServerAccessInfo(Guid ServerId, IReadOnlyList<Guid> GroupIds, ToolMode Mode, ServerAudience Audience);
+
+/// <summary>Who may use a server. A server nobody has chosen for yet is open to nobody.</summary>
+public enum ServerAudience {
+    /// <summary>Nobody, until an administrator chooses.</summary>
+    Nobody,
+
+    /// <summary>Everyone who can sign in.</summary>
+    Everyone,
+
+    /// <summary>Members of the chosen groups.</summary>
+    Groups,
+}
 
 /// <summary>A tool a server has published, whether it is offered, and how an administrator changed what clients see.</summary>
 public sealed record ToolInfo(string Name, string? Description, bool Offered, bool? Choice, DateTimeOffset FirstSeenAt, ToolOverride Override);
@@ -73,6 +86,8 @@ public sealed record SetToolOverride(Guid ServerId, string ServerName, string To
     string IAuditedCommand.AuditAction => "access.tool.override";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
 /// <summary>Who made a change, for the audit trail.</summary>
@@ -83,6 +98,8 @@ public sealed record CreateAccessGroup(AccessGroupSettings Settings, AccessActor
     string IAuditedCommand.AuditAction => "access.group.created";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
 /// <summary>Change a group.</summary>
@@ -90,6 +107,8 @@ public sealed record UpdateAccessGroup(Guid Id, AccessGroupSettings Settings, Ac
     string IAuditedCommand.AuditAction => "access.group.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
 /// <summary>Remove a group. Refused while a server is restricted to it alone.</summary>
@@ -97,13 +116,17 @@ public sealed record DeleteAccessGroup(Guid Id, AccessActor Actor) : IAuditedCom
     string IAuditedCommand.AuditAction => "access.group.deleted";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
 /// <summary>Set who may use a server; empty group ids open it to everyone.</summary>
-public sealed record SetServerGroups(Guid ServerId, string ServerName, IReadOnlyList<Guid> GroupIds, AccessActor Actor) : IAuditedCommand {
+public sealed record SetServerGroups(Guid ServerId, string ServerName, ServerAudience Audience, IReadOnlyList<Guid> GroupIds, AccessActor Actor) : IAuditedCommand {
     string IAuditedCommand.AuditAction => "access.server.groups";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
 /// <summary>Set which tools of a server are offered. Choices map tool names to on or off; null clears a choice.</summary>
@@ -111,6 +134,8 @@ public sealed record SetServerTools(Guid ServerId, string ServerName, ToolMode M
     string IAuditedCommand.AuditAction => "access.server.tools";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
 /// <summary>Outcome of an access command.</summary>
@@ -144,6 +169,8 @@ public sealed record CreateRole(RoleSettings Settings, AccessActor Actor) : IAud
     string IAuditedCommand.AuditAction => "access.role.created";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.RolesManage;
 }
 
 /// <summary>Change a role; holders gain or lose its permissions within seconds.</summary>
@@ -151,6 +178,8 @@ public sealed record UpdateRole(Guid Id, RoleSettings Settings, AccessActor Acto
     string IAuditedCommand.AuditAction => "access.role.changed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.RolesManage;
 }
 
 /// <summary>Remove a role.</summary>
@@ -158,6 +187,8 @@ public sealed record DeleteRole(Guid Id, AccessActor Actor) : IAuditedCommand {
     string IAuditedCommand.AuditAction => "access.role.deleted";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.RolesManage;
 }
 
 /// <summary>
@@ -180,6 +211,8 @@ public sealed record ClaimOwnership(string Subject, string? Name, string Code) :
     string IAuditedCommand.AuditAction => "access.owner.claimed";
 
     IAuditActor? IAuditedCommand.AuditActor => new ChangeActor(Subject, Name);
+
+    string? IAuditedCommand.RequiredPermission => null;
 }
 
 /// <summary>What a setup code check found.</summary>
@@ -190,8 +223,11 @@ public enum SetupCodeCheck {
     /// <summary>Wrong code; more attempts remain.</summary>
     Wrong,
 
-    /// <summary>No code is waiting: it expired, was used up, or too many wrong attempts were made. Restarting Neti issues a new one.</summary>
+    /// <summary>No code is waiting: it expired or was used. Restarting Neti issues a new one.</summary>
     Unavailable,
+
+    /// <summary>Too many wrong codes were tried recently; the code works again after a pause.</summary>
+    Locked,
 
     /// <summary>Neti already has an owner; setup is over.</summary>
     Owned,
@@ -217,6 +253,8 @@ public sealed record AcknowledgeSetupStep(SetupStep Step, AccessActor Actor) : I
     string IAuditedCommand.AuditAction => "access.setup.step";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => null;
 }
 
 /// <summary>Hide the setup checklist for good.</summary>
@@ -227,6 +265,8 @@ public sealed record AddOwner(string Subject, string? Name, AccessActor Actor) :
     string IAuditedCommand.AuditAction => "access.owner.added";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.Owner;
 }
 
 /// <summary>Remove an owner added in the admin interface. Refused for the last owner and for owners named in configuration.</summary>
@@ -234,6 +274,8 @@ public sealed record RemoveOwner(string Subject, AccessActor Actor) : IAuditedCo
     string IAuditedCommand.AuditAction => "access.owner.removed";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.Owner;
 }
 
 /// <summary>An owner added in the admin interface or during setup.</summary>
