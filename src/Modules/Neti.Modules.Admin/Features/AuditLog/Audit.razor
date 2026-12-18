@@ -8,6 +8,7 @@
 @inject AuditExportsClient ExportStatus
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 
 <PageTitle>Audit log · Neti admin</PageTitle>
 
@@ -31,8 +32,10 @@
 @if (_storage is { } storage) {
     <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
         @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {NetiTime.Date(oldest)}" : "").
-        @(storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set the retention period in configuration to prune them.")
-        The database refuses to change an event, or delete one younger than 30 days.
+        @(MemoryMode ? "Memory mode: events are kept only until Neti stops." : storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set the retention period in configuration to prune them.")
+        @if (!MemoryMode) {
+            <span>The database refuses to change an event, or delete one younger than 30 days.</span>
+        }
     </MudText>
 }
 
@@ -46,12 +49,16 @@
     }
     <MudText Typo="Typo.body2" Class="neti-mode-line mb-3">
         Sent on to:
-        @if (exports.Count == 0) {
+        @if (MemoryMode) {
+            <b>nowhere</b><span>. Sending events to a SIEM or log pipeline needs Postgres (<code>ConnectionStrings:Postgres</code>).</span>
+        } else if (exports.Count == 0) {
             <b>nowhere yet</b><span>. Every event stays in Neti only. </span>
         } else {
             <b>@exports.Count @(exports.Count == 1 ? "destination" : "destinations")</b><span> · @DestinationSummary(exports) </span>
         }
-        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">@(exports.Count == 0 ? "Add one" : "Manage")</MudButton>
+        @if (!MemoryMode) {
+            <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">@(exports.Count == 0 ? "Add one" : "Manage")</MudButton>
+        }
     </MudText>
 }
 
@@ -183,6 +190,8 @@
     public string? InitialTab { get; set; }
 
     private const int DestinationsTab = 1;
+
+    private bool MemoryMode => string.IsNullOrWhiteSpace(Configuration["ConnectionStrings:Postgres"]);
     private int _tab;
     private IReadOnlyList<AuditExportState>? _exports;
 

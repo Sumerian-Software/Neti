@@ -4,6 +4,7 @@
 @inject AuthenticationStateProvider Authentication
 @inject NavigationManager Navigation
 @inject SignInProvidersClient Providers
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_isDark" />
 <MudPopoverProvider />
@@ -35,11 +36,17 @@
         <NavMenu />
     </MudDrawer>
     <MudMainContent>
-        @if (_devSignIn) {
-            <div class="neti-dev-strip" role="status">
-                <MudIcon Icon="@Icons.Material.Filled.GppBad" Size="Size.Small" />
-                <span><b>Dev sign-in is on.</b> Anyone with its shared passphrase can sign in as anyone. Turn it off before real use.</span>
-                <a href="/admin/identity">Sign-in settings</a>
+        @if (_devSignIn || MemoryMode) {
+            <div class="neti-dev-strip @(MemoryMode && !_devSignIn ? "neti-memory-strip" : "")" role="note">
+                <MudIcon Icon="@(_devSignIn ? Icons.Material.Filled.GppBad : Icons.Material.Filled.Memory)" Size="Size.Small" Class="neti-strip-icon" />
+                <span class="neti-strip-text">
+                    @if (_devSignIn) {
+                        <span class="d-block"><b>Dev sign-in is on.</b> <span class="neti-strip-more">Anyone with its shared passphrase can sign in as anyone. </span>Turn it off before real use. <a href="/admin/identity">Sign-in settings</a></span>
+                    }
+                    @if (MemoryMode) {
+                        <span class="d-block"><b>Memory mode.</b> <span class="neti-strip-more">Sign-in, owners, servers, access, approvals and audit last only until Neti stops. Set <code>ConnectionStrings:Postgres</code> to keep them.</span><span class="neti-strip-short">Nothing is kept after Neti stops.</span></span>
+                    }
+                </span>
             </div>
         }
         <main id="main-content" tabindex="-1">
@@ -123,4 +130,6 @@
         } catch (JSDisconnectedException) {
         }
     }
+
+    private bool MemoryMode => string.IsNullOrWhiteSpace(Configuration["ConnectionStrings:Postgres"]);
 }

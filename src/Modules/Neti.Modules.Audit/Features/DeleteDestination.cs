@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
 using Neti.Modules.Audit.Contracts;
@@ -17,7 +18,9 @@ public static class DeleteAuditDestinationHandler {
         }
         db.Destinations.Remove(record);
         var exporter = DestinationRules.ExporterName(record.Id);
-        await db.Database.ExecuteSqlAsync($"DELETE FROM audit.export_checkpoints WHERE exporter = {exporter}", cancellationToken).ConfigureAwait(false);
+        if (!NetiStorage.IsMemory(db)) {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM audit.export_checkpoints WHERE exporter = {exporter}", cancellationToken).ConfigureAwait(false);
+        }
         audit.Changed(record.Name, DestinationChanges.Describe(record));
         await messaging.PublishAsync(new AuditDestinationsChanged()).ConfigureAwait(false);
         return AuditDestinationResult.Ok();

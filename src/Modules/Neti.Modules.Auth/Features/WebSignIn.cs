@@ -80,9 +80,15 @@ internal sealed class WebSignIn {
                 : HtmlPage.Message(http, "Neti isn't set up yet", "Nobody can sign in until an administrator finishes first-time setup.",
                     StatusCodes.Status503ServiceUnavailable);
         }
-        if (http.Request.Query["signedout"] == "1") {
-            return HtmlPage.Message(http, "You've been signed out everywhere",
-                "Every AI client and Neti page you were signed in to has been signed out. If your access was revoked, your connected accounts and approvals have ended too.", StatusCodes.Status200OK, (SignInPath, "Sign in again"));
+        var signedOut = http.Request.Query["signedout"].ToString();
+        if (signedOut is "sessions" or "access" or "1") {
+            var revoked = signedOut == "access";
+            return HtmlPage.Message(http, revoked ? "Your access to Neti has been revoked" : "You've been signed out everywhere",
+                (revoked
+                    ? "You're signed out of every AI client and Neti page, your connected accounts are disconnected, and your approvals have ended. "
+                    : "You're signed out of every AI client and Neti page. ")
+                + "Your AI clients will ask you to sign in again the next time they use Neti.",
+                StatusCodes.Status200OK, (SignInPath, "Sign in again"));
         }
         var returnUrl = LocalReturn(http.Request.Query["ReturnUrl"]);
         string? idp = http.Request.Query["idp"];

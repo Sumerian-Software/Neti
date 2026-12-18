@@ -160,7 +160,7 @@ internal static class FirstTimeSetup {
             return TestPage(http, provider, added?.Preset, state.JustSaved);
         }
         if (!state.Restricted) {
-            return RestrictPage(http, provider, state.Tested, added, null);
+            return await RestrictPageAsync(http, provider, state.Tested, added, null).ConfigureAwait(false);
         }
         return OwnerPage(http, provider, state.Tested);
     }
@@ -186,6 +186,7 @@ internal static class FirstTimeSetup {
         {{Steps(1)}}
         <form method="post" action="{{Path}}/code">
           <h1>Set up Neti</h1>
+          {{MemoryNote(http)}}
           <p>Neti has no owner yet. These steps connect your identity provider, decide who can sign in, and make you the owner. They take about five minutes.</p>
           <p>When Neti started it printed a one-time setup code in its log, like <code>K7QM-2XRA-9DPE</code>. It proves you run this server, and lasts 24 hours.</p>
           <p class="hint">Find it with <code>docker logs &lt;container&gt; | grep "setup code"</code> or <code>kubectl logs deploy/neti | grep "setup code"</code>. With several instances, only one prints it; check each.</p>
@@ -196,6 +197,12 @@ internal static class FirstTimeSetup {
           <button class="button" type="submit">Continue</button>
         </form>
         """, wide: true);
+
+    private static string MemoryNote(HttpContext http) =>
+        Neti.Persistence.NetiStorage.IsMemory(http.RequestServices.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>())
+            ? "<p class=\"warn\">⚠ Memory mode: Neti has no database, so this setup, the owner, sign-in, servers and audit last only until Neti stops. "
+                + "Set <code>ConnectionStrings:Postgres</code> first to keep them.</p>"
+            : "";
 
     private static IResult ProviderChooser(HttpContext http, ProviderRegistry providers) {
         var e = HtmlPage.Encoder;
@@ -333,10 +340,27 @@ internal static class FirstTimeSetup {
             """, wide: true);
     }
 
-    private static IResult RestrictPage(HttpContext http, IdentityProvider provider, Tested tested, SignInProviderRecordInfo? added, string? error) {
+    private static async Task<IResult> RestrictPageAsync(HttpContext http, IdentityProvider provider, Tested tested, SignInProviderRecordInfo? added, string? error) {
         var e = HtmlPage.Encoder;
-        var claims = string.Concat(tested.Claims.Where(c => c[0] is not ("_claim_names" or "hasgroups" or "sub" or "oid"))
-            .Select(c => $"<tr><td>{e.Encode(c[0])}</td><td>{e.Encode(c[1])}</td></tr>"));
+        var groupIds = tested.Claims.Where(c => c[0] == "groups").Select(c => c[1]).Distinct().ToList();
+        var lookup = groupIds.Count > 0 && EntraGroupNames.Supports(provider)
+            ? await http.RequestServices.GetRequiredService<EntraGroupNames>().LookupAsync(provider, groupIds, http.RequestAborted).ConfigureAwait(false)
+            : null;
+        var names = lookup?.Names ?? new Dictionary<string, string>();
+        string Value(string type, string value) => type == "groups" && names.TryGetValue(value, out var name)
+            ? $"<b>{e.Encode(name)}</b> <code>{e.Encode(value)}</code>"
+            : e.Encode(value);
+        var choosable = added is not null && tested.Claims.Any(c => c[0] is "groups" or "roles");
+        var claims = string.Concat(tested.Claims.Where(c => c[0] is not ("_claim_names" or "hasgroups" or "sub" or "oid") && !(choosable && c[0] is "groups" or "roles"))
+            .Select(c => $"<tr><td>{e.Encode(c[0])}</td><td>{Value(c[0], c[1])}</td></tr>"));
+        if (choosable) {
+            foreach (var kind in new[] { "groups", "roles" }) {
+                var count = tested.Claims.Where(c => c[0] == kind).Select(c => c[1]).Distinct().Count();
+                if (count > 0) {
+                    claims += $"<tr><td>{kind}</td><td>{count} (choose below)</td></tr>";
+                }
+            }
+        }
         var shown = $"""
             <p>{e.Encode(provider.DisplayName)} signed you in as <b>{e.Encode(tested.Name ?? tested.Subject)}</b>. What it sent about you:</p>
             <table class="claims"><tr><td>account id</td><td><code>{e.Encode(tested.Subject)}</code> (what Neti records your actions against)</td></tr>{claims}</table>
@@ -401,11 +425,28 @@ internal static class FirstTimeSetup {
         if (preset == SignInPreset.Google && scope.Length == 0) {
             consumerNote += "<p class=\"warn\">⚠ That's a personal Google account. Google sign-in has to be limited to your Workspace: test again with an account in your Google Workspace.</p>";
         }
+        var roleIds = tested.Claims.Where(c => c[0] == "roles").Select(c => c[1]).ToHashSet(StringComparer.Ordinal);
+        var unnamed = groups.Count(g => !roleIds.Contains(g) && !names.ContainsKey(g));
+        var groupHint = preset != SignInPreset.Entra ? ""
+            : lookup is null
+                ? "<p class=\"hint\">Entra sends group object IDs. Neti shows their names when the provider has a client secret and the app registration has the Microsoft Graph application permission GroupMember.Read.All with admin consent. Until then, find each group's ID under Groups → the group → Overview.</p>"
+                : lookup.Problem is { } problem
+                    ? $"<p class=\"hint\">Entra sends group object IDs. {e.Encode(problem)} Until then, find each group's ID under Groups → the group → Overview. <a href=\"{Path}\">Look up names again</a></p>"
+                    : unnamed > 0
+                        ? "<p class=\"hint\">IDs without a name aren't groups Neti can name: usually directory roles such as Global Administrator, which Entra lists alongside groups.</p>"
+                        : "";
+        var assignedTip = preset == SignInPreset.Entra && groups.Count > 5
+            ? "<p class=\"hint\">That's a lot of groups. In the app registration's Token configuration, set the groups claim to <b>Groups assigned to the application</b>, assign the group that should use Neti, and test again: only that group will be listed.</p>"
+            : "";
+        string Label(string g) => names.TryGetValue(g, out var label)
+            ? $"<b>{e.Encode(label)}</b> <code>{e.Encode(g)}</code>"
+            : roleIds.Contains(g) ? $"<code>{e.Encode(g)}</code> <span class=\"hint\">(role)</span>"
+            : $"<code>{e.Encode(g)}</code>{(preset == SignInPreset.Entra && lookup is { Problem: null } ? " <span class=\"hint\">(not a group: probably a directory role)</span>" : "")}";
         var groupChoices = groups.Count > 0
-            ? $"<fieldset><legend>{(preset == SignInPreset.Entra ? "And only members of (recommended: the group you assigned)" : "And only members of these groups (optional)")}</legend>"
-                + (preset == SignInPreset.Entra ? "<p class=\"hint\">Entra sends group object IDs. Find each group's ID under Groups → the group → Overview.</p>" : "")
-                + string.Concat(groups.Select(g =>
-                    $"<label class=\"choice\"><input type=\"checkbox\" name=\"group\" value=\"{e.Encode(g)}\" {(savedGroups.Contains(g) ? "checked" : "")}><span><code>{e.Encode(g)}</code></span></label>"))
+            ? $"<fieldset><legend>{(preset == SignInPreset.Entra ? "And only members of any ticked group (recommended: the group you assigned)" : "And only members of any ticked group (optional)")}</legend>"
+                + groupHint + assignedTip
+                + string.Concat(groups.OrderBy(g => names.TryGetValue(g, out var n) ? n : "\uffff" + g, StringComparer.OrdinalIgnoreCase).Select(g =>
+                    $"<label class=\"choice\"><input type=\"checkbox\" name=\"group\" value=\"{e.Encode(g)}\" {(savedGroups.Contains(g) ? "checked" : "")}><span>{Label(g)}</span></label>"))
                 + "</fieldset>"
             : overage
                 ? "<p class=\"warn\">Your account is in too many groups for Entra to list them in the sign-in. In Token configuration, set the groups claim to <b>Groups assigned to the application</b>, then test again.</p>"
@@ -432,6 +473,7 @@ internal static class FirstTimeSetup {
         return HtmlPage.Render(http, "Become the owner", $$"""
             {{Steps(5)}}
             <h1>Become Neti's owner</h1>
+            {{MemoryNote(http)}}
             <dl>
               <dt>Owner</dt><dd>{{e.Encode(tested.Name ?? tested.Subject)}} <span class="hint">({{e.Encode(tested.Subject)}})</span></dd>
               <dt>Signs in with</dt><dd>{{e.Encode(provider.DisplayName)}}</dd>
@@ -609,11 +651,16 @@ internal static class FirstTimeSetup {
         var mode = form["mode"].ToString();
         var record = (await store.ListAsync(http.RequestAborted).ConfigureAwait(false)).FirstOrDefault(p => p.Name == name);
         if (record is { Preset: SignInPreset.Google } && mode is not ("workspace" or "domain")) {
-            return RestrictPage(http, provider, tested, record, "Limit Google sign-in to your Workspace or its email domain; any Google account could sign in otherwise.");
+            return await RestrictPageAsync(http, provider, tested, record, "Limit Google sign-in to your Workspace or its email domain; any Google account could sign in otherwise.").ConfigureAwait(false);
         }
         if (record is not null && mode != "keep") {
             var groups = form["group"].Where(g => tested.Claims.Any(c => c[0] is "groups" or "roles" && c[1] == g)).Select(g => g!).ToList();
-            var groupClaim = tested.Claims.FirstOrDefault(c => c[0] == "groups" && groups.Contains(c[1])) is not null ? "groups" : "roles";
+            var ticked = tested.Claims.Where(c => c[0] is "groups" or "roles" && groups.Contains(c[1])).Select(c => c[0]).Distinct().ToList();
+            if (ticked.Count > 1) {
+                return await RestrictPageAsync(http, provider, tested, record,
+                    "Tick groups or roles, not both: someone would have to match one of each.").ConfigureAwait(false);
+            }
+            var groupClaim = ticked.FirstOrDefault() ?? "groups";
             IReadOnlyList<string> domains = mode == "domain" && form["domain"].ToString() is { Length: > 0 } d ? [d] : [];
             var rules = new List<SignInClaimRule>();
             if (groups.Count > 0) {
@@ -626,14 +673,14 @@ internal static class FirstTimeSetup {
                 new SignInProviderDraft(record.Name, record.DisplayName, record.Preset, record.Tenant, record.ClientId, null, domains, rules),
                 IsNew: false, ActorSubject: null, ActorName: null), http.RequestAborted).ConfigureAwait(false);
             if (!result.Succeeded) {
-                return RestrictPage(http, provider, tested, record, result.Error);
+                return await RestrictPageAsync(http, provider, tested, record, result.Error).ConfigureAwait(false);
             }
             await http.RequestServices.GetRequiredService<DynamicProviders>().ReloadAsync(http.RequestAborted).ConfigureAwait(false);
             var updated = providers.Find(name)!;
             var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(updated.SubjectClaim, tested.Subject[(name.Length + 1)..]),
                 .. tested.Claims.Select(c => new Claim(c[0], c[1]))], name));
             if (updated.Admit(principal).User is null) {
-                return RestrictPage(http, updated, tested, record, "Those rules would turn your own account away. Choose rules your account meets.");
+                return await RestrictPageAsync(http, updated, tested, record, "Those rules would turn your own account away. Choose rules your account meets.").ConfigureAwait(false);
             }
         }
         Save(http, state with { Restricted = true });

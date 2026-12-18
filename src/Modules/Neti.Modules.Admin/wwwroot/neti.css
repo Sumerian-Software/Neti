@@ -2156,3 +2156,78 @@ tr.neti-tools-flagged {
 .neti-sessions li:focus {
   outline: none;
 }
+.neti-claim-names {
+  font-size: .82rem;
+  margin: 4px 0 2px;
+  padding-inline: 14px;
+}
+.neti-claim-names b {
+  font-weight: 600;
+}
+.neti-claim-names code {
+  color: var(--mud-palette-text-secondary);
+}
+.neti-claim-warn {
+  color: var(--mud-palette-warning-darken, var(--mud-palette-warning));
+}
+.neti-field-help {
+  padding-inline: 14px;
+  color: var(--mud-palette-text-secondary);
+}
+.neti-claim-names code {
+  font-size: .78rem;
+}
+.neti-memory-strip {
+  background: var(--mud-palette-warning);
+  color: var(--mud-palette-warning-text);
+}
+.neti-memory-strip code {
+  color: inherit;
+}
+.neti-dev-strip {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.neti-strip-icon {
+  flex: none;
+  margin-top: 2px;
+}
+.neti-strip-text {
+  flex: 1 1 0;
+  min-width: 0;
+  text-wrap: pretty;
+}
+.neti-strip-text span + span {
+  margin-top: 2px;
+}
+.neti-strip-text a {
+  color: inherit;
+  text-decoration: underline;
+  margin-left: .25rem;
+}
+.neti-dev-strip code {
+  color: inherit;
+  background: rgba(0, 0, 0, .14);
+  padding: 0 .3em;
+  border-radius: 2px;
+}
+.neti-memory-strip {
+  background: #8C5212;
+  color: #FFFFFF;
+}
+.mud-theme-dark .neti-memory-strip,
+[data-theme="dark"] .neti-memory-strip {
+  background: var(--mud-palette-warning);
+  color: var(--mud-palette-warning-text);
+}
+.neti-strip-short {
+  display: none;
+}
+@media (max-width: 600px) {
+  .neti-strip-more {
+    display: none;
+  }
+  .neti-strip-short {
+    display: inline;
+  }
+}

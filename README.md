@@ -105,7 +105,19 @@ Delivery is at least once and in commit order. Each exporter keeps a checkpoint 
 
 ## Database
 
-Postgres is required (`ConnectionStrings:Postgres`). Each module owns a schema (`registry`, `audit`, `connections`) with its own EF Core migrations, kept in the module under `Persistence/Migrations`. Development applies them at startup; deployments run `Neti migrate` as a job first (the Compose file does). Add a migration with:
+Neti runs at one of three levels, chosen by which connection strings are set:
+
+| Level | Settings | For |
+|---|---|---|
+| Memory | neither | Trying Neti out on one node. Nothing is kept: servers, access, approvals, audit and setup are lost when Neti stops, and the admin says so. |
+| Postgres | `ConnectionStrings:Postgres` | One node, with everything kept. |
+| Postgres and Redis | both | Several nodes behind a load balancer. |
+
+Memory mode keeps its data in a throwaway SQLite database in the temp folder, created empty at every start and removed on shutdown. It has no audit export to destinations, which relies on Postgres to deliver every event once and in order.
+
+If a configured Postgres or Redis becomes unreachable while Neti runs, Neti stays up and does not fall back to memory: calls that need the store fail with an error, `/ready` reports unhealthy, and Neti carries on by itself when the store is back. Falling back would forget revoked sign-ins and lose audit events and approvals.
+
+With Postgres, each module owns a schema (`registry`, `audit`, `connections`) with its own EF Core migrations, kept in the module under `Persistence/Migrations`. Development applies them at startup; deployments run `Neti migrate` as a job first (the Compose file does). Add a migration with:
 
 ```bash
 dotnet tool restore
@@ -128,7 +140,7 @@ Neti is the OAuth 2.1 authorization server for its MCP endpoint. It issues its o
 
 With several providers Neti shows a chooser. Each provider can restrict who signs in with `AllowedEmailDomains` (a present `email_verified` must be true) and `RequiredClaims` (for example a group or role); refusals are audited. Subjects are namespaced as `<provider>:<id>`. Register `<issuer>/signin/<name>` as the redirect URI at the provider. In Development only, `Neti:Auth:DevSignIn` adds a passphrase sign-in for local testing.
 
-Microsoft Entra ID is an `oidc` provider with `Authority` `https://login.microsoftonline.com/<tenant id>/v2.0` and `SubjectClaim` `oid` (Entra's `sub` differs per app registration). For any work account use the `organizations` authority: its discovery publishes a `{tenantid}` issuer template, which Neti resolves with each token's `tid`, and only when the provider has a `RequiredClaims` rule on `tid` listing the allowed tenants.
+Microsoft Entra ID is an `oidc` provider with `Authority` `https://login.microsoftonline.com/<tenant id>/v2.0` and `SubjectClaim` `oid` (Entra's `sub` differs per app registration). Entra sends group object IDs; to show their names in setup and the admin, and to pick groups by name, give the app registration the Microsoft Graph application permission `GroupMember.Read.All` with admin consent. Neti calls Graph as the app with the provider's client secret; sign-in itself doesn't change. For any work account use the `organizations` authority: its discovery publishes a `{tenantid}` issuer template, which Neti resolves with each token's `tid`, and only when the provider has a `RequiredClaims` rule on `tid` listing the allowed tenants.
 
 `docker compose --profile mock-auth up mock-oauth2` starts [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) on `http://localhost:8090` for a Neti running on the host. Each path segment is an issuer (`http://localhost:8090/<tenant>`), its tokens carry that segment as `tid`, and its login page takes any username and extra claims such as `oid` or `groups`.
 
@@ -183,7 +195,7 @@ Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, 
 High-impact tool calls, such as mass changes, bulk deletions or scripts across many machines, can wait for a person before they run. Approvals are managed under **Approvals** in the admin interface.
 
 - **Assessment.** A risk level the server declares for a tool (`risk`, `impact` or `io.neti/risk` in the tool's `_meta`: low, medium, high) is used first. Otherwise Neti assesses the call itself, offline and deterministically:
-  - the tool's destructive and read-only hints, including an administrator's override;
+  - the tool's destructive and read-only hints, including an administrator's override: a destructive tool is high risk, so its calls are only ever approved once;
   - verbs in its name (delete, remove, purge, reset, disable…);
   - how many items its arguments name, against configurable bulk thresholds;
   - whether the call targets everything (`*`, `all`, `allDevices: true`);

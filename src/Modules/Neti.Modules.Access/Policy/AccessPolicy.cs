@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Text.Json;
@@ -78,6 +79,18 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
         await using (db.ConfigureAwait(false)) {
             var now = _time.GetUtcNow();
             foreach (var tool in changed.Where(t => t.Name.Length <= 128)) {
+                if (NetiStorage.IsMemory(db)) {
+                    var record = await db.Tools.FirstOrDefaultAsync(t => t.ServerId == serverId && t.Name == tool.Name, cancellationToken).ConfigureAwait(false);
+                    if (record is null) {
+                        record = new ToolRecord { ServerId = serverId, Name = tool.Name, FirstSeenAt = now };
+                        db.Tools.Add(record);
+                    }
+                    (record.Description, record.ServerTitle, record.ServerReadOnlyHint, record.ServerDestructiveHint) =
+                        (tool.Description, tool.Title, tool.ReadOnlyHint, tool.DestructiveHint);
+                    await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    snapshot.Known[(serverId, tool.Name)] = tool;
+                    continue;
+                }
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO access.tools (server_id, name, description, server_title, server_read_only_hint, server_destructive_hint, enabled, first_seen_at)
                     VALUES ({serverId}, {tool.Name}, {tool.Description}, {tool.Title}, {tool.ReadOnlyHint}, {tool.DestructiveHint}, NULL, {now})

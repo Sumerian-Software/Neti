@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -36,7 +37,9 @@ internal sealed partial class SetupCodeIssuer(
         await using (db.ConfigureAwait(false)) {
             var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false)) {
-                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('neti.access.setup', 0))", ct).ConfigureAwait(false);
+                if (!NetiStorage.IsMemory(db)) {
+                    await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('neti.access.setup', 0))", ct).ConfigureAwait(false);
+                }
                 if (await db.Owners.AnyAsync(ct).ConfigureAwait(false)) {
                     return;
                 }

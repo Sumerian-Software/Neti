@@ -51,3 +51,21 @@ public sealed record EndPersonClientSessions(string Subject, IReadOnlyList<strin
 
 /// <summary>How many sign-ins were ended.</summary>
 public sealed record PersonClientSessionsEnded(int Count);
+
+/// <summary>
+/// Names for group IDs an identity provider sends, such as Entra group object IDs, from that provider or from every one that can
+/// look them up when Provider is null. Replies <see cref="ProviderGroupNames"/>.
+/// </summary>
+public sealed record DescribeProviderGroups(string? Provider, IReadOnlyList<string> Ids);
+
+/// <summary>The names found, keyed by ID, and why any are missing (for example a permission to grant), or null.</summary>
+public sealed record ProviderGroupNames(IReadOnlyDictionary<string, string> Names, string? Problem);
+
+/// <summary>Searches identity-provider groups by the start of their name, for picking a group by name. Replies <see cref="ProviderGroupMatches"/>.</summary>
+public sealed record SearchProviderGroups(string Text);
+
+/// <summary>Matching groups; Available is false when no provider can look groups up; Problem says why a search failed.</summary>
+public sealed record ProviderGroupMatches(IReadOnlyList<ProviderGroupMatch> Groups, bool Available, string? Problem);
+
+/// <summary>One group: its ID as the provider sends it in sign-ins, and its name.</summary>
+public sealed record ProviderGroupMatch(string Id, string Name);

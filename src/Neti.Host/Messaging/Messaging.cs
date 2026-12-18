@@ -8,6 +8,7 @@ using Wolverine.Postgresql;
 using StackExchange.Redis;
 using Wolverine;
 using Wolverine.Redis;
+using Wolverine.Sqlite;
 
 namespace Neti.Host.Messaging;
 
@@ -32,7 +33,11 @@ internal static class Messaging {
             // Handler code is pre-generated into Internal/Generated; regenerate with scripts/wolverine-codegen.sh.
             opts.CodeGeneration.TypeLoadMode = TypeLoadMode.Static;
 
-            opts.PersistMessagesWithPostgresql(ModuleDatabases.ConnectionString(builder.Configuration), ModuleDbContext.MessagingSchema);
+            if (NetiStorage.IsMemory(builder.Configuration)) {
+                opts.PersistMessagesWithSqlite(NetiStorage.MemoryConnectionString);
+            } else {
+                opts.PersistMessagesWithPostgresql(ModuleDatabases.ConnectionString(builder.Configuration), ModuleDbContext.MessagingSchema);
+            }
             opts.AutoBuildMessageStorageOnStartup = JasperFx.AutoCreate.CreateOrUpdate;
             opts.UseEntityFrameworkCoreTransactions();
             opts.Policies.AutoApplyTransactions();

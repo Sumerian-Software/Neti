@@ -54,3 +54,9 @@ internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<A
         return [.. fromConfig, .. fromUi];
     }
 }
+
+/// <summary>Memory mode has no audit export: exporting relies on Postgres transaction ids to deliver every event once, in order.</summary>
+internal sealed class NoAuditExports : IAuditExportStatus {
+    public ValueTask<IReadOnlyList<AuditExportState>> ListAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult<IReadOnlyList<AuditExportState>>([]);
+}

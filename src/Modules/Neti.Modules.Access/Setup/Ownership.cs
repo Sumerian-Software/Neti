@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Neti.Modules.Access.Contracts;
 
@@ -32,6 +33,13 @@ internal sealed class Ownership(IDbContextFactory<AccessDbContext> databases, Ac
                 return (SetupCodeCheck.Valid, SetupCodes.MaxAttempts - setup.FailedAttempts);
             }
             var windowStart = now - SetupCodes.Lockout;
+            if (NetiStorage.IsMemory(db)) {
+                setup.FailedAttempts = setup.LastFailedAt is null || setup.LastFailedAt < windowStart ? 1 : setup.FailedAttempts + 1;
+                setup.LastFailedAt = now;
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                var remaining = SetupCodes.MaxAttempts - setup.FailedAttempts;
+                return remaining > 0 ? (SetupCodeCheck.Wrong, remaining) : (SetupCodeCheck.Locked, 0);
+            }
             var failed = await db.Database.SqlQuery<int>($"""
                 UPDATE access.setup
                 SET failed_attempts = CASE WHEN last_failed_at IS NULL OR last_failed_at < {windowStart} THEN 1 ELSE failed_attempts + 1 END,

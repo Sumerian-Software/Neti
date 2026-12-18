@@ -35,19 +35,24 @@ public sealed class AuditModule : INetiModule {
         services.AddSingleton(sp => new AuditBatchWriter(sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<AuditMetrics>()));
         services.AddSingleton<IAuditLog, PostgresAuditLog>();
 
-        var connectionString = ModuleDatabases.ConnectionString(configuration);
-        services.AddSingleton(_ => new AuditExportDatabase(connectionString));
-        services.AddSingleton<IAuditExportStatus, AuditExportStatus>();
-        services.AddHostedService<AuditRetention>();
+        var memory = NetiStorage.IsMemory(configuration);
+        if (memory) {
+            services.AddSingleton<IAuditExportStatus, NoAuditExports>();
+        } else {
+            var connectionString = ModuleDatabases.ConnectionString(configuration);
+            services.AddSingleton(_ => new AuditExportDatabase(connectionString));
+            services.AddSingleton<IAuditExportStatus, AuditExportStatus>();
+            services.AddHostedService<AuditRetention>();
+        }
         services.AddSingleton<IAuditDestinations, AuditDestinations>();
         services.AddSingleton(sp => new AuditDestinationStore(
             sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new AuditDestinationSupervisor(
-            sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<AuditExportDatabase>(),
+            sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetService<AuditExportDatabase>(),
             sp.GetRequiredService<AuditMetrics>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<AuditExportWorker>>(), sp.GetRequiredService<ILogger<AuditDestinationSupervisor>>()));
         services.AddHostedService(sp => sp.GetRequiredService<AuditDestinationSupervisor>());
-        var exports = configuration.GetSection(AuditOptions.Section).Get<AuditOptions>()?.Exports ?? [];
+        var exports = memory ? [] : configuration.GetSection(AuditOptions.Section).Get<AuditOptions>()?.Exports ?? [];
         foreach (var export in exports.Where(e => e.Enabled)) {
             services.AddSingleton<IHostedService>(sp => new AuditExportWorker(
                 export,

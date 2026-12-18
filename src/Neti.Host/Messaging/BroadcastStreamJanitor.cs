@@ -20,7 +20,7 @@ internal sealed partial class BroadcastStreamJanitor(
         do {
             try {
                 await SweepAsync().ConfigureAwait(false);
-            } catch (RedisException ex) {
+            } catch (Exception ex) when (ex is RedisException or TimeoutException) {
                 LogSweepFailed(logger, ex);
             }
         } while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));

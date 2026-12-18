@@ -14,7 +14,7 @@ namespace Neti.Modules.Audit;
 public sealed partial class AuditDestinationSupervisor : BackgroundService {
     private static readonly TimeSpan Poll = TimeSpan.FromMinutes(1);
     private readonly IDbContextFactory<AuditDbContext> _databases;
-    private readonly AuditExportDatabase _exportDatabase;
+    private readonly AuditExportDatabase? _exportDatabase;
     private readonly AuditMetrics _metrics;
     private readonly ISecretProtector _protector;
     private readonly TimeProvider _time;
@@ -24,7 +24,7 @@ public sealed partial class AuditDestinationSupervisor : BackgroundService {
     private readonly Dictionary<Guid, (uint Version, AuditExportWorker Worker)> _running = [];
 
     internal AuditDestinationSupervisor(
-        IDbContextFactory<AuditDbContext> databases, AuditExportDatabase exportDatabase, AuditMetrics metrics, ISecretProtector protector,
+        IDbContextFactory<AuditDbContext> databases, AuditExportDatabase? exportDatabase, AuditMetrics metrics, ISecretProtector protector,
         TimeProvider time, ILogger<AuditExportWorker> workerLogger, ILogger<AuditDestinationSupervisor> logger) {
         _databases = databases;
         _exportDatabase = exportDatabase;
@@ -38,10 +38,13 @@ public sealed partial class AuditDestinationSupervisor : BackgroundService {
     internal void Reload() => _changed.Release();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
+        if (_exportDatabase is null) {
+            return;
+        }
         while (!stoppingToken.IsCancellationRequested) {
             try {
                 await SyncAsync(stoppingToken).ConfigureAwait(false);
-            } catch (Exception ex) when (ex is Npgsql.NpgsqlException or InvalidOperationException or TimeoutException) {
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
                 LogSyncFailed(_logger, ex);
             }
             try {
@@ -85,7 +88,7 @@ public sealed partial class AuditDestinationSupervisor : BackgroundService {
             };
             var snapshot = record;
 #pragma warning disable CA2000 // Owned by _running and disposed in StopWorkerAsync.
-            var worker = new AuditExportWorker(options, () => DestinationRules.CreateExporter(snapshot, _protector, _time), _exportDatabase, _metrics, _workerLogger);
+            var worker = new AuditExportWorker(options, () => DestinationRules.CreateExporter(snapshot, _protector, _time), _exportDatabase!, _metrics, _workerLogger);
 #pragma warning restore CA2000
             await worker.StartAsync(ct).ConfigureAwait(false);
             _running[record.Id] = (record.Version, worker);

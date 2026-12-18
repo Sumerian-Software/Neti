@@ -283,7 +283,15 @@
                     <details class="neti-claims mt-3">
                         <summary>What @ProviderName said about @(Self ? "you" : "them") at sign-in (@person.Claims.Count)</summary>
                         @foreach (var claim in person.Claims) {
-                            <code class="d-block">@claim.Type = @claim.Value</code>
+                            <span class="d-block">
+                                @if (claim.Type == "groups" && _groupNames.TryGetValue(claim.Value, out var groupName)) {
+                                    <b>@groupName</b><text> </text>
+                                }
+                                <code>@claim.Type = @claim.Value</code>
+                            </span>
+                        }
+                        @if (_groupNamesProblem is not null) {
+                            <MudText Typo="Typo.caption" Class="d-block mt-1">@_groupNamesProblem</MudText>
                         }
                     </details>
                 }
@@ -319,6 +327,8 @@
     private IReadOnlyList<string> _connections = [];
     private PersonApprovalCounts _approvals = new(0, 0, 0);
     private bool _holdingsError;
+    private IReadOnlyDictionary<string, string> _groupNames = new Dictionary<string, string>();
+    private string? _groupNamesProblem;
     private string? _busy;
     private Result? _result;
     private ElementReference _resultHeading;
@@ -471,6 +481,15 @@
             _permissions = await Permissions.ForAsync(person.Subject, CancellationToken.None);
             _providerName = (await Providers.AllAsync(CancellationToken.None)).FirstOrDefault(p => p.Name == person.Provider)?.DisplayName;
             await LoadHoldingsAsync();
+            var groupIds = person.Claims.Where(c => c.Type == "groups").Select(c => c.Value).Distinct().ToList();
+            if (groupIds.Count > 0) {
+                try {
+                    var found = await Bus.InvokeAsync<ProviderGroupNames>(new DescribeProviderGroups(person.Provider, groupIds));
+                    (_groupNames, _groupNamesProblem) = (found.Names, found.Problem);
+                } catch (Exception ex) when (ex is not OperationCanceledException) {
+                    _groupNames = new Dictionary<string, string>();
+                }
+            }
         }
         _loaded = true;
     }
@@ -551,7 +570,7 @@
         try {
             var result = await Bus.InvokeAsync<PersonSessionsRevoked>(new RevokePersonSessions(Subject, actor.Subject, actor.Name));
             if (Self) {
-                SignedOutSelf();
+                SignedOutSelf(revoked: false);
                 return;
             }
             Show(new($"Signed out everywhere at {Now} by {ActorLabel(actor)}",
@@ -596,7 +615,7 @@
                 ? fresh
                 : [.. _result.Parts.Select(old => fresh.FirstOrDefault(f => f.Part == old.Part) ?? old)];
             if (Self && merged.All(p => p.Succeeded)) {
-                SignedOutSelf();
+                SignedOutSelf(revoked: true);
                 return;
             }
             var done = merged.All(p => p.Succeeded);
@@ -610,7 +629,7 @@
         await LoadHoldingsAsync();
     }
 
-    private void SignedOutSelf() => Nav.NavigateTo($"{NetiAuthorization.AdminSignInPath}?signedout=1", forceLoad: true);
+    private void SignedOutSelf(bool revoked) => Nav.NavigateTo($"{NetiAuthorization.AdminSignInPath}?signedout={(revoked ? "access" : "sessions")}", forceLoad: true);
 
     private void Show(Result result) {
         _note = null;

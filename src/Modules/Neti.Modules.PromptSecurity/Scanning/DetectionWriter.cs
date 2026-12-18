@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -88,6 +89,16 @@ internal sealed partial class DetectionWriter(
             var day = DateOnly.FromDateTime(now.UtcDateTime);
             var db = await store.OpenAsync(ct).ConfigureAwait(false);
             await using (db.ConfigureAwait(false)) {
+                if (NetiStorage.IsMemory(db)) {
+                    var row = await db.ScanCounts.FirstOrDefaultAsync(c => c.Day == day, ct).ConfigureAwait(false);
+                    if (row is null) {
+                        db.ScanCounts.Add(new ScanCountRecord { Day = day, Scanned = count });
+                    } else {
+                        row.Scanned += count;
+                    }
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    return;
+                }
                 await db.Database.ExecuteSqlAsync(
                     $"INSERT INTO prompt_security.scan_counts (day, scanned) VALUES ({day}, {count}) ON CONFLICT (day) DO UPDATE SET scanned = prompt_security.scan_counts.scanned + EXCLUDED.scanned",
                     ct).ConfigureAwait(false);

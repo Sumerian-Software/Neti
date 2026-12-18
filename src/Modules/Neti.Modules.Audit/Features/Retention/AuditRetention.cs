@@ -24,7 +24,7 @@ internal sealed partial class AuditRetention(
             while (!stoppingToken.IsCancellationRequested) {
                 try {
                     await PurgeAsync(stoppingToken).ConfigureAwait(false);
-                } catch (NpgsqlException ex) {
+                } catch (Exception ex) when (ex is not OperationCanceledException) {
                     LogPurgeFailed(logger, ex);
                 }
                 await Task.Delay(Every, stoppingToken).ConfigureAwait(false);

@@ -34,8 +34,16 @@ public static class ModuleDatabases {
     public static IServiceCollection AddModuleDbContext<TContext>(
         this IServiceCollection services, IConfiguration configuration, string schema)
         where TContext : DbContext {
-        var connectionString = ConnectionString(configuration);
-        services.AddPooledDbContextFactory<TContext>(options => Configure(options, connectionString, schema));
+        var memory = NetiStorage.IsMemory(configuration);
+        var connectionString = memory ? NetiStorage.MemoryConnectionString : ConnectionString(configuration);
+        services.AddPooledDbContextFactory<TContext>(options => {
+            if (memory) {
+                options.UseSqlite(connectionString);
+                ((Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new MemoryModelExtension());
+            } else {
+                Configure(options, connectionString, schema);
+            }
+        });
         services.AddScoped(sp => {
             var db = sp.GetRequiredService<IDbContextFactory<TContext>>().CreateDbContext();
             sp.GetService<AuditScope>()?.OnRefused(db.ChangeTracker.Clear);
@@ -46,7 +54,9 @@ public static class ModuleDatabases {
             is not ModuleDbContexts contexts) {
             contexts = new ModuleDbContexts();
             services.AddSingleton(contexts);
-            services.AddHealthChecks().AddCheck("postgres", new PostgresHealthCheck(connectionString), timeout: TimeSpan.FromSeconds(3));
+            if (!memory) {
+                services.AddHealthChecks().AddCheck("postgres", new PostgresHealthCheck(connectionString), timeout: TimeSpan.FromSeconds(3));
+            }
         }
         if (!contexts.Types.Contains(typeof(TContext))) {
             contexts.Types.Add(typeof(TContext));

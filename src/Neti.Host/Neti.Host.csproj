@@ -22,6 +22,7 @@
     <PackageReference Include="WolverineFx" />
     <PackageReference Include="WolverineFx.Postgresql" />
     <PackageReference Include="WolverineFx.Redis" />
+    <PackageReference Include="WolverineFx.Sqlite" />
   </ItemGroup>
 
   <ItemGroup>

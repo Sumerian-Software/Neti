@@ -41,9 +41,41 @@
         <MudTextField @bind-Value="_extra" Label="Other people, by id" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
                       Error="_extraError is not null" ErrorText="@_extraError"
                       HelperText="One per line, as provider:id, for someone who hasn't signed in yet." />
-        <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="3" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                      Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
-                      HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member, from their next sign-in. A claim is a field your identity provider puts in the sign-in, such as groups (Entra group ids) or tid (tenant id). A person's dialog under People lists the claims they arrive with." />
+        @if (_groupSearch) {
+            <MudAutocomplete T="ProviderGroupMatch" Label="Add an Entra group by name" Variant="Variant.Outlined" Class="mb-3"
+                             SearchFunc="SearchGroupsAsync" ToStringFunc="@(g => g?.Name ?? "")" ValueChanged="AddGroupAsync"
+                             DebounceInterval="300" MinCharacters="1" ResetValueOnEmptyText="true" CoerceText="false" Clearable="true"
+                             HelperText="Members of the group you pick are members of this group from their next sign-in." />
+            @if (_searchProblem is not null) {
+                <MudText Typo="Typo.caption" Class="d-block mb-3 neti-field-help">@_searchProblem</MudText>
+            }
+        }
+        <MudTextField @bind-Value="_claims" Label="@(_groupSearch ? "Claim rules (advanced)" : "Claim rules")" Lines="3" Variant="Variant.Outlined"
+                      Class="neti-mono-input" Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
+                      Immediate="true" DebounceInterval="600" OnDebounceIntervalElapsed="NameGroupsAsync" spellcheck="false" autocapitalize="off" />
+        <div class="neti-claim-names" aria-live="polite">
+            @foreach (var rule in _groupRules) {
+                <span class="d-block">
+                    @if (rule.Name is { } name) {
+                        <b>@name</b> <code>@rule.Id</code>
+                    } else if (_groupNamesProblem is null && _groupSearch) {
+                        <code>@rule.Id</code> <span class="neti-claim-warn">isn't a group in your Entra tenant: check the ID (directory roles aren't looked up).</span>
+                    } else {
+                        <code>@rule.Id</code>
+                    }
+                </span>
+            }
+            @if (_groupNamesProblem is not null) {
+                <MudText Typo="Typo.caption" Class="d-block">
+                    @_groupNamesProblem
+                    <MudLink Typo="Typo.caption" OnClick="NameGroupsAsync">Look up names again</MudLink>
+                </MudText>
+            }
+        </div>
+        <MudText Typo="Typo.caption" Class="d-block mb-3 neti-field-help">
+            One per line as claim = value. Anyone whose sign-in carries a matching claim is a member, from their next sign-in. A claim is a field your identity
+            provider puts in the sign-in, such as groups (Entra group ids) or tid (tenant id). A person's page under People lists the claims they arrive with.
+        </MudText>
 
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Servers limited to this group</MudText>
         <MudSelect T="Guid" Label="Servers" MultiSelection="true" @bind-SelectedValues="_servers" Variant="Variant.Outlined" Disabled="Servers.Count == 0"
@@ -103,6 +135,49 @@
     private string? _claimsError;
     private string? _error;
     private bool _saving;
+    private sealed record GroupRule(string Id, string? Name);
+
+    private IReadOnlyList<GroupRule> _groupRules = [];
+    private string? _groupNamesProblem;
+    private bool _groupSearch;
+    private string? _searchProblem;
+
+    private IEnumerable<string> GroupIds => (_claims ?? "").Split('\n').Select(l => l.Split('=', 2)).Where(p => p.Length == 2 && p[0].Trim() == "groups")
+        .Select(p => p[1].Trim()).Where(v => Guid.TryParse(v, out _)).Distinct();
+
+    private async Task NameGroupsAsync() {
+        var ids = GroupIds.ToList();
+        if (ids.Count == 0) {
+            (_groupRules, _groupNamesProblem) = ([], null);
+            return;
+        }
+        try {
+            var found = await Bus.InvokeAsync<ProviderGroupNames>(new DescribeProviderGroups(null, ids));
+            _groupRules = [.. ids.Select(id => new GroupRule(id, found.Names.TryGetValue(id, out var name) ? name : null))];
+            _groupNamesProblem = found.Problem;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            (_groupRules, _groupNamesProblem) = ([.. ids.Select(id => new GroupRule(id, null))], "Group names couldn't be looked up right now.");
+        }
+    }
+
+    private async Task<IEnumerable<ProviderGroupMatch>> SearchGroupsAsync(string? text, CancellationToken cancellationToken) {
+        try {
+            var found = await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(text ?? ""), cancellationToken);
+            _searchProblem = found.Problem;
+            return found.Groups;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _searchProblem = "Group search isn't available right now.";
+            return [];
+        }
+    }
+
+    private async Task AddGroupAsync(ProviderGroupMatch? group) {
+        if (group is null || GroupIds.Contains(group.Id, StringComparer.OrdinalIgnoreCase)) {
+            return;
+        }
+        _claims = string.IsNullOrWhiteSpace(_claims) ? $"groups = {group.Id}" : $"{_claims.TrimEnd()}\ngroups = {group.Id}";
+        await NameGroupsAsync();
+    }
 
     protected override async Task OnParametersSetAsync() {
         _can = await Admin.CurrentAsync();
@@ -119,6 +194,12 @@
         Load();
         _saved = Snapshot;
         _loaded = true;
+        try {
+            _groupSearch = (await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(""))).Available;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _groupSearch = false;
+        }
+        await NameGroupsAsync();
     }
 
     private void Load() {

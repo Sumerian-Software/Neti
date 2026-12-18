@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -73,9 +74,11 @@ internal sealed partial class UserConnections(
         await using (db.ConfigureAwait(false)) {
             var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false)) {
-                var grant = await db.UserTokens
-                    .FromSql($"SELECT * FROM connections.user_tokens WHERE subject = {subject} AND server_id = {server.Id} FOR UPDATE")
-                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                var grant = NetiStorage.IsMemory(db)
+                    ? await db.UserTokens.FirstOrDefaultAsync(t => t.Subject == subject && t.ServerId == server.Id, ct).ConfigureAwait(false)
+                    : await db.UserTokens
+                        .FromSql($"SELECT * FROM connections.user_tokens WHERE subject = {subject} AND server_id = {server.Id} FOR UPDATE")
+                        .FirstOrDefaultAsync(ct).ConfigureAwait(false);
                 if (Usable(grant, server, rejected) is { } access) {
                     return access;
                 }

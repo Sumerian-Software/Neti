@@ -11,6 +11,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageVersion Include="MudBlazor" Version="9.16.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
@@ -21,5 +22,6 @@
     <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="7.0.2" />
     <PackageVersion Include="WolverineFx.Postgresql" Version="7.0.2" />
     <PackageVersion Include="WolverineFx.Redis" Version="7.0.2" />
+    <PackageVersion Include="WolverineFx.Sqlite" Version="7.0.2" />
   </ItemGroup>
 </Project>

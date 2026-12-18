@@ -135,7 +135,7 @@ internal static partial class RiskAssessor {
         }
 
         if (hints.Destructive == true && !readOnly) {
-            Raise(RiskLevel.Medium, "the server marks this tool as destructive");
+            Raise(RiskLevel.High, "the server marks this tool as destructive");
         }
         if (destructiveName is not null && hints.ReadOnly != true) {
             Raise(RiskLevel.Medium, $"the tool's name says it will {destructiveName}");

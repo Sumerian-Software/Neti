@@ -1,3 +1,4 @@
+using Neti.Persistence;
 using Wolverine;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -16,8 +17,10 @@ public static partial class ClaimOwnershipHandler {
             audit.Unchanged();
             return false;
         }
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('neti.access.setup', 0))", cancellationToken)
+        if (!NetiStorage.IsMemory(db)) {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('neti.access.setup', 0))", cancellationToken)
             .ConfigureAwait(false);
+        }
         var setup = await db.Setup.FirstOrDefaultAsync(s => s.Id == 1, cancellationToken).ConfigureAwait(false);
         if (await db.Owners.AnyAsync(cancellationToken).ConfigureAwait(false)
             || setup is not { CodeHash: not null } || setup.ExpiresAt < store.Time.GetUtcNow()

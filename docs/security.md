@@ -43,6 +43,7 @@ The defaults, reachable from the internet. Identity and Neti's own controls are 
 
 Even here, do these:
 
+- [ ] Set `ConnectionStrings:Postgres`. Without it Neti runs in memory mode, which loses the audit trail, approvals and every setting when it restarts; use it only to try Neti out.
 - [ ] Serve Neti over HTTPS. `Neti:Auth:Issuer` must be an https URL (or loopback for local testing).
 - [ ] Set `Neti:Secrets:Keys` to a key generated with `openssl rand -base64 32`, and keep it out of the database and its backups.
 - [ ] Leave `Neti:Auth:DevSignIn` off. It is refused outside Development, but don't configure it in production at all.

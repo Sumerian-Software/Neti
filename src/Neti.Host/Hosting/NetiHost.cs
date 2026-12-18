@@ -8,7 +8,7 @@ using Neti.Abstractions.Web;
 
 namespace Neti.Host.Hosting;
 
-internal static class NetiHost {
+internal static partial class NetiHost {
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null) {
         var builder = WebApplication.CreateBuilder(args);
 
@@ -47,6 +47,10 @@ internal static class NetiHost {
         configure?.Invoke(builder);
 
         var app = builder.Build();
+        if (NetiStorage.IsMemory(app.Configuration)) {
+            LogMemoryMode(app.Logger);
+            app.Lifetime.ApplicationStopped.Register(NetiStorage.DeleteMemoryDatabase);
+        }
         app.UseForwardedHeaders();
         app.Use(static (context, next) => {
             AuditContext.ClientIp = context.Connection.RemoteIpAddress is null ? null : RateLimitKeys.ClientIp(context);
@@ -82,4 +86,7 @@ internal static class NetiHost {
         }
         return app;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Memory mode: ConnectionStrings:Postgres isn't set, so servers, access, approvals, audit and setup last only until Neti stops. Set it to keep them.")]
+    private static partial void LogMemoryMode(ILogger logger);
 }

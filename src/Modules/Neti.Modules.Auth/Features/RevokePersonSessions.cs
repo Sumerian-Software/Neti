@@ -106,3 +106,25 @@ public sealed class ClientNames {
         Uri.TryCreate(redirect, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && !uri.IsLoopback
         && !uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 }
+
+/// <summary>Looks up names for an identity provider's group IDs.</summary>
+public static class DescribeProviderGroupsHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<ProviderGroupNames> Handle(DescribeProviderGroups query, EntraGroupNames groups, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(groups);
+        var result = await groups.DescribeAsync(query.Provider, query.Ids, cancellationToken).ConfigureAwait(false);
+        return new(result.Names, result.Problem);
+    }
+}
+
+/// <summary>Searches identity-provider groups by name.</summary>
+public static class SearchProviderGroupsHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<ProviderGroupMatches> Handle(SearchProviderGroups query, EntraGroupNames groups, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(groups);
+        var (found, available, problem) = await groups.SearchAsync(query.Text, cancellationToken).ConfigureAwait(false);
+        return new([.. found.Select(g => new ProviderGroupMatch(g.Id, g.Name))], available, problem);
+    }
+}
