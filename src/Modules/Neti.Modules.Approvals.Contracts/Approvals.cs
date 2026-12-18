@@ -192,6 +192,27 @@ public sealed record RevokeStandingApproval(Guid Id, bool ForEveryone, ApprovalA
     string? IAuditedCommand.RequiredPermission => ForEveryone ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
 }
 
+/// <summary>
+/// Offboarding: ends a person's open requests and unused approvals, and revokes the standing approvals granted to them alone.
+/// Replies <see cref="PersonApprovalsRevoked"/>.
+/// </summary>
+public sealed record RevokePersonApprovals(string Subject, ApprovalActor Actor) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "approval.person_revoked";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
+}
+
+/// <summary>How many requests and standing approvals were ended.</summary>
+public sealed record PersonApprovalsRevoked(int Requests, int Standing);
+
+/// <summary>What a person could still run through approvals. Replies <see cref="PersonApprovalCounts"/>.</summary>
+public sealed record CountPersonApprovals(string Subject);
+
+/// <summary>Requests waiting, approvals not yet used, and standing approvals granted to the person alone.</summary>
+public sealed record PersonApprovalCounts(int Waiting, int Unused, int Standing);
+
 /// <summary>A request was decided, confirmed, cancelled or expired; every node wakes calls waiting on it.</summary>
 public sealed record ApprovalDecided(Guid Id, ApprovalState State) : IBroadcastMessage;
 

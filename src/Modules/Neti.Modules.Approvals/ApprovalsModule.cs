@@ -25,8 +25,8 @@ public sealed class ApprovalsModule : INetiModule {
         services.AddSingleton(sp => new ApprovalPolicy(sp.GetRequiredService<IDbContextFactory<ApprovalsDbContext>>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ApprovalLinks>();
         services.Configure<RateLimiterOptions>(o => o.AddPolicy(ConfirmPage.StatePolicy, http => RateLimitPartition.GetFixedWindowLimiter(
-            http.User.FindFirst(NetiClaims.Subject)?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) })));
+            RateLimitKeys.For(http),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = RateLimitKeys.Limit(http, 30), Window = TimeSpan.FromMinutes(1) })));
         services.AddHostedService<ExpireApprovals>();
 
         var allowPrivate = configuration.GetValue<bool>("Neti:Approvals:AllowPrivateNotificationTargets");

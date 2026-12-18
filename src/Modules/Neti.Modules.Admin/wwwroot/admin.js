@@ -16,6 +16,23 @@ window.netiTheme = {
 
 window.netiRows = {
   attach(list) {
+    this.list = list;
+    if (!this.global) {
+      this.global = true;
+      document.addEventListener("keydown", e => {
+        const current = this.list;
+        if ((e.key !== "j" && e.key !== "k") || e.ctrlKey || e.metaKey || e.altKey || !current?.isConnected || current.contains(e.target)
+          || e.target.closest("input, textarea, select, [contenteditable], [role=combobox], [role=menu]") || document.querySelector(".mud-dialog-container")) {
+          return;
+        }
+        const rows = [...current.querySelectorAll(".neti-row-open, .neti-row-link, .neti-approval-card")].filter(row => row.offsetParent !== null);
+        const first = e.key === "j" ? rows[0] : rows[rows.length - 1];
+        if (first) {
+          first.focus();
+          e.preventDefault();
+        }
+      });
+    }
     list.addEventListener("keydown", e => {
       if ((e.key !== "j" && e.key !== "k") || e.target.closest("input, textarea, [contenteditable]")) {
         return;
@@ -40,6 +57,27 @@ window.netiRows = {
 };
 
 window.netiDialogs = {
+  saved: [],
+  remember() {
+    const dialogs = document.querySelectorAll(".mud-dialog-container");
+    const opener = document.activeElement;
+    const inside = dialogs.length > 0 && dialogs[dialogs.length - 1].contains(opener);
+    this.saved.push({ element: inside || opener === document.body ? null : opener, open: dialogs.length });
+  },
+  restore(tries = 40) {
+    const entry = this.saved[this.saved.length - 1];
+    if (!entry) {
+      return;
+    }
+    if (document.querySelectorAll(".mud-dialog-container").length >= entry.open && tries > 0) {
+      setTimeout(() => this.restore(tries - 1), 50);
+      return;
+    }
+    this.saved.pop();
+    if (entry.element?.isConnected) {
+      entry.element.focus();
+    }
+  },
   focusWhenClear(selector, tries = 40) {
     if (document.querySelector(".mud-dialog-container, .mud-popover-open") && tries > 0) {
       setTimeout(() => this.focusWhenClear(selector, tries - 1), 50);
@@ -86,3 +124,5 @@ window.netiDialogs = {
     }
   }
 };
+
+window.netiFocus = id => document.getElementById(id)?.focus();

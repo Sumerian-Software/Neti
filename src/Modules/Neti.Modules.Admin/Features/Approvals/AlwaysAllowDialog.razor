@@ -1,35 +1,42 @@
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">Always allow @Tool for @Whom?</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Let @Whom run <code>@Tool</code> without asking?</MudText>
     </TitleContent>
     <DialogContent>
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
-            <RiskChip Risk="Approval.Risk" />
-            <MudText Typo="Typo.body2">@ApprovalView.Reasons(Approval)</MudText>
-        </MudStack>
-        <MudText Typo="Typo.body2" Class="mb-3">
-            This call runs now, and every later @Tool call @(Everyone ? "by anyone" : $"by {Whom}") runs without asking, whatever its arguments
-            and whichever client it's for.
-        </MudText>
-        <span class="neti-policy-label" id="standing-length">Lasts</span>
-        <MudRadioGroup T="int" @bind-Value="_days" aria-labelledby="standing-length">
-            <MudRadio T="int" Value="7" Color="Color.Primary">7 days</MudRadio>
-            <MudRadio T="int" Value="30" Color="Color.Primary">30 days</MudRadio>
-            <MudRadio T="int" Value="0" Color="Color.Primary">Until revoked</MudRadio>
-        </MudRadioGroup>
-        <ul class="neti-help mt-3">
-            <li>Risk is still assessed, and every call is recorded in History and the audit log as covered by this standing approval.</li>
-            <li>It's listed under Policy → Standing approvals, where it can be revoked at any time.</li>
-            <li>Your name and comment are recorded with it.</li>
-        </ul>
+        <div tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"Let {Whom} run {Tool} without asking")">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <RiskChip Risk="Approval.Risk" />
+                <MudText Typo="Typo.body2">@ApprovalView.Reasons(Approval)</MudText>
+            </MudStack>
+            <MudText Typo="Typo.body2" Class="mb-3">
+                This call runs now, and every later @Tool call @(Everyone ? "by anyone" : $"by {Whom}") runs without asking, whatever its arguments
+                and whichever client it's for.
+            </MudText>
+            <span class="neti-policy-label" id="standing-length">For how long</span>
+            <MudRadioGroup T="int" @bind-Value="_days" aria-labelledby="standing-length">
+                <MudRadio T="int" Value="7" Color="Color.Primary">7 days</MudRadio>
+                <MudRadio T="int" Value="30" Color="Color.Primary">30 days</MudRadio>
+                <MudRadio T="int" Value="0" Color="Color.Primary">Until revoked</MudRadio>
+            </MudRadioGroup>
+            <MudTextField @ref="_reasonField" @bind-Value="_reason" Label="Reason (required)" Lines="2" MaxLength="1000" Variant="Variant.Outlined" Class="mt-3"
+                          Error="_reasonMissing" ErrorText="Say why this can run without asking; it's recorded with the approval."
+                          HelperText="Recorded with the standing approval and shown under Policy → Standing approvals." />
+            <ul class="neti-help mt-3">
+                <li>High-risk calls still ask every time; this covers low and medium ones.</li>
+                <li>Every covered call is recorded in History and the audit log.</li>
+                <li>It can be revoked at any time under Policy → Standing approvals.</li>
+            </ul>
+        </div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="() => Dialog.Close(DialogResult.Ok(_days == 0 ? (int?)null : _days))">Always allow</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConfirmAsync">@(_days == 0 ? "Allow until revoked" : $"Allow for {_days} days")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
+    public sealed record Grant(int? Days, string Reason);
+
     [CascadingParameter]
     private IMudDialogInstance Dialog { get; set; } = default!;
 
@@ -39,9 +46,33 @@
     [Parameter]
     public bool Everyone { get; set; }
 
-    private int _days = 30;
+    private ElementReference _content;
+    private MudTextField<string?>? _reasonField;
+    private string? _reason;
+    private bool _reasonMissing;
+    private int _days = 7;
 
     private string Tool => ApprovalView.Tool(Approval);
 
     private string Whom => Everyone ? "everyone" : ApprovalView.Person(Approval);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await _content.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+        }
+    }
+
+    private async Task ConfirmAsync() {
+        if (string.IsNullOrWhiteSpace(_reason)) {
+            _reasonMissing = true;
+            if (_reasonField is not null) {
+                await _reasonField.FocusAsync();
+            }
+            return;
+        }
+        Dialog.Close(DialogResult.Ok(new Grant(_days == 0 ? null : _days, _reason.Trim())));
+    }
 }

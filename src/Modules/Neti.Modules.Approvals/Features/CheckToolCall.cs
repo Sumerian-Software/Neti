@@ -59,7 +59,7 @@ public static class CheckToolCallHandler {
                 return Run(assessment.Risk, reasons);
             }
 
-            var standing = await db.Standing
+            var standing = assessment.Risk == RiskLevel.High ? null : await db.Standing
                 .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && s.Tool == call.Tool
                     && (s.Subject == null || s.Subject == call.Subject))
                 .OrderBy(s => s.Subject == null).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);

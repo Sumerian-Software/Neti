@@ -26,6 +26,9 @@ public interface ITokenStore {
     /// <summary>Removes every token of a family and returns the access token hashes removed.</summary>
     ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken);
 
+    /// <summary>The newest unspent refresh grant of a family, or null.</summary>
+    ValueTask<RefreshGrant?> CurrentRefreshAsync(string familyId, CancellationToken cancellationToken);
+
     /// <summary>The families of a subject that still hold an unexpired token.</summary>
     ValueTask<IReadOnlyList<string>> FamiliesOfAsync(string subject, CancellationToken cancellationToken);
 
@@ -43,4 +46,10 @@ public interface ITokenStore {
 
     /// <summary>Remembers that the subject approved the client.</summary>
     ValueTask StoreConsentAsync(string subject, string clientId, TimeSpan lifetime, CancellationToken cancellationToken);
+
+    /// <summary>Records that the subject was signed out everywhere; browser sessions from before then stop working.</summary>
+    ValueTask MarkSignedOutAsync(string subject, DateTimeOffset at, TimeSpan keep, CancellationToken cancellationToken);
+
+    /// <summary>When the subject was last signed out everywhere, or null.</summary>
+    ValueTask<DateTimeOffset?> SignedOutAtAsync(string subject, CancellationToken cancellationToken);
 }

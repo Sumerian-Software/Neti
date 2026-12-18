@@ -6,6 +6,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
 @inject IJSRuntime Js
 @inject AdminSession Admin
 
@@ -529,6 +530,9 @@
     [SupplyParameterFromQuery(Name = "q")]
     public string? InitialSearch { get; set; }
 
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? InitialTab { get; set; }
+
     protected override async Task OnInitializedAsync() {
         _can = await Admin.CurrentAsync();
         if (!_can.Has(NetiPermissions.SecurityRead)) {
@@ -540,6 +544,9 @@
         }
         if (InitialDays is 1 or 7 or 30) {
             _rangeDays = InitialDays.Value;
+        }
+        if (InitialTab == "rules") {
+            _tab = 1;
         }
         if (!string.IsNullOrWhiteSpace(InitialSearch)) {
             _search = InitialSearch;
@@ -583,15 +590,8 @@
     }
 
     private async Task EditCustomRuleAsync(ScanRuleInfo? rule) {
-        if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<CustomRuleDialog>(rule is null ? "Add a custom rule" : $"Edit {rule.Name}",
-            new DialogParameters<CustomRuleDialog> { { d => d.Rule, rule }, { d => d.Actor, await ActorAsync() } },
-            NetiDialogs.Options(MaxWidth.Medium));
-        if (await dialog.Result is { Canceled: false, Data: string name }) {
-            Snackbar.Add(rule is null ? $"Added {name}. Every node uses it within seconds." : $"Saved {name}.", Severity.Success);
-            await LoadSettingsAsync();
+        if (await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
+            Nav.NavigateTo(rule is null ? "/admin/prompt-security/rules/new" : $"/admin/prompt-security/rules/{Uri.EscapeDataString(rule.Id)}");
         }
     }
 

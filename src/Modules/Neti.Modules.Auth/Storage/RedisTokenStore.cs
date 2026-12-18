@@ -11,6 +11,7 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     private const string FamilyPrefix = "neti:auth:family:";
     private const string CodePrefix = "neti:auth:code:";
     private const string ConsentPrefix = "neti:auth:consent:";
+    private const string SignedOutPrefix = "neti:auth:signedout:";
     private const string SubjectPrefix = "neti:auth:subject:";
     private const string SubjectsKey = "neti:auth:subjects";
     private const string SubjectMember = "s:";
@@ -111,6 +112,18 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         return accessHashes;
     }
 
+    public async ValueTask<RefreshGrant?> CurrentRefreshAsync(string familyId, CancellationToken cancellationToken) {
+        var members = await Db.SetMembersAsync(FamilyPrefix + familyId).WaitAsync(cancellationToken).ConfigureAwait(false);
+        RefreshGrant? newest = null;
+        foreach (var member in members.Select(m => m.ToString()).Where(m => m.StartsWith("r:", StringComparison.Ordinal))) {
+            if (await GetAsync(RefreshPrefix + member[2..], AuthJsonContext.Default.RefreshGrant, cancellationToken).ConfigureAwait(false) is { } grant
+                && (newest is null || grant.ExpiresAt > newest.ExpiresAt)) {
+                newest = grant;
+            }
+        }
+        return newest;
+    }
+
     public async ValueTask<IReadOnlyList<string>> FamiliesOfAsync(string subject, CancellationToken cancellationToken) {
         var families = await Db.SortedSetRangeByScoreAsync(SubjectPrefix + subject, time.GetUtcNow().ToUnixTimeMilliseconds(), double.PositiveInfinity,
             Exclude.Start).WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -145,6 +158,14 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     public async ValueTask StoreConsentAsync(string subject, string clientId, TimeSpan lifetime, CancellationToken cancellationToken) =>
         await Db.StringSetAsync(ConsentPrefix + InMemoryTokenStore.ConsentKey(subject, clientId), "1", lifetime)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask MarkSignedOutAsync(string subject, DateTimeOffset at, TimeSpan keep, CancellationToken cancellationToken) =>
+        await Db.StringSetAsync(SignedOutPrefix + subject, at.ToUnixTimeSeconds(), keep).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<DateTimeOffset?> SignedOutAtAsync(string subject, CancellationToken cancellationToken) {
+        var value = await Db.StringGetAsync(SignedOutPrefix + subject).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return value.TryParse(out long seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+    }
 
     private static void AddToFamily(IBatch batch, List<Task> writes, RefreshGrant family, string member, DateTimeOffset memberExpiresAt) {
         var key = (RedisKey)(FamilyPrefix + family.FamilyId);

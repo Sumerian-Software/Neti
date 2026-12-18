@@ -1,4 +1,6 @@
+using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
+using Neti.Abstractions.Security;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Connections.Contracts;
@@ -38,3 +40,24 @@ public sealed record GetConnectLink(McpServerInfo Server);
 
 /// <summary>Where a person connects their account to a server.</summary>
 public sealed record ConnectLink(Uri Url);
+
+/// <summary>
+/// Disconnects every account a person connected at backend servers, revoking each grant at its server where supported.
+/// Replies <see cref="PersonDisconnected"/>.
+/// </summary>
+public sealed record DisconnectPerson(string Subject, string ActorSubject, string? ActorName) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "connections.person_disconnected";
+
+    IAuditActor? IAuditedCommand.AuditActor => new ChangeActor(ActorSubject, ActorName);
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
+}
+
+/// <summary>How many connections were removed, and the servers that couldn't revoke theirs.</summary>
+public sealed record PersonDisconnected(int Count, IReadOnlyList<string> NotRevokedAt);
+
+/// <summary>The servers a person has connected an account at. Replies <see cref="PersonConnectionList"/>.</summary>
+public sealed record ListPersonConnections(string Subject);
+
+/// <summary>Server names, alphabetical.</summary>
+public sealed record PersonConnectionList(IReadOnlyList<string> Servers);

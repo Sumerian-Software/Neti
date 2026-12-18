@@ -1,11 +1,31 @@
+@page "/admin/approvals/channels/new"
+@page "/admin/approvals/channels/{Id:guid}"
 @using System.Security.Cryptography
+@inject AdminSession Admin
+@inject ApprovalsClient Approvals
 @inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
-<MudDialog>
-    <TitleContent>
-        <MudText Typo="Typo.h6">@(Channel is null ? "Add a notification channel" : $"Edit {Channel.Name}")</MudText>
-    </TitleContent>
-    <DialogContent>
+<PageTitle>@(Channel is null ? "Add a notification channel" : Channel.Name) · Approvals · Neti admin</PageTitle>
+
+<MudLink Href="/admin/approvals?tab=notifications" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Approvals
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Approvals</MudText>
+    <NoAccess Permission="@NetiPermissions.ApprovalsManage" />
+} else if (Id is not null && Channel is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Channel not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Channel is null ? "Add a notification channel" : $"Edit {Channel.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
         <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="100" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
                       Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Service desk leads." />
         <MudSelect T="NotificationKind" @bind-Value="_kind" Label="Sends" Variant="Variant.Outlined" Class="mb-3"
@@ -110,12 +130,18 @@
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@_error</MudAlert>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Channel is null ? "Add channel" : "Save")</MudButton>
-    </DialogActions>
-</MudDialog>
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the channel">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Channel is null ? "New channel" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/approvals?tab=notifications">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Channel is null ? "Add channel" : "Save channel")</MudButton>
+    </div>
+}
 
 @code {
     private const string HostKey = "host";
@@ -137,13 +163,22 @@
     };
 
     [CascadingParameter]
-    private IMudDialogInstance Dialog { get; set; } = default!;
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     [Parameter]
-    public NotificationChannelInfo? Channel { get; set; }
+    public Guid? Id { get; set; }
 
-    [Parameter, EditorRequired]
-    public ApprovalActor Actor { get; set; } = default!;
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private NotificationChannelInfo? Channel;
+    private ApprovalActor Actor = default!;
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.ApprovalsManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _kind, _enabled, _secret, string.Join(",", _values.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")));
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
 
     private readonly Dictionary<string, string?> _values = new(StringComparer.Ordinal) {
         [HostKey] = null, [PortKey] = null, [SecurityKey] = "starttls", [UsernameKey] = null, [FromKey] = null, [ToKey] = null,
@@ -160,7 +195,21 @@
     private string? _error;
     private bool _saving;
 
-    protected override void OnInitialized() {
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        Actor = new ApprovalActor(actor.Subject, actor.Name);
+        Channel = Id is { } id ? (await Approvals.ChannelsAsync(CancellationToken.None)).FirstOrDefault(c => c.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
         if (Channel is { } c) {
             _name = c.Name;
             _kind = c.Kind;
@@ -233,7 +282,9 @@
             var result = await Bus.InvokeAsync<ApprovalResult>(
                 new SaveNotificationChannel(Channel?.Id, new NotificationChannelDraft(_name.Trim(), _kind, _enabled, settings, secret), Actor));
             if (result.Succeeded) {
-                Dialog.Close(DialogResult.Ok(_name.Trim()));
+                _saved = Snapshot;
+                Snackbar.Add(Channel is null ? $"Added {_name.Trim()}. Use Test to check it arrives." : $"Saved {_name.Trim()}.", Severity.Success);
+                Nav.NavigateTo("/admin/approvals?tab=notifications");
             } else {
                 _error = result.Error ?? "The change was refused.";
             }
@@ -241,6 +292,13 @@
             _error = $"Your roles don't include {NetiPermissions.ApprovalsManage}.";
         } finally {
             _saving = false;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Channel is null ? "the new channel" : Channel.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
         }
     }
 }

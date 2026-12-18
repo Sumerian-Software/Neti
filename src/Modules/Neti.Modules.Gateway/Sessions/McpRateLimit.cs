@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
+using Neti.Abstractions.Web;
 
 namespace Neti.Modules.Gateway;
 
@@ -22,8 +23,8 @@ internal sealed class McpRateLimit(IOptions<GatewayOptions> options, TimeProvide
     public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected => RejectedAsync;
 
     public RateLimitPartition<string> GetPartition(HttpContext httpContext) {
-        var perMinute = options.Value.RequestsPerMinute;
-        var key = httpContext.User.FindFirst(NetiClaims.Subject)?.Value ?? "ip:" + httpContext.Connection.RemoteIpAddress;
+        var perMinute = RateLimitKeys.Limit(httpContext, options.Value.RequestsPerMinute);
+        var key = RateLimitKeys.For(httpContext);
         return RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions {
             TokenLimit = perMinute,
             TokensPerPeriod = Math.Max(1, perMinute / 6),
@@ -38,7 +39,7 @@ internal sealed class McpRateLimit(IOptions<GatewayOptions> options, TimeProvide
         http.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
 
         var subject = http.User.FindFirst(NetiClaims.Subject)?.Value;
-        var key = subject ?? "ip:" + http.Connection.RemoteIpAddress;
+        var key = RateLimitKeys.For(http);
         var now = time.GetUtcNow();
         if (_audited.TryGetValue(key, out var last) && now - last < AuditEvery) {
             return;

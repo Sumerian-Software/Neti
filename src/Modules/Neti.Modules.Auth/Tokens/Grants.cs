@@ -11,7 +11,11 @@ public sealed record RefreshGrant(
     string FamilyId,
     DateTimeOffset FamilyExpiresAt,
     DateTimeOffset ExpiresAt,
-    string? Name = null);
+    string? Name = null,
+    DateTimeOffset? StartedAt = null,
+    DateTimeOffset? IssuedAt = null,
+    string? Device = null,
+    string? Address = null);
 
 /// <summary>What an authorization code was issued for, bound to the client's PKCE challenge and redirect URI.</summary>
 [ImmutableObject(true)]

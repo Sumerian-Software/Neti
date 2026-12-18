@@ -49,8 +49,8 @@ internal static class IssueToken {
 
         var result = grantType switch {
             GrantTypes.ClientCredentials => await ClientCredentialsAsync(client, form, issuer, ct).ConfigureAwait(false),
-            GrantTypes.AuthorizationCode => await AuthorizationCodeAsync(client, form, issuer, store, time, ct).ConfigureAwait(false),
-            _ => await RefreshAsync(client, form, issuer, store, sessions, bus, ct).ConfigureAwait(false),
+            GrantTypes.AuthorizationCode => await AuthorizationCodeAsync(client, form, issuer, store, time, SignInDevice.From(http), ct).ConfigureAwait(false),
+            _ => await RefreshAsync(client, form, issuer, store, sessions, bus, SignInDevice.From(http), ct).ConfigureAwait(false),
         };
 
         if (result.Error is { } error) {
@@ -87,7 +87,7 @@ internal static class IssueToken {
     }
 
     private static async ValueTask<GrantResult> AuthorizationCodeAsync(
-        OAuthClient client, IFormCollection form, TokenIssuer issuer, ITokenStore store, TimeProvider time, CancellationToken ct) {
+        OAuthClient client, IFormCollection form, TokenIssuer issuer, ITokenStore store, TimeProvider time, SignInDevice device, CancellationToken ct) {
         string? code = form["code"];
         string? verifier = form["code_verifier"];
         string? redirectUri = form["redirect_uri"];
@@ -112,13 +112,13 @@ internal static class IssueToken {
             return GrantResult.Fail("invalid_grant", "PKCE verification failed", "pkce_mismatch");
         }
 
-        var tokens = await issuer.IssuePairAsync(grant.Subject, grant.Name, client.ClientId, grant.Scopes, null, ct).ConfigureAwait(false);
+        var tokens = await issuer.IssuePairAsync(grant.Subject, grant.Name, client.ClientId, grant.Scopes, null, device, ct).ConfigureAwait(false);
         return GrantResult.Ok(tokens, grant.Subject, grant.Name);
     }
 
     private static async ValueTask<GrantResult> RefreshAsync(
         OAuthClient client, IFormCollection form, TokenIssuer issuer, ITokenStore store, SessionRevoker sessions, IMessageBus bus,
-        CancellationToken ct) {
+        SignInDevice device, CancellationToken ct) {
         string? refreshToken = form["refresh_token"];
         if (string.IsNullOrEmpty(refreshToken)) {
             return GrantResult.Fail("invalid_request", "refresh_token is required");
@@ -144,7 +144,7 @@ internal static class IssueToken {
                 if (!Scopes.TryNarrow(form["scope"], grant.Scopes, out var scopes)) {
                     return GrantResult.Fail("invalid_scope", "requested scope exceeds the original grant");
                 }
-                var tokens = await issuer.IssuePairAsync(grant.Subject, grant.Name, client.ClientId, scopes, grant, ct).ConfigureAwait(false);
+                var tokens = await issuer.IssuePairAsync(grant.Subject, grant.Name, client.ClientId, scopes, grant, device, ct).ConfigureAwait(false);
                 return GrantResult.Ok(tokens, grant.Subject, grant.Name);
             default:
                 return GrantResult.Fail("invalid_grant", "refresh token is invalid", "unknown_refresh_token");

@@ -80,6 +80,10 @@ internal sealed class WebSignIn {
                 : HtmlPage.Message(http, "Neti isn't set up yet", "Nobody can sign in until an administrator finishes first-time setup.",
                     StatusCodes.Status503ServiceUnavailable);
         }
+        if (http.Request.Query["signedout"] == "1") {
+            return HtmlPage.Message(http, "You've been signed out everywhere",
+                "Every AI client and Neti page you were signed in to has been signed out. If your access was revoked, your connected accounts and approvals have ended too.", StatusCodes.Status200OK, (SignInPath, "Sign in again"));
+        }
         var returnUrl = LocalReturn(http.Request.Query["ReturnUrl"]);
         string? idp = http.Request.Query["idp"];
         var provider = idp is not null ? providers.Find(idp) : providers.All.Count == 1 ? providers.All[0] : null;

@@ -14,7 +14,8 @@ public sealed record AuditEntry(
     string? Target,
     string? Reason,
     double? DurationMs,
-    string? TraceId);
+    string? TraceId,
+    string? ClientIp = null);
 
 /// <summary>Filters for browsing the audit trail. Text filters match anywhere, case-insensitively.</summary>
 public sealed record AuditQuery(

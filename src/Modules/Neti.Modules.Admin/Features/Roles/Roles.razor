@@ -6,6 +6,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
 <PageTitle>Roles · Neti admin</PageTitle>
 
@@ -184,15 +185,8 @@
     }
 
     private async Task EditAsync(RoleInfo? role) {
-        if (!await AllowedAsync()) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<RoleDialog>(role is null ? "Add a role" : $"Edit {role.Name}",
-            new DialogParameters<RoleDialog> { { d => d.Role, role }, { d => d.People, _people }, { d => d.Actor, await ActorAsync() } },
-            NetiDialogs.Options(MaxWidth.Medium));
-        if (await dialog.Result is { Canceled: false, Data: string name }) {
-            Snackbar.Add(role is null ? $"Added {name}." : $"Saved {name}. Holders' permissions change within seconds.", Severity.Success);
-            await LoadAsync();
+        if (await AllowedAsync()) {
+            Nav.NavigateTo(role is null ? "/admin/roles/new" : $"/admin/roles/{role.Id}");
         }
     }
 

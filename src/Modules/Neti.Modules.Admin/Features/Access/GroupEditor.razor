@@ -1,15 +1,36 @@
+@page "/admin/access/groups/new"
+@page "/admin/access/groups/{Id:guid}"
+@inject AdminSession Admin
+@inject AccessDirectoryClient Directory
+@inject ServerDirectoryClient ServerDirectory
 @inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
-<MudDialog>
-    <TitleContent>
-        <MudText Typo="Typo.h6">@(Group is null ? "Add a group" : $"Edit {Group.Name}")</MudText>
-    </TitleContent>
-    <DialogContent>
+<PageTitle>@(Group is null ? "Add a group" : Group.Name) · Access · Neti admin</PageTitle>
+
+<MudLink Href="/admin/access" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Access
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access</MudText>
+    <NoAccess Permission="@NetiPermissions.AccessManage" />
+} else if (Id is not null && Group is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Group not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Group is null ? "Add a group" : $"Edit {Group.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
         <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
                       Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Service desk, Engineers, Automation." />
         <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" Class="mb-3" />
 
-        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Members</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Members</MudText>
         <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-3"
                    ToStringFunc="Display" Disabled="People.Count == 0"
                    HelperText="@(People.Count == 0 ? "Nobody has signed in yet; add people by id below, or use a claim rule." : "People who have signed in.")">
@@ -24,7 +45,7 @@
                       Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
                       HelperText="One per line as claim = value. Anyone whose sign-in carries a matching claim is a member, from their next sign-in. A claim is a field your identity provider puts in the sign-in, such as groups (Entra group ids) or tid (tenant id). A person's dialog under People lists the claims they arrive with." />
 
-        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Servers limited to this group</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Servers limited to this group</MudText>
         <MudSelect T="Guid" Label="Servers" MultiSelection="true" @bind-SelectedValues="_servers" Variant="Variant.Outlined" Disabled="Servers.Count == 0"
                    ToStringFunc="@(id => Servers.FirstOrDefault(s => s.Id == id)?.Name ?? "")"
                    HelperText="A server not limited to any group is open to everyone who can sign in.">
@@ -35,31 +56,40 @@
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Group is null ? "Add group" : "Save")</MudButton>
-    </DialogActions>
-</MudDialog>
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the group">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Group is null ? "New group" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/access">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Group is null ? "Add group" : "Save group")</MudButton>
+    </div>
+}
 
 @code {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = null!;
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     [Parameter]
-    public AccessGroupInfo? Group { get; set; }
+    public Guid? Id { get; set; }
 
-    [Parameter]
-    public IReadOnlyList<PersonInfo> People { get; set; } = [];
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private AccessGroupInfo? Group;
+    private IReadOnlyList<PersonInfo> People = [];
+    private IReadOnlyList<McpServerInfo> Servers = [];
+    private IReadOnlyList<ServerAccessInfo> ServerAccess = [];
+    private AccessActor Actor = null!;
+    private string _saved = "";
 
-    [Parameter]
-    public IReadOnlyList<McpServerInfo> Servers { get; set; } = [];
+    private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
 
-    [Parameter]
-    public IReadOnlyList<ServerAccessInfo> ServerAccess { get; set; } = [];
+    private string Snapshot => string.Join("\u001f", _name, _description, string.Join(",", _selected.Order()), string.Join(",", _servers.Order()), _extra, _claims);
 
-    [Parameter, EditorRequired]
-    public AccessActor Actor { get; set; } = null!;
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
 
     private MudTextField<string>? _nameField;
     private string _name = "";
@@ -74,7 +104,24 @@
     private string? _error;
     private bool _saving;
 
-    protected override void OnInitialized() {
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        Actor = new AccessActor(actor.Subject, actor.Name);
+        People = await Directory.ListPeopleAsync(CancellationToken.None);
+        ServerAccess = await Directory.ListServersAsync(CancellationToken.None);
+        Servers = await ServerDirectory.ListAsync(CancellationToken.None);
+        Group = Id is { } id ? (await Directory.ListGroupsAsync(CancellationToken.None)).FirstOrDefault(g => g.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
         if (Group is { } g) {
             _name = g.Name;
             _description = g.Description;
@@ -135,18 +182,24 @@
                 _error = result.Error;
                 return;
             }
-            MudDialog.Close(DialogResult.Ok(_name.Trim()));
+            _saved = Snapshot;
+            Snackbar.Add(Group is null ? $"Added {_name.Trim()}." : $"Saved {_name.Trim()}. Members' tool lists update within seconds.", Severity.Success);
+            Nav.NavigateTo("/admin/access");
         } finally {
             _saving = false;
         }
     }
-
-    [Inject]
-    private AccessDirectoryClient Directory { get; set; } = null!;
 
     private async Task<Guid?> GroupIdAsync() => Group?.Id
         ?? (await Directory.ListGroupsAsync(CancellationToken.None)).FirstOrDefault(g => string.Equals(g.Name, _name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id;
 
     private static IEnumerable<string> Lines(string? text) =>
         (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Group is null ? "the new group" : Group.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
+        }
+    }
 }

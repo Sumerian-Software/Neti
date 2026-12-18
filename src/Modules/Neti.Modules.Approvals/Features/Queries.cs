@@ -96,3 +96,20 @@ public static class ApprovalQueryHandler {
         a.Id, a.RequestedAt, a.Subject, a.PersonName, a.ClientName, a.ServerId, a.Server, a.Tool, a.ArgumentsJson, a.Risk, a.Tier, a.Reasons, a.State,
         a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason, a.StandingId);
 }
+
+/// <summary>Counts what a person could still run through approvals.</summary>
+public static class CountPersonApprovalsHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<PersonApprovalCounts> Handle(CountPersonApprovals query, ApprovalsDbContext db, ApprovalsStore store, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(store);
+        var now = store.Time.GetUtcNow();
+        var open = await db.Approvals.AsNoTracking()
+            .Where(a => a.Subject == query.Subject && a.ExpiresAt > now && (a.State == ApprovalState.Pending || a.State == ApprovalState.Approved))
+            .GroupBy(a => a.State).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var standing = await db.Standing.AsNoTracking()
+            .CountAsync(s => s.Subject == query.Subject && s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now), cancellationToken).ConfigureAwait(false);
+        return new(open.FirstOrDefault(o => o.Key == ApprovalState.Pending)?.Count ?? 0, open.FirstOrDefault(o => o.Key == ApprovalState.Approved)?.Count ?? 0, standing);
+    }
+}

@@ -17,7 +17,7 @@ partial class AuditDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217040939_Messaging";
+    public override string LastMigrationId => "20261218164419_ClientIp";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -144,6 +144,11 @@ partial class AuditDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(512)
                     .HasColumnType("character varying(512)")
                     .HasColumnName("client_id");
+
+                b.Property<string>("ClientIp")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("client_ip");
 
                 b.Property<double?>("DurationMs")
                     .HasColumnType("double precision")

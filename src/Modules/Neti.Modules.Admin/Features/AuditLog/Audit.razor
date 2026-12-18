@@ -5,6 +5,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject AuditLogClient AuditLog
+@inject AuditExportsClient ExportStatus
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
@@ -35,6 +36,27 @@
     </MudText>
 }
 
+@if (_exports is { } exports) {
+    var failing = exports.Where(e => e.Enabled && e.ConsecutiveFailures > 0).ToList();
+    @if (failing.Count > 0) {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+            @(failing.Count == 1 ? $"{failing[0].Name} is failing" : $"{failing.Count} destinations are failing"): events are waiting to be sent.
+            <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">See destinations</MudButton>
+        </MudAlert>
+    }
+    <MudText Typo="Typo.body2" Class="neti-mode-line mb-3">
+        Sent on to:
+        @if (exports.Count == 0) {
+            <b>nowhere yet</b><span>. Every event stays in Neti only. </span>
+        } else {
+            <b>@exports.Count @(exports.Count == 1 ? "destination" : "destinations")</b><span> · @DestinationSummary(exports) </span>
+        }
+        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">@(exports.Count == 0 ? "Add one" : "Manage")</MudButton>
+    </MudText>
+}
+
+<MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-3" Class="neti-tabs" KeepPanelsAlive="true">
+<MudTabPanel Text="Events">
 <div class="neti-range mb-2" role="group" aria-label="Time range">
     @foreach (var (days, label) in Ranges) {
         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(RangeIs(days) ? Color.Primary : Color.Default)"
@@ -51,7 +73,7 @@
             <MudTextField @bind-Value="_actor" ShrinkLabel="true" Label="Who" Placeholder="subject or name" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
-            <MudTextField @bind-Value="_target" ShrinkLabel="true" Label="Target, client or reason" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+            <MudTextField @bind-Value="_target" ShrinkLabel="true" Label="Target, client, reason or address" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
         </MudItem>
         <MudItem xs="12" sm="3">
             <MudSelect T="AuditOutcome?" Value="_outcome" ValueChanged="OutcomeChangedAsync" ShrinkLabel="true" Label="Outcome" Clearable="true">
@@ -102,10 +124,11 @@
 </MudTable>
 </div>
 <MudText Typo="Typo.caption" Class="d-block mt-2 neti-keys mud-text-secondary">Keys: <kbd>j</kbd>/<kbd>k</kbd> move between events, <kbd>Enter</kbd> opens one.</MudText>
-
-<div class="mt-6">
+</MudTabPanel>
+<MudTabPanel Text="@DestinationsTabText">
     <AuditExportPanel />
-</div>
+</MudTabPanel>
+</MudTabs>
 
 }
 
@@ -156,6 +179,34 @@
     [SupplyParameterFromQuery(Name = "days")]
     public int? InitialDays { get; set; }
 
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? InitialTab { get; set; }
+
+    private const int DestinationsTab = 1;
+    private int _tab;
+    private IReadOnlyList<AuditExportState>? _exports;
+
+    private string DestinationsTabText => _exports is null ? "Destinations"
+        : _exports.Count(e => e.Enabled && e.ConsecutiveFailures > 0) is > 0 and var failing ? $"Destinations · {failing} failing"
+        : $"Destinations · {_exports.Count}";
+
+    private static string DestinationSummary(IReadOnlyList<AuditExportState> exports) {
+        var failing = exports.Count(e => e.Enabled && e.ConsecutiveFailures > 0);
+        var paused = exports.Count(e => !e.Enabled);
+        var waiting = exports.Where(e => e.Enabled).Sum(e => e.Pending);
+        var parts = new List<string>();
+        if (failing > 0) {
+            parts.Add($"{failing} failing");
+        }
+        if (paused > 0) {
+            parts.Add($"{paused} paused");
+        }
+        if (failing == 0 && paused < exports.Count) {
+            parts.Add(waiting > 0 ? $"{waiting.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} events on the way" : "all delivered");
+        }
+        return string.Join(" · ", parts);
+    }
+
     private AuditStorage? _storage;
 
     protected override async Task OnInitializedAsync() {
@@ -172,8 +223,11 @@
         _from = DateTime.TryParseExact(InitialFrom, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from) ? from : _from;
         _to = DateTime.TryParseExact(InitialTo, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var to) ? to : null;
         _storage = await AuditLog.StorageAsync(CancellationToken.None);
+        _tab = InitialTab == "destinations" ? DestinationsTab : 0;
+        _exports = await ExportStatus.ListAsync(CancellationToken.None);
         _updates = Live.Subscribe([LiveTopic.Audit], () => InvokeAsync(async () => {
             _storage = await AuditLog.StorageAsync(CancellationToken.None);
+            _exports = await ExportStatus.ListAsync(CancellationToken.None);
             _newEvents = true;
             StateHasChanged();
         }), TimeSpan.FromSeconds(2));

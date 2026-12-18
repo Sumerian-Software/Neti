@@ -6,6 +6,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
 <PageTitle>Access · Neti admin</PageTitle>
 
@@ -140,7 +141,11 @@
 
     private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
 
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? InitialTab { get; set; }
+
     protected override async Task OnInitializedAsync() {
+        _tab = InitialTab == "people" ? 1 : 0;
         _can = await Admin.CurrentAsync();
         if (_can.Has(NetiPermissions.AccessRead)) {
             await LoadAsync();
@@ -195,29 +200,14 @@
         return new AccessActor(actor.Subject, actor.Name);
     }
 
-    private async Task OpenPersonAsync(PersonInfo person) {
-        var groups = person.GroupIds.ToHashSet();
-        var usable = _servers.Where(s => _serverAccess.FirstOrDefault(a => a.ServerId == s.Id) is { } a
-                && (a.Audience == ServerAudience.Everyone || (a.Audience == ServerAudience.Groups && a.GroupIds.Any(groups.Contains))))
-            .Select(s => s.Name).Order().ToList();
-        await Dialogs.ShowAsync<PersonDialog>(person.Name ?? person.Subject, new DialogParameters<PersonDialog> {
-            { d => d.Person, person }, { d => d.Groups, [.. person.GroupIds.Select(GroupName)] },
-            { d => d.Permissions, _permissions.GetValueOrDefault(person.Subject) }, { d => d.Servers, usable },
-            { d => d.CanManage, CanManage }, { d => d.Actor, CanManage ? await ActorAsync() : null },
-        }, NetiDialogs.Options());
+    private Task OpenPersonAsync(PersonInfo person) {
+        Nav.NavigateTo($"/admin/access/people/{Uri.EscapeDataString(person.Subject)}");
+        return Task.CompletedTask;
     }
 
     private async Task EditAsync(AccessGroupInfo? group) {
-        if (!await AllowedAsync()) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<GroupDialog>(group is null ? "Add a group" : $"Edit {group.Name}", new DialogParameters<GroupDialog> {
-            { d => d.Group, group }, { d => d.People, _people ?? [] }, { d => d.Actor, await ActorAsync() },
-            { d => d.Servers, _servers }, { d => d.ServerAccess, _serverAccess },
-        }, NetiDialogs.Options());
-        if (await dialog.Result is { Canceled: false, Data: string name }) {
-            Snackbar.Add(group is null ? $"Added {name}." : $"Saved {name}. Members' tool lists update within seconds.", Severity.Success);
-            await LoadAsync();
+        if (await AllowedAsync()) {
+            Nav.NavigateTo(group is null ? "/admin/access/groups/new" : $"/admin/access/groups/{group.Id}");
         }
     }
 

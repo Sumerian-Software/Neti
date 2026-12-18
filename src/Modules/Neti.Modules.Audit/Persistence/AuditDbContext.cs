@@ -27,6 +27,8 @@ internal sealed class AuditRecord {
     public double? DurationMs { get; set; }
 
     public string? TraceId { get; set; }
+
+    public string? ClientIp { get; set; }
 }
 
 internal sealed class AuditDestinationRecord {
@@ -88,6 +90,7 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : M
             e.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(1024);
             e.Property(x => x.DurationMs).HasColumnName("duration_ms");
             e.Property(x => x.TraceId).HasColumnName("trace_id").HasMaxLength(32);
+            e.Property(x => x.ClientIp).HasColumnName("client_ip").HasMaxLength(64);
             e.HasIndex(x => x.OccurredAt).IsDescending();
             e.HasIndex(x => new { x.Action, x.OccurredAt }).IsDescending(false, true);
             e.HasIndex(x => new { x.Actor, x.OccurredAt }).IsDescending(false, true);

@@ -282,3 +282,25 @@ public sealed record RemoveOwner(string Subject, AccessActor Actor) : IAuditedCo
 
 /// <summary>An owner added in the admin interface or during setup.</summary>
 public sealed record OwnerInfo(string Subject, string? Name, DateTimeOffset Since);
+
+/// <summary>
+/// Offboarding: signs a person out everywhere, disconnects their backend accounts and ends what they could still run through
+/// approvals. Every part runs even if another fails; <c>Parts</c> limits a retry to the ones that failed.
+/// Replies <see cref="PersonAccessRevoked"/>.
+/// </summary>
+public sealed record RevokePersonAccess(string Subject, AccessActor Actor, IReadOnlyList<string>? Parts = null) : IAuditedCommand {
+    string IAuditedCommand.AuditAction => "access.person_revoked";
+
+    IAuditActor? IAuditedCommand.AuditActor => Actor;
+
+    string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
+}
+
+/// <summary>The outcome of each part of revoking a person's access.</summary>
+public sealed record PersonAccessRevoked(IReadOnlyList<PersonAccessPart> Parts) {
+    /// <summary>Whether every part succeeded.</summary>
+    public bool Succeeded => Parts.All(p => p.Succeeded);
+}
+
+/// <summary>One part: <c>sessions</c>, <c>connections</c> or <c>approvals</c>, what it did, and anything left to do by hand.</summary>
+public sealed record PersonAccessPart(string Part, bool Succeeded, string Summary, IReadOnlyList<string> FollowUp);

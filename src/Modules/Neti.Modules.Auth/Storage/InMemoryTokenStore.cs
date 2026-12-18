@@ -9,6 +9,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
     private readonly Dictionary<string, HashSet<string>> _families = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AuthorizationCodeGrant> _codes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _consents = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTimeOffset At, DateTimeOffset Until)> _signedOut = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _subjects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _familySubjects = new(StringComparer.Ordinal);
     private int _writesSincePrune;
@@ -133,6 +134,29 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
             _consents[ConsentKey(subject, clientId)] = Now + lifetime;
         }
         return ValueTask.CompletedTask;
+    }
+
+    public ValueTask MarkSignedOutAsync(string subject, DateTimeOffset at, TimeSpan keep, CancellationToken cancellationToken) {
+        lock (_gate) {
+            _signedOut[subject] = (at, Now + keep);
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<DateTimeOffset?> SignedOutAtAsync(string subject, CancellationToken cancellationToken) {
+        lock (_gate) {
+            return ValueTask.FromResult<DateTimeOffset?>(_signedOut.TryGetValue(subject, out var mark) && mark.Until > Now ? mark.At : null);
+        }
+    }
+
+    public ValueTask<RefreshGrant?> CurrentRefreshAsync(string familyId, CancellationToken cancellationToken) {
+        lock (_gate) {
+            if (!_families.TryGetValue(familyId, out var members)) {
+                return ValueTask.FromResult<RefreshGrant?>(null);
+            }
+            return ValueTask.FromResult(members.Where(m => m.StartsWith("r:", StringComparison.Ordinal))
+                .Select(m => Live(_refresh, m[2..], g => g.ExpiresAt)).Where(g => g is not null).MaxBy(g => g!.ExpiresAt));
+        }
     }
 
     internal static string ConsentKey(string subject, string clientId) => TokenHash.Compute(subject + "\n" + clientId);

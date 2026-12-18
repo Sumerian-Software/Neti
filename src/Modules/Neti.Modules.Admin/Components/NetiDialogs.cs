@@ -14,7 +14,7 @@ internal static class NetiDialogs {
         var dialog = await dialogs.ShowAsync<ConfirmDialog>(title, new DialogParameters<ConfirmDialog> {
             { d => d.Title, title }, { d => d.Message, message }, { d => d.ConfirmText, confirmText },
             { d => d.Consequences, consequences }, { d => d.Destructive, destructive },
-        }, Options()).ConfigureAwait(true);
+        }, Options() with { DefaultFocus = DefaultFocus.None }).ConfigureAwait(true);
         return await dialog.Result.ConfigureAwait(true) is { Canceled: false };
     }
 }

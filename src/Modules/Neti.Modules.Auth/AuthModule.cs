@@ -59,6 +59,7 @@ public sealed class AuthModule : INetiModule {
         services.AddSingleton<ClientRegistry>();
         services.AddSingleton<ClientMetadataResolver>();
         services.AddSingleton<ClientResolver>();
+        services.AddSingleton(sp => new ClientNames(sp.GetRequiredService<ClientResolver>()));
         services.AddSingleton<ClientAuthenticator>();
         services.AddModuleDbContext<AuthDbContext>(configuration, AuthDbContext.Schema);
         services.AddSingleton(sp => new DynamicProviders(
@@ -78,13 +79,14 @@ public sealed class AuthModule : INetiModule {
         services.AddSingleton<TokenIssuer>();
         services.AddSingleton(sp => new SessionRevoker(sp.GetRequiredService<ITokenStore>(),
             sp.GetRequiredService<Microsoft.Extensions.Caching.Hybrid.HybridCache>(), sp.GetRequiredService<ProviderRegistry>(),
-            sp.GetRequiredService<IDbContextFactory<AuthDbContext>>()));
+            sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IOptions<AuthOptions>>().Value));
         services.AddHttpClient(SafeHttp.ClientName)
             .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
 
         services.Configure<RateLimiterOptions>(o => {
-            o.AddPolicy(RateLimitPolicy, http => PerIp(http, 60));
-            o.AddPolicy(RegisterRateLimitPolicy, http => PerIp(http, 10));
+            o.AddPolicy(RateLimitPolicy, http => PerCaller(http, 60));
+            o.AddPolicy(RegisterRateLimitPolicy, http => PerCaller(http, 10));
         });
 
         var authentication = services.AddAuthentication(NetiBearerHandler.SchemeName)
@@ -100,6 +102,7 @@ public sealed class AuthModule : INetiModule {
                 o.LoginPath = signIn.SignInPath;
                 o.AccessDeniedPath = signIn.SignInPath;
                 o.SlidingExpiration = false;
+                o.Events.OnValidatePrincipal = RejectSignedOutAsync;
             });
         }
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PermissionHandler>();
@@ -148,11 +151,23 @@ public sealed class AuthModule : INetiModule {
     internal static void FormPost(RouteHandlerBuilder endpoint) =>
         endpoint.AllowAnonymous().DisableAntiforgery().RequireRateLimiting(RateLimitPolicy);
 
-    private static RateLimitPartition<string> PerIp(HttpContext http, int permitsPerMinute) =>
+    private static async Task RejectSignedOutAsync(Microsoft.AspNetCore.Authentication.Cookies.CookieValidatePrincipalContext context) {
+        var subject = context.Principal?.FindFirst(NetiClaims.Subject)?.Value;
+        if (subject is null || !long.TryParse(context.Principal!.FindFirst(NetiClaims.AuthTime)?.Value, out var seconds)) {
+            return;
+        }
+        var sessions = context.HttpContext.RequestServices.GetRequiredService<SessionRevoker>();
+        if (!await sessions.IsCurrentAsync(subject, DateTimeOffset.FromUnixTimeSeconds(seconds), context.HttpContext.RequestAborted).ConfigureAwait(false)) {
+            context.RejectPrincipal();
+            await Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions.SignOutAsync(context.HttpContext, context.Scheme.Name).ConfigureAwait(false);
+        }
+    }
+
+    private static RateLimitPartition<string> PerCaller(HttpContext http, int permitsPerMinute) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            RateLimitKeys.For(http),
             _ => new FixedWindowRateLimiterOptions {
-                PermitLimit = permitsPerMinute,
+                PermitLimit = RateLimitKeys.Limit(http, permitsPerMinute),
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             });

@@ -269,29 +269,14 @@
     }
 
     private async Task AddAsync() {
-        if (!await AllowedAsync(NetiPermissions.ServersManage)) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<ServerDialog>("Add MCP server", NetiDialogs.Options(MaxWidth.Medium));
-        if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
-            var actor = await ActorAsync();
-            var added = await RunAsync(new CreateMcpServer(form.Name, form.DisplayName, form.ParsedUrl, form.Auth, actor),
-                $"Added {form.Name}. Nobody can use it until you choose who.");
-            if (added && Can(NetiPermissions.AccessManage) && _servers?.FirstOrDefault(s => s.Name == form.Name) is { } server) {
-                await AccessAsync(server);
-            }
+        if (await AllowedAsync(NetiPermissions.ServersManage)) {
+            Nav.NavigateTo("/admin/servers/new");
         }
     }
 
     private async Task EditAsync(McpServerInfo server) {
-        if (!await AllowedAsync(NetiPermissions.ServersManage)) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<ServerDialog>($"Edit {server.Name}", new DialogParameters<ServerDialog> { { d => d.Server, server } },
-            NetiDialogs.Options(MaxWidth.Medium));
-        if ((await dialog.Result) is { Canceled: false, Data: ServerForm form }) {
-            var actor = await ActorAsync();
-            await RunAsync(new UpdateMcpServer(server.Id, form.DisplayName, form.ParsedUrl, server.Enabled, form.Auth, server.Version, actor), $"Saved {server.Name}.");
+        if (await AllowedAsync(NetiPermissions.ServersManage)) {
+            Nav.NavigateTo($"/admin/servers/{Uri.EscapeDataString(server.Name)}/edit");
         }
     }
 

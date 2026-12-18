@@ -92,7 +92,7 @@ internal static class ApprovalView {
 
     public static string Label(ApprovalInfo approval) => approval switch {
         { State: ApprovalState.Expired, DecidedAt: not null } => "Approved, expired unused",
-        { State: ApprovalState.Used, StandingId: not null } => "Ran · standing approval",
+        { State: ApprovalState.Used } when Covered(approval) => "Ran · standing approval",
         _ => Label(approval.State),
     };
 
@@ -117,8 +117,14 @@ internal static class ApprovalView {
         _ => "Microsoft Teams",
     };
 
+    /// <summary>Whether a standing approval ran the call; older records only say so in their reasons.</summary>
+    public static bool Covered(ApprovalInfo approval) =>
+        approval.StandingId is not null || approval.Reasons.Any(r => r.StartsWith(CoveredPrefix, StringComparison.Ordinal));
+
+    private const string CoveredPrefix = "covered by a standing approval";
+
     public static string Reasons(ApprovalInfo approval) {
-        var text = string.Join("; ", approval.Reasons.Where(r => !string.IsNullOrWhiteSpace(r)));
+        var text = string.Join("; ", approval.Reasons.Where(r => !string.IsNullOrWhiteSpace(r) && !r.StartsWith(CoveredPrefix, StringComparison.Ordinal)));
         return text.Length == 0 ? "" : char.ToUpperInvariant(text[0]) + text[1..];
     }
 
@@ -189,12 +195,13 @@ internal static class ApprovalView {
 }
 
 /// <summary>What an approver chose in the decision dialog; the page sends it, after an undo window for denials.</summary>
-internal sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null);
+public sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null);
 
-internal enum ApprovalChoice {
+public enum ApprovalChoice {
     Approve,
     Deny,
     Revoke,
+    Withdraw,
 }
 
 internal static class ChannelErrors {

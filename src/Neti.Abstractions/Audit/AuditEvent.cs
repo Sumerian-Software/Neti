@@ -25,6 +25,9 @@ public sealed record AuditEvent {
     /// <summary>What was acted on, e.g. a tool name.</summary>
     public string? Target { get; init; }
 
+    /// <summary>The client address of the request that caused the action, as Neti saw it after trusted proxy headers.</summary>
+    public string? ClientIp { get; init; } = AuditContext.ClientIp;
+
     /// <summary>W3C trace id of the request.</summary>
     public string? TraceId { get; init; } = Activity.Current?.TraceId.ToString();
 

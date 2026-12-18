@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neti.Host.Messaging;
 using Neti.Persistence;
+using Neti.Abstractions.Audit;
+using Neti.Abstractions.Web;
 
 namespace Neti.Host.Hosting;
 
@@ -19,6 +21,13 @@ internal static class NetiHost {
         builder.Services.AddNetiSecrets(builder.Configuration);
         builder.Services.AddProblemDetails();
         builder.Services.AddRateLimiter(o => o.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
+        builder.Services.AddOptions<SharedNetworkOptions>().Bind(builder.Configuration.GetSection("Neti:RateLimits"))
+            .Validate(o => o.SharedNetworks.All(n => System.Net.IPNetwork.TryParse(n, out _)), "Neti:RateLimits:SharedNetworks has an entry that isn't a CIDR range.")
+            .ValidateOnStart();
+        builder.Services.AddOptions<NetworkOptions>().Bind(builder.Configuration.GetSection(NetworkOptions.Section))
+            .Validate(o => o.All.All(n => System.Net.IPNetwork.TryParse(n, out _)), "Neti:Network has an allowed network that isn't a CIDR range.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<NetworkAllowlist>();
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));
         builder.Services.Configure<ForwardedHeadersOptions>(o => {
             o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -39,6 +48,12 @@ internal static class NetiHost {
 
         var app = builder.Build();
         app.UseForwardedHeaders();
+        app.Use(static (context, next) => {
+            AuditContext.ClientIp = context.Connection.RemoteIpAddress is null ? null : RateLimitKeys.ClientIp(context);
+            return next(context);
+        });
+        var allowlist = app.Services.GetRequiredService<NetworkAllowlist>();
+        app.Use((context, next) => allowlist.InvokeAsync(context, next));
         app.Use(static (context, next) => {
             context.Response.Headers.XContentTypeOptions = "nosniff";
             if (context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/account")) {

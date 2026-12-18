@@ -58,7 +58,10 @@ public static class HtmlPage {
               pre.copy { font: inherit; font-size: .78rem; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; max-height: 40vh; overflow: auto; margin: 0 0 1rem; user-select: text; }
               pre, code, input.copy, pre.copy { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
               pre.copy:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-              details summary { cursor: pointer; color: var(--primary); margin: .5rem 0; padding: .65rem 0; }
+              details summary { cursor: pointer; color: var(--primary); margin: .5rem 0; padding: .65rem 0; min-height: 44px; box-sizing: border-box; }
+              .state { display: inline-block; margin: 0 0 .5rem; padding: .1rem .5rem; border: 1px solid var(--muted); border-radius: 2px; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+              .state-pending { border-color: var(--primary); color: var(--primary); }
+              .button.danger { background: transparent; border-color: var(--error); color: var(--error); }
               details summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
               details.withdraw p { margin: .25rem 0 .5rem; }
               button.link.tall { min-height: 44px; }

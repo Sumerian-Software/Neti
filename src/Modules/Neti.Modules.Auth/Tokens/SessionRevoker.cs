@@ -12,17 +12,54 @@ public sealed class SessionRevoker {
     private readonly HybridCache _cache;
     private readonly ProviderRegistry _providers;
     private readonly IDbContextFactory<AuthDbContext> _databases;
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _keepSignedOut;
+    private readonly TimeSpan _sessionMax;
+    private readonly TimeSpan _refreshLifetime;
 
-    internal SessionRevoker(ITokenStore store, HybridCache cache, ProviderRegistry providers, IDbContextFactory<AuthDbContext> databases) {
+    internal SessionRevoker(ITokenStore store, HybridCache cache, ProviderRegistry providers, IDbContextFactory<AuthDbContext> databases, TimeProvider time,
+        AuthOptions options) {
         _store = store;
         _cache = cache;
         _providers = providers;
         _databases = databases;
+        _time = time;
+        (_sessionMax, _refreshLifetime) = (options.SessionMaxLifetime, options.RefreshTokenLifetime);
+        _keepSignedOut = new[] { options.AccountSessionLifetime, options.Administrators.SessionLifetime }.Max() + TimeSpan.FromMinutes(5);
+    }
+
+    /// <summary>Whether a browser sign-in made at this time still counts, or the person was signed out everywhere since.</summary>
+    public async ValueTask<bool> IsCurrentAsync(string subject, DateTimeOffset signedInAt, CancellationToken cancellationToken) =>
+        await _store.SignedOutAtAsync(subject, cancellationToken).ConfigureAwait(false) is not { } signedOut || signedInAt > signedOut;
+
+    /// <summary>A subject's active sessions with the client, when each started and when it was last refreshed, newest use first.</summary>
+    internal async ValueTask<IReadOnlyList<(string Id, RefreshGrant? Grant, DateTimeOffset? StartedAt, DateTimeOffset? LastUsedAt)>> ListAsync(
+        string subject, CancellationToken cancellationToken) {
+        var sessions = new List<(string, RefreshGrant?, DateTimeOffset?, DateTimeOffset?)>();
+        foreach (var familyId in await _store.FamiliesOfAsync(subject, cancellationToken).ConfigureAwait(false)) {
+            var grant = await _store.CurrentRefreshAsync(familyId, cancellationToken).ConfigureAwait(false);
+            sessions.Add((familyId, grant, grant?.StartedAt ?? grant?.FamilyExpiresAt - _sessionMax, grant?.IssuedAt ?? grant?.ExpiresAt - _refreshLifetime));
+        }
+        return [.. sessions.OrderByDescending(s => s.Item4)];
+    }
+
+    /// <summary>Revokes one session of a subject; false when it isn't theirs or already ended.</summary>
+    public async ValueTask<bool> RevokeOneAsync(string subject, string familyId, IMessageBus messaging, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(messaging);
+        if (!(await _store.FamiliesOfAsync(subject, cancellationToken).ConfigureAwait(false)).Contains(familyId, StringComparer.Ordinal)) {
+            return false;
+        }
+        foreach (var hash in await _store.RemoveFamilyAsync(familyId, cancellationToken).ConfigureAwait(false)) {
+            await _cache.RemoveAsync(AccessTokenValidator.CacheKey(hash), cancellationToken).ConfigureAwait(false);
+            await messaging.PublishAsync(new AccessTokenRevoked(hash)).ConfigureAwait(false);
+        }
+        return true;
     }
 
     /// <summary>Revokes every session of a subject and returns how many there were.</summary>
     public async ValueTask<int> RevokeSubjectAsync(string subject, IMessageBus messaging, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(messaging);
+        await _store.MarkSignedOutAsync(subject, _time.GetUtcNow(), _keepSignedOut, cancellationToken).ConfigureAwait(false);
         var families = await _store.FamiliesOfAsync(subject, cancellationToken).ConfigureAwait(false);
         foreach (var familyId in families) {
             var accessHashes = await _store.RemoveFamilyAsync(familyId, cancellationToken).ConfigureAwait(false);

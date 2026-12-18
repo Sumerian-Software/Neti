@@ -1,0 +1,237 @@
+@page "/admin/servers/new"
+@page "/admin/servers/{Name}/edit"
+@using Neti.Modules.Gateway.Contracts
+@inject AdminSession Admin
+@inject ServerDirectoryClient Directory
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@(Server is null ? "Add an MCP server" : $"Edit {Server.Name}") · MCP servers · Neti admin</PageTitle>
+
+<MudLink Href="@Back" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />@(From == "access" && Server is not null ? $"Access and tools: {Server.Name}" : "MCP servers")
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">MCP servers</MudText>
+    <NoAccess Permission="@NetiPermissions.ServersManage" />
+} else if (Name is not null && Server is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Server not found</MudText>
+    <MudText Typo="Typo.body1">There's no MCP server called <code>@Name</code>. It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Server is null ? "Add an MCP server" : $"Edit {Server.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+            <MudForm @ref="_form">
+                <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Name" Label="Name" Required="true" ReadOnly="Server is not null"
+                              HelperText="@(Server is null ? "Lowercase letters, digits and dashes. Prefixes the server's tool names." : "Can't be changed: it prefixes the server's tool names.")"
+                              Validation="new Func<string, string?>(ValidateName)" MaxLength="McpServerNames.MaxLength" />
+                <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.DisplayName" Label="Display name" MaxLength="100" />
+                <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Address" Label="URL" Required="true"
+                              HelperText="The server's Streamable HTTP endpoint, e.g. http://tools.internal:3001/mcp"
+                              Validation="new Func<string, string?>(ValidateUrl)" />
+                <MudSelect T="McpAuthMode" @bind-Value="_model.AuthMode" Label="Authentication" Variant="Variant.Outlined" Class="mb-3"
+                           HelperText="@AuthHelp">
+                    <MudSelectItem Value="McpAuthMode.None">None (shared)</MudSelectItem>
+                    <MudSelectItem Value="McpAuthMode.ApiKey">API key (shared)</MudSelectItem>
+                    <MudSelectItem Value="McpAuthMode.OAuth">OAuth, per user</MudSelectItem>
+                </MudSelect>
+                @if (_model.AuthMode == McpAuthMode.ApiKey) {
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.ApiKeyHeader" Label="Header" MaxLength="64"
+                                  HelperText="The header the key is sent in, e.g. Authorization or X-API-Key."
+                                  Validation="new Func<string?, string?>(ValidateHeader)" />
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.ApiKey" Label="Header value" InputType="InputType.Password" MaxLength="4096"
+                                  HelperText="@(_model.HasApiKey ? "A key is stored. Leave blank to keep it; re-enter it if the URL's host changes." : "The full value, e.g. Bearer sk_123 for Authorization, or just the key.")"
+                                  Validation="new Func<string?, string?>(ValidateApiKey)" />
+                }
+                @if (_model.AuthMode == McpAuthMode.OAuth) {
+                    <MudText Typo="Typo.caption" Class="d-block mb-2">
+                        Most servers need nothing more: Neti signs each person in at the server's own sign-in and registers itself.
+                    </MudText>
+                    <details class="mb-2" open="@HasManualSignIn">
+                        <summary><MudText Typo="Typo.body2" Inline="true">Set sign-in details by hand</MudText></summary>
+                        <div class="mt-3">
+                            <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Scopes" Label="Scopes" MaxLength="1024"
+                                          HelperText="Optional, space separated. Default: what the server asks for." />
+                            <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Issuer" Label="Authorization server" MaxLength="2048"
+                                          HelperText="Optional issuer URL the server must use for sign-in. Required with a client id."
+                                          Validation="new Func<string?, string?>(ValidateIssuer)" />
+                            <MudTextField Variant="Variant.Outlined" Class="mb-1" @bind-Value="_model.ClientId" Label="Client id" MaxLength="2048"
+                                          HelperText="Only if the server's sign-in supports neither client metadata documents nor dynamic registration." />
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-3">
+                                <MudText Typo="Typo.caption">Redirect URI to register:</MudText>
+                                <code class="neti-copyable">@RedirectUri</code>
+                                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" aria-label="Copy the redirect URI" OnClick="CopyAsync"
+                                               Disabled="string.IsNullOrEmpty(_model.Name)" />
+                            </MudStack>
+                            @if (!string.IsNullOrWhiteSpace(_model.ClientId)) {
+                                <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.ClientSecret" Label="Client secret" InputType="InputType.Password"
+                                              Disabled="_model.RemoveClientSecret"
+                                              HelperText="@(_model.HasClientSecret ? "A secret is stored. Leave blank to keep it." : "Optional: leave blank for a public client.")" />
+                                @if (_model.HasClientSecret) {
+                                    <MudCheckBox @bind-Value="_model.RemoveClientSecret" Label="Remove the stored secret" />
+                                }
+                            }
+                        </div>
+                    </details>
+                }
+            </MudForm>
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the server">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Server is null ? "New server" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="@Back">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SubmitAsync">@(Server is null ? "Add server" : "Save server")</MudButton>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public string? Name { get; set; }
+
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? From { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private bool _saving;
+    private string? _error;
+    private McpServerInfo? Server;
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.ServersManage) == true;
+
+    private string Back => From == "access" && Server is not null ? $"/admin/servers/{Uri.EscapeDataString(Server.Name)}" : "/admin/servers";
+
+    private string Snapshot => string.Join("\u001f", _model.Name, _model.DisplayName, _model.Address, _model.AuthMode, _model.Issuer, _model.ClientId, _model.ClientSecret,
+        _model.RemoveClientSecret, _model.Scopes, _model.ApiKeyHeader, _model.ApiKey);
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    private MudForm? _form;
+
+    private bool HasManualSignIn => !string.IsNullOrWhiteSpace(_model.ClientId) || !string.IsNullOrWhiteSpace(_model.Issuer) || !string.IsNullOrWhiteSpace(_model.Scopes);
+
+    private string RedirectUri => $"{Navigation.BaseUri.TrimEnd('/')}/account/connections/{(string.IsNullOrEmpty(_model.Name) ? "<name>" : _model.Name)}/callback";
+
+    private async Task CopyAsync() {
+        try {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", RedirectUri);
+            Snackbar.Add("Copied the redirect URI.", Severity.Success);
+        } catch (JSException) {
+            Snackbar.Add("The browser didn't allow copying; select the URI and copy it.", Severity.Warning);
+        }
+    }
+    private ServerForm _model = new();
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        Server = Name is { } name ? (await Directory.ListAsync(CancellationToken.None)).FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
+        if (Server is not null) {
+            _model = new ServerForm {
+                Name = Server.Name,
+                DisplayName = Server.DisplayName,
+                Address = Server.Url.ToString(),
+                AuthMode = Server.Auth.Mode,
+                ClientId = Server.Auth.ClientId,
+                HasClientSecret = Server.Auth.HasClientSecret,
+                Scopes = Server.Auth.Scopes,
+                Issuer = Server.Auth.Issuer,
+                ApiKeyHeader = Server.Auth.ApiKeyHeader ?? "Authorization",
+                HasApiKey = Server.Auth.HasApiKey,
+            };
+        }
+    }
+
+    private async Task SubmitAsync() {
+        _error = null;
+        await _form!.ValidateAsync();
+        if (_form.IsValid) {
+            await SaveAsync();
+            return;
+        }
+        try {
+            await Js.InvokeVoidAsync("netiDialogs.focusFirstError");
+        } catch (JSException) {
+        }
+    }
+
+    private static string? ValidateName(string name) =>
+        name == "new" ? "Pick another name; \"new\" is reserved."
+        : McpServerNames.IsValid(name) ? null : "1-32 lowercase letters, digits or dashes; no leading or trailing dash, no '__'.";
+
+    private string AuthHelp => _model.AuthMode switch {
+        McpAuthMode.OAuth => "Each user connects their own account on the server's sign-in; calls run as them.",
+        McpAuthMode.ApiKey => "One key sent with every call; one connection shared by every user, who all act as the key's owner.",
+        _ => "No credentials; one connection shared by every user.",
+    };
+
+    private static string? ValidateHeader(string? header) =>
+        McpServerNames.IsAllowedApiKeyHeader(header?.Trim()) ? null : "Letters, digits and dashes; not a header the transport sets.";
+
+    private string? ValidateApiKey(string? key) =>
+        string.IsNullOrEmpty(key)
+            ? _model.HasApiKey ? null : "Required."
+            : McpServerNames.IsAllowedApiKey(key) ? null : "1-4096 printable characters on one line.";
+
+    private string? ValidateIssuer(string? issuer) =>
+        string.IsNullOrWhiteSpace(issuer)
+            ? string.IsNullOrWhiteSpace(_model.ClientId) ? null : "Required with a client id."
+            : McpServerNames.IsAllowedIssuer(issuer.Trim()) ? null : "An https URL (http only on loopback), without a query.";
+
+    private static string? ValidateUrl(string address) =>
+        McpServerNames.TryParseUrl(address, out _) ? null : "An absolute http or https URL.";
+
+    private async Task SaveAsync() {
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<RegistryResult>(Server is { } server
+                ? new UpdateMcpServer(server.Id, _model.DisplayName, _model.ParsedUrl, server.Enabled, _model.Auth, server.Version, actor)
+                : new CreateMcpServer(_model.Name, _model.DisplayName, _model.ParsedUrl, _model.Auth, actor));
+            if (!result.Succeeded) {
+                _error = result.Error ?? "The change was refused.";
+                return;
+            }
+            _saved = Snapshot;
+            if (Server is not null) {
+                Snackbar.Add($"Saved {Server.Name}.", Severity.Success);
+                Navigation.NavigateTo(Back);
+            } else {
+                Snackbar.Add($"Added {_model.Name}. Nobody can use it until you choose who.", Severity.Success);
+                Navigation.NavigateTo((await Admin.CurrentAsync()).Has(NetiPermissions.AccessManage) ? $"/admin/servers/{Uri.EscapeDataString(_model.Name)}" : "/admin/servers");
+            }
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Server is null ? "the new server" : Server.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
+        }
+    }
+}

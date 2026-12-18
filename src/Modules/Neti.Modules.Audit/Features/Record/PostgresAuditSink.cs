@@ -18,6 +18,7 @@ internal sealed class PostgresAuditSink(IDbContextFactory<AuditDbContext> databa
                 Reason = Trim(e.Reason, 1024),
                 DurationMs = e.Duration?.TotalMilliseconds,
                 TraceId = Trim(e.TraceId, 32),
+                ClientIp = Trim(e.ClientIp, 64),
             }));
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }

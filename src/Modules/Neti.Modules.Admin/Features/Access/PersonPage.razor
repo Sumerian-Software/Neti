@@ -1,0 +1,655 @@
+@page "/admin/access/people/{Subject}"
+@using Neti.Modules.Approvals.Contracts
+@using Neti.Modules.Connections.Contracts
+@inject AdminSession Admin
+@inject AccessDirectoryClient Directory
+@inject PermissionsClient Permissions
+@inject ServerDirectoryClient Servers
+@inject SignInProvidersClient Providers
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+
+<PageTitle>@(_person?.Name ?? Subject) · Access · Neti admin</PageTitle>
+
+<MudLink Href="/admin/access?tab=people" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Access
+</MudLink>
+
+@if (_can is null || (CanRead && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanRead) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access</MudText>
+    <NoAccess Permission="@NetiPermissions.AccessRead" />
+} else if (_person is not { } person) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Person not found</MudText>
+    <MudText Typo="Typo.body1">Nobody with the id <code>@Subject</code> has signed in to Neti.</MudText>
+} else {
+    <div class="neti-server-head mb-3">
+        <MudText Typo="Typo.h4" HtmlTag="h1">@(person.Name ?? person.Subject)@(Self ? " (you)" : "")</MudText>
+        <div class="neti-server-actions">
+            <MudButton Href="@($"/admin/audit?who={Uri.EscapeDataString(person.Subject)}")" Variant="Variant.Text" Size="Size.Small">@(Self ? "Your" : "Their") audit trail</MudButton>
+        </div>
+    </div>
+
+    <div class="neti-person">
+        <section class="neti-person-main" aria-labelledby="holds-heading">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2" id="holds-heading">What @(Self ? "you hold" : "they hold") now</MudText>
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+                @if (_holdingsError) {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Couldn't load everything @(Self ? "you hold" : "they hold"). Reload the page to try again.</MudAlert>
+                } else if (HoldsNothing) {
+                    <MudText Typo="Typo.body2">@(Self ? "You hold" : "Holds") nothing in Neti right now: no AI client sign-ins, connected accounts or approvals.</MudText>
+                }
+                <dl class="neti-facts neti-person-facts" hidden="@(HoldsNothing && !_holdingsError)">
+                    <dt>AI client sign-ins</dt>
+                    <dd>
+                        @if (_sessions.Count == 0) {
+                            <span>none</span>
+                        } else {
+                            <ul class="neti-clients">
+                                @foreach (var (client, index) in Clients.Select((c, i) => (c, i))) {
+                                    var expanded = _expanded.Contains(client.Key);
+                                    var listId = $"neti-client-{index}";
+                                    var devices = Devices(client);
+                                    var legacy = client.Sessions.Where(x => !Recorded(x)).ToList();
+                                    var canExpand = devices.Count > 1 || (devices.Count > 0 && legacy.Count > 0);
+                                    var shown = _shown.GetValueOrDefault(client.Key, PageSize);
+                                    var toggleId = $"{listId}-toggle";
+                                    var firstNewId = $"{listId}-row-{shown}";
+                                    <li @key="client.Key">
+                                        <div class="neti-client-row">
+                                            <span class="neti-session-what">
+                                                <b>@client.Name</b>
+                                                <span class="neti-session-when">
+                                                    @if (client.Sessions.Count == 1) {
+                                                        @SessionLine(client.Sessions[0])
+                                                    } else {
+                                                        @Plural(client.Sessions.Count, "sign-in")<text> · last active </text>@When(client.LastUsed)
+                                                        @if (devices.Count == 0) {
+                                                            <text> · signed in before Neti recorded devices, so they can't be told apart</text>
+                                                        } else if (devices.Count == 1 && legacy.Count == 0) {
+                                                            <text> · @devices[0].Label</text>
+                                                        }
+                                                    }
+                                                </span>
+                                            </span>
+                                            <span class="neti-client-actions">
+                                                @if (canExpand) {
+                                                    <MudButton Variant="Variant.Text" Size="Size.Small" id="@toggleId" aria-expanded="@(expanded ? "true" : "false")"
+                                                               aria-controls="@(expanded ? listId : null)" aria-label="@($"{(expanded ? "Hide each" : "Show each")} {client.Name} device")"
+                                                               OnClick="() => Toggle(client.Key)">@(expanded ? "Hide each" : "Show each")</MudButton>
+                                                }
+                                                @if (CanManage) {
+                                                    <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" Disabled="_busy is not null"
+                                                               aria-label="@(client.Sessions.Count == 1 ? $"End this sign-in: {client.Name}, {Describe(client.Sessions[0])}" : $"End all {client.Sessions.Count} {client.Name} sign-ins")"
+                                                               OnClick="() => EndManyAsync(client, client.Sessions, null)">
+                                                        @(_busy == client.Key ? "Ending…" : client.Sessions.Count == 1 ? "End this sign-in…" : $"End all {client.Sessions.Count}…")
+                                                    </MudButton>
+                                                }
+                                            </span>
+                                        </div>
+                                        @if (_note is { } note && note.Key == client.Key) {
+                                            @NoteView(note)
+                                        }
+                                        @if (expanded && canExpand) {
+                                            <ul class="neti-sessions" id="@listId">
+                                                @foreach (var (device, row) in devices.Take(shown).Select((d, r) => (d, r))) {
+                                                    <li @key="device.Key" id="@($"{listId}-row-{row}")" tabindex="-1">
+                                                        <span class="neti-session-what">
+                                                            <span>@device.Label@(device.Sessions.Count > 1 ? $" · {device.Sessions.Count} sign-ins" : "")</span>
+                                                            <span class="neti-session-when">
+                                                                @if (device.Sessions.Count == 1) {
+                                                                    <text>signed in </text>@When(device.Sessions[0].StartedAt)<text> (@Short(device.Sessions[0].StartedAt))</text>
+                                                                }
+                                                                <text>@(device.Sessions.Count == 1 ? " · " : "")last active </text>@When(device.LastUsed)<text> (@Short(device.LastUsed))</text>
+                                                            </span>
+                                                        </span>
+                                                        @if (CanManage) {
+                                                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" Disabled="_busy is not null"
+                                                                       OnClick="() => EndManyAsync(client, device.Sessions, device.Label)"
+                                                                       aria-label="@(device.Sessions.Count == 1 ? $"End this sign-in: {device.Label}, last active {Ago(device.LastUsed)}" : $"End these {device.Sessions.Count} sign-ins: {device.Label}")">
+                                                                @(_busy == $"{client.Key}|{device.Label}" ? "Ending…" : device.Sessions.Count == 1 ? "End this sign-in…" : $"End these {device.Sessions.Count}…")
+                                                            </MudButton>
+                                                        }
+                                                    </li>
+                                                }
+                                                @if (devices.Count > shown) {
+                                                    <li class="neti-sessions-more">
+                                                        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => ShowMore(client.Key, devices.Count, firstNewId)">
+                                                            Show @(devices.Count - shown) more
+                                                        </MudButton>
+                                                    </li>
+                                                }
+                                                @if (legacy.Count > 0) {
+                                                    <li @key="@($"{client.Key}-legacy")">
+                                                        <span class="neti-session-what">
+                                                            <span>@Plural(legacy.Count, "older sign-in"), device not recorded</span>
+                                                            <span class="neti-session-when">Signed in before Neti recorded devices · last active @When(legacy.Max(x => x.LastUsedAt))</span>
+                                                        </span>
+                                                        @if (CanManage) {
+                                                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" Disabled="_busy is not null"
+                                                                       OnClick="() => EndManyAsync(client, legacy, OlderSignIns)" aria-label="@($"End these {legacy.Count} older {client.Name} sign-ins")">
+                                                                End these @legacy.Count…
+                                                            </MudButton>
+                                                        }
+                                                    </li>
+                                                }
+                                                <li class="neti-sessions-more">
+                                                    <MudButton Variant="Variant.Text" Size="Size.Small" aria-controls="@listId" aria-expanded="true"
+                                                               aria-label="@($"Hide each {client.Name} device")" OnClick="() => HideFromBottom(client.Key, toggleId)">Hide each</MudButton>
+                                                </li>
+                                            </ul>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        @if (_note is { } gone && !Clients.Any(c => c.Key == gone.Key)) {
+                            @NoteView(gone)
+                        }
+                    </dd>
+                    <dt>Connected accounts</dt>
+                    <dd>
+                        @if (_connections.Count == 0) {
+                            <span>none</span>
+                        }
+                        <span class="neti-link-list">
+                            @foreach (var server in _connections) {
+                                <a href="@($"/admin/servers/{Uri.EscapeDataString(server)}")"><code>@server</code></a>
+                            }
+                        </span>
+                    </dd>
+                    <dt>Approvals</dt>
+                    <dd>
+                        @if (ApprovalLines.Count == 0) {
+                            <span>none</span>
+                        } else {
+                            <span>@string.Join(" · ", ApprovalLines)</span>
+                            <a class="d-block neti-touch-link" href="@ApprovalsLink(person)">@(_approvals.Waiting > 0 ? "See the waiting request" : "See them in Approvals")</a>
+                        }
+                    </dd>
+                </dl>
+            </MudPaper>
+
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Sign-out and offboarding</MudText>
+            @if (!CanManage) {
+                <ReadOnlyNote Permission="@NetiPermissions.AccessManage" />
+            } else {
+                <div class="neti-access-panels mb-4">
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-4 neti-action-card">
+                        <MudText Typo="Typo.body2" Class="mb-3">
+                            <b>For a lost or stolen device.</b> @(Self ? "You're" : "They're") signed out of every AI client and Neti page, and can sign in again.
+                            @if (_sessions.Any(Recorded)) {
+                                <span>To end one device's or one client's sign-ins, use the buttons beside them above.</span>
+                            }
+                        </MudText>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="_busy is not null" OnClick="SignOutEverywhereAsync">
+                            @(_busy == "signout" ? "Signing out…" : Self ? "Sign me out everywhere…" : "Sign out everywhere…")
+                        </MudButton>
+                    </MudPaper>
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-4 neti-action-card">
+                        <MudText Typo="Typo.body2" Class="mb-3">
+                            <b>For someone leaving, or an account that may be compromised.</b> Also disconnects @(Self ? "your" : "their") connected accounts and ends
+                            @(Self ? "your" : "their") approvals. Neti can't stop @(Self ? "you" : "them") signing in again: disable @(Self ? "your account" : "them") in @ProviderName too.
+                            <a class="neti-help-link" href="https://github.com/redanthrax/Neti/blob/dev/docs/security.md#offboarding-and-lost-devices" target="_blank" rel="noopener">How offboarding works</a>
+                        </MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_busy is not null" OnClick="RevokeAllAsync">
+                            @(_busy == "revoke" ? "Revoking…" : "Revoke all access…")
+                        </MudButton>
+                    </MudPaper>
+                </div>
+                <div class="visually-hidden" role="status" aria-live="polite">@_announce</div>
+                <div>
+                    @if (_result is not null) {
+                        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4 neti-result">
+                            <h3 class="mud-typography mud-typography-subtitle1 mb-2" tabindex="-1" @ref="_resultHeading">@_result.Title</h3>
+                            <ul class="neti-result-parts">
+                                @foreach (var part in _result.Parts) {
+                                    <li>
+                                        <MudIcon Icon="@(part.Succeeded ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Error)" Size="Size.Small"
+                                                 Color="@(part.Succeeded ? Color.Success : Color.Error)" aria-hidden="true" />
+                                        <span><b>@part.Label</b>: @(part.Succeeded ? "" : "didn't finish. ")@part.Summary</span>
+                                        @foreach (var server in part.FollowUp) {
+                                            <span class="neti-result-follow">
+                                                <a href="@($"/admin/servers/{Uri.EscapeDataString(server)}")"><code>@server</code></a> couldn't revoke @Possessive account.
+                                                Remove it in that service's own admin, or ask its owner to.
+                                            </span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                            @if (_result.Parts.Any(p => !p.Succeeded && p.Part is not null)) {
+                                <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="mt-2" Disabled="_busy is not null" OnClick="RetryAsync">
+                                    @(_busy == "revoke" ? "Trying again…" : "Try the failed parts again")
+                                </MudButton>
+                            }
+                            @if (_result.Revoked && _result.Parts.Any(p => p.Succeeded)) {
+                                @if (Self && _result.Parts.Any(p => p.Part == "sessions" && p.Succeeded)) {
+                                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">Your admin session ends within a minute. Try the failed parts again now, or sign in again afterwards.</MudAlert>
+                                }
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">Still to do: disable @(person.Name ?? person.Subject) in @ProviderName, or they can sign in again.</MudAlert>
+                            }
+                        </MudPaper>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="neti-person-side" aria-labelledby="about-heading">
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2" id="about-heading">About @(Self ? "you" : "them")</MudText>
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+                <dl class="neti-facts neti-person-facts">
+                    <dt>Id</dt><dd><code>@Breakable(person.Subject)</code></dd>
+                    <dt>Signs in with</dt><dd>@ProviderName</dd>
+                    <dt>First seen</dt><dd>@NetiTime.Minutes(person.FirstSeenAt)</dd>
+                    <dt>Last sign-in</dt><dd>@NetiTime.Minutes(person.LastSignInAt)</dd>
+                    <dt>Groups</dt>
+                    <dd>
+                        @if (_groups.Count == 0) {
+                            <span>none</span>
+                        }
+                        <span class="neti-link-list">
+                            @foreach (var group in _groups) {
+                                <a href="@($"/admin/access/groups/{group.Id}")">@group.Name</a>
+                            }
+                        </span>
+                    </dd>
+                    <dt>Servers @(Self ? "you" : "they") can use</dt>
+                    <dd>
+                        @if (_usable.Count == 0) {
+                            <span>none</span>
+                        }
+                        <span class="neti-link-list">
+                            @foreach (var server in _usable) {
+                                <a href="@($"/admin/servers/{Uri.EscapeDataString(server)}")"><code>@server</code></a>
+                            }
+                        </span>
+                    </dd>
+                    <dt>Admin</dt>
+                    <dd>
+                        @if (_permissions is { Owner: true }) {
+                            <span>Owner: every permission</span>
+                        } else if (_permissions is { Roles.Count: > 0 } p) {
+                            <span>@string.Join(", ", p.Roles)</span>
+                            <MudText Typo="Typo.caption" Class="d-block">@string.Join(", ", p.Permissions.Order())</MudText>
+                        } else {
+                            <span>No admin role</span>
+                        }
+                    </dd>
+                </dl>
+                @if (person.Claims.Count > 0) {
+                    <details class="neti-claims mt-3">
+                        <summary>What @ProviderName said about @(Self ? "you" : "them") at sign-in (@person.Claims.Count)</summary>
+                        @foreach (var claim in person.Claims) {
+                            <code class="d-block">@claim.Type = @claim.Value</code>
+                        }
+                    </details>
+                }
+            </MudPaper>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public string Subject { get; set; } = "";
+
+    private sealed record ResultPart(string? Part, string Label, bool Succeeded, string Summary, IReadOnlyList<string> FollowUp);
+
+    private sealed record Result(string Title, IReadOnlyList<ResultPart> Parts, bool Revoked);
+
+    private sealed record GroupLink(Guid Id, string Name);
+
+    private sealed record ClientGroup(string Key, string Name, IReadOnlyList<PersonSessionInfo> Sessions, DateTimeOffset? LastUsed);
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private PersonInfo? _person;
+    private string? _me;
+    private PersonPermissions? _permissions;
+    private IReadOnlyList<GroupLink> _groups = [];
+    private IReadOnlyList<string> _usable = [];
+    private string? _providerName;
+    private IReadOnlyList<PersonSessionInfo> _sessions = [];
+    private IReadOnlyList<string> _connections = [];
+    private PersonApprovalCounts _approvals = new(0, 0, 0);
+    private bool _holdingsError;
+    private string? _busy;
+    private Result? _result;
+    private ElementReference _resultHeading;
+    private bool _focusResult;
+    private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _shown = new(StringComparer.Ordinal);
+    private const int PageSize = 10;
+    private const string OlderSignIns = "Older sign-ins";
+    private Note? _note;
+    private string? _focusId;
+    private string? _announce;
+    private bool _announceFlip;
+
+    private sealed record Note(string Key, string Text, bool Ok);
+
+    private static bool Recorded(PersonSessionInfo session) => session.Device is not null || session.Address is not null;
+
+    private static RenderFragment NoteView(Note note) => @<span class="@($"neti-inline-result {(note.Ok ? "ok" : "failed")}")" id="neti-inline-note" tabindex="-1">
+        <MudIcon Icon="@(note.Ok ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Error)" Size="Size.Small"
+                 Color="@(note.Ok ? Color.Success : Color.Error)" aria-hidden="true" />@note.Text
+    </span>;
+
+    private static RenderFragment When(DateTimeOffset? at) => @<time datetime="@(at?.ToString("o", System.Globalization.CultureInfo.InvariantCulture))" title="@Exact(at)">@Ago(at)</time>;
+
+    private static string SessionLine(PersonSessionInfo session) => Recorded(session) ? Describe(session) : $"Device not recorded · signed in {Ago(session.StartedAt)}";
+
+    private sealed record DeviceRow(string Key, string Label, IReadOnlyList<PersonSessionInfo> Sessions, DateTimeOffset? LastUsed);
+
+    private static List<DeviceRow> Devices(ClientGroup client) => [.. client.Sessions.Where(Recorded)
+        .GroupBy(DeviceLabel)
+        .Select(g => new DeviceRow($"{client.Key}|{g.Key}", g.Key, [.. g], g.Max(x => x.LastUsedAt)))
+        .OrderByDescending(d => d.LastUsed)];
+
+    private static string DeviceLabel(PersonSessionInfo session) => session.Hosted
+        ? $"Through {session.Client}'s servers"
+        : $"{session.Device ?? "Device not recorded"}{(session.Address is { } a ? $" from {AddressText(a)}" : "")}";
+
+    private static string AddressText(string address) {
+        if (!System.Net.IPAddress.TryParse(address, out var ip)) {
+            return address;
+        }
+        if (System.Net.IPAddress.IsLoopback(ip)) {
+            return "this machine";
+        }
+        if (ip.IsIPv4MappedToIPv6) {
+            ip = ip.MapToIPv4();
+        }
+        var b = ip.GetAddressBytes();
+        var internalNetwork = ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+            ? b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 100 && b[1] is >= 64 and <= 127)
+            : ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal;
+        return internalNetwork ? $"{address} (internal network)" : address;
+    }
+
+    private static string Short(DateTimeOffset? at) => at is not { } t ? "unknown"
+        : DateTimeOffset.UtcNow - t < TimeSpan.FromHours(20) ? NetiTime.Clock(t) : NetiTime.Minutes(t);
+
+    private void ShowMore(string key, int all, string firstNew) {
+        _shown[key] = all;
+        _focusId = firstNew;
+    }
+
+    private void HideFromBottom(string key, string toggle) {
+        _expanded.Remove(key);
+        _focusId = toggle;
+    }
+
+    private IEnumerable<ClientGroup> Clients => _sessions.GroupBy(s => s.Client, StringComparer.OrdinalIgnoreCase)
+        .Select(g => new ClientGroup(g.Key, g.First().Client, [.. g], g.Max(s => s.LastUsedAt)))
+        .OrderByDescending(g => g.LastUsed);
+
+    private void Toggle(string key) {
+        if (!_expanded.Remove(key)) {
+            _expanded.Add(key);
+        }
+    }
+
+    private static string Ago(DateTimeOffset? at) => at is { } t ? Neti.Modules.Admin.Features.Approvals.ApprovalView.Ago(t) : "unknown";
+
+    private static string? Exact(DateTimeOffset? at) => at is { } t ? NetiTime.Minutes(t) : null;
+
+    private static string Describe(PersonSessionInfo session, bool exact = false) {
+        var parts = new List<string> { DeviceLabel(session) };
+        parts.Add($"signed in {Ago(session.StartedAt)}{(exact && Exact(session.StartedAt) is { } at ? $" ({at})" : "")}");
+        if (session.LastUsedAt != session.StartedAt) {
+            parts.Add($"last active {Ago(session.LastUsedAt)}");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    private string ApprovalsLink(PersonInfo person) => _approvals.Waiting > 0
+        ? "/admin/approvals"
+        : $"/admin/approvals?tab=history&q={Uri.EscapeDataString(person.Name ?? person.Subject)}";
+
+    private void Inline(string key, string text, bool ok = true) {
+        _note = new(key, text, ok);
+        _announceFlip = !_announceFlip;
+        _announce = text + (_announceFlip ? "\u200B" : "");
+        _focusId = "neti-inline-note";
+        _result = null;
+    }
+
+    private bool CanRead => _can?.Has(NetiPermissions.AccessRead) == true;
+
+    private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
+
+    private bool Self => _person is not null && _person.Subject == _me;
+
+    private string ProviderName => _providerName ?? _person?.Provider ?? "your identity provider";
+
+    private string Who => Self ? "you" : _person?.Name ?? Subject;
+
+    private string Possessive => Self ? "your" : "their";
+
+    private bool HoldsNothing => _sessions.Count == 0 && _connections.Count == 0 && ApprovalLines.Count == 0;
+
+    private List<string> ApprovalLines {
+        get {
+            var lines = new List<string>();
+            var whose = Self ? "of yours" : "of theirs";
+            if (_approvals.Waiting > 0) {
+                lines.Add($"{Plural(_approvals.Waiting, "request")} {whose} waiting for a decision");
+            }
+            if (_approvals.Unused > 0) {
+                lines.Add($"{_approvals.Unused} approved, not used yet");
+            }
+            if (_approvals.Standing > 0) {
+                lines.Add($"{Plural(_approvals.Standing, "standing approval")} for {(Self ? "you" : "them")} alone");
+            }
+            return lines;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanRead) {
+            return;
+        }
+        _loaded = false;
+        _me = await Admin.SubjectAsync();
+        _person = (await Directory.ListPeopleAsync(CancellationToken.None)).FirstOrDefault(p => p.Subject == Subject);
+        if (_person is { } person) {
+            var groups = await Directory.ListGroupsAsync(CancellationToken.None);
+            _groups = [.. person.GroupIds.Select(id => groups.FirstOrDefault(g => g.Id == id)).OfType<AccessGroupInfo>().Select(g => new GroupLink(g.Id, g.Name))];
+            var access = await Directory.ListServersAsync(CancellationToken.None);
+            var held = person.GroupIds.ToHashSet();
+            _usable = [.. (await Servers.ListAsync(CancellationToken.None)).Where(s => access.FirstOrDefault(a => a.ServerId == s.Id) is { } a
+                    && (a.Audience == ServerAudience.Everyone || (a.Audience == ServerAudience.Groups && a.GroupIds.Any(held.Contains))))
+                .Select(s => s.Name).Order()];
+            _permissions = await Permissions.ForAsync(person.Subject, CancellationToken.None);
+            _providerName = (await Providers.AllAsync(CancellationToken.None)).FirstOrDefault(p => p.Name == person.Provider)?.DisplayName;
+            await LoadHoldingsAsync();
+        }
+        _loaded = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (_focusId is { } id) {
+            _focusId = null;
+            try {
+                await Js.InvokeVoidAsync("netiFocus", id);
+            } catch (JSDisconnectedException) {
+            }
+        }
+        if (_focusResult && _result is not null) {
+            _focusResult = false;
+            try {
+                await _resultHeading.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+        }
+    }
+
+    private async Task LoadHoldingsAsync() {
+        try {
+            _sessions = (await Bus.InvokeAsync<PersonSessionList>(new ListPersonSessions(Subject))).Items;
+            _connections = (await Bus.InvokeAsync<PersonConnectionList>(new ListPersonConnections(Subject))).Servers;
+            _approvals = await Bus.InvokeAsync<PersonApprovalCounts>(new CountPersonApprovals(Subject));
+            _holdingsError = false;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _holdingsError = true;
+        }
+    }
+
+    private string SignInCount => _sessions.Count == 0 ? "no AI client sign-ins" : Plural(_sessions.Count, "AI client sign-in");
+
+    private async Task EndManyAsync(ClientGroup client, IReadOnlyList<PersonSessionInfo> sessions, string? which) {
+        var one = sessions.Count == 1;
+        var everyOne = sessions.Count == client.Sessions.Count;
+        var title = one ? $"End this {client.Name} sign-in?" : everyOne ? $"End all {sessions.Count} {client.Name} sign-ins?" : $"End these {sessions.Count} {client.Name} sign-ins?";
+        var who = Self ? "You" : "They";
+        string[] lines = one
+            ? [$"{Describe(sessions[0], exact: true)}.", $"{who}'ll have to sign in to {client.Name} again on that device. {(Self ? "Your" : "Their")} other sign-ins keep working."]
+            : [which is null ? $"{who}'ll have to sign in to {client.Name} again everywhere they use it." : $"{which}: {who.ToLowerInvariant()}'ll have to sign in to {client.Name} again there.",
+               everyOne ? $"{(Self ? "Your" : "Their")} sign-ins in other AI clients keep working." : $"{(Self ? "Your" : "Their")} other sign-ins keep working."];
+        if (!await Dialogs.ConfirmAsync(title, one ? "Use this when one device is lost or stolen." : "Use this when you can't tell which one is the lost device.",
+                one ? "End this sign-in" : $"End {sessions.Count}", lines)) {
+            return;
+        }
+        _note = null;
+        _busy = everyOne ? client.Key : $"{client.Key}|{which}";
+        var actor = await ActorAsync();
+        try {
+            var ended = await Bus.InvokeAsync<PersonClientSessionsEnded>(new EndPersonClientSessions(Subject, [.. sessions.Select(x => x.Id)], actor.Subject, actor.Name));
+            Inline(client.Key, ended.Count == 0
+                ? (one ? "That sign-in had already ended." : "Those sign-ins had already ended.")
+                : $"Ended {Plural(ended.Count, $"{client.Name} sign-in")} at {NetiTime.Clock(DateTimeOffset.UtcNow)} by {ActorLabel(actor)}.");
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Inline(client.Key, $"Couldn't end {(one ? "that sign-in" : "those sign-ins")}. {Cause(ex)}", ok: false);
+        } finally {
+            _busy = null;
+        }
+        await LoadHoldingsAsync();
+    }
+
+    private async Task SignOutEverywhereAsync() {
+        if (!await Dialogs.ConfirmAsync(Self ? "Sign yourself out everywhere?" : $"Sign {Who} out everywhere?",
+                Self ? "Use this if your device is lost or stolen." : "Use this for a lost or stolen device.",
+                Self ? "Sign me out everywhere" : "Sign out everywhere", [
+                    _sessions.Count == 0
+                        ? $"Signs {(Self ? "you" : "them")} out of every Neti page. {(Self ? "You have" : "They have")} no AI client sign-ins to end."
+                        : $"Ends {Possessive} {SignInCount}, and signs {(Self ? "you" : "them")} out of every Neti page.",
+                    Self ? "You'll be taken to a signed-out page straight away, and can sign in again."
+                        : "They can sign in again. For someone leaving, use Revoke all access instead.",
+                ])) {
+            return;
+        }
+        _busy = "signout";
+        var actor = await ActorAsync();
+        try {
+            var result = await Bus.InvokeAsync<PersonSessionsRevoked>(new RevokePersonSessions(Subject, actor.Subject, actor.Name));
+            if (Self) {
+                SignedOutSelf();
+                return;
+            }
+            Show(new($"Signed out everywhere at {Now} by {ActorLabel(actor)}",
+                [new(null, "AI client sign-ins", true, result.Count == 0 ? "none to end; Neti pages signed out" : $"{result.Count} ended; Neti pages signed out", [])], false));
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Show(new($"Not signed out at {Now}", [new(null, "Sign-ins", false, Cause(ex), [])], false));
+        } finally {
+            _busy = null;
+        }
+        await LoadHoldingsAsync();
+    }
+
+    private async Task RevokeAllAsync() {
+        var connected = _connections.Count == 0
+            ? $"{(Self ? "You have" : "They have")} no connected accounts."
+            : $"Disconnects {Possessive} {(_connections.Count == 1 ? "account" : "accounts")} at {string.Join(", ", _connections)}; each server that supports it revokes the account too.";
+        if (!await Dialogs.ConfirmAsync(Self ? "Revoke all of your access?" : $"Revoke all of {Who}'s access?",
+                "Use this when someone leaves, or an account may be compromised.", "Revoke all access", [
+                    _sessions.Count == 0
+                        ? $"Signs {(Self ? "you" : "them")} out of every Neti page. {(Self ? "You have" : "They have")} no AI client sign-ins to end."
+                        : $"Ends {Possessive} {SignInCount}, and signs {(Self ? "you" : "them")} out of every Neti page.",
+                    connected,
+                    ApprovalLines.Count == 0 ? $"{(Self ? "You have" : "They have")} no open approvals." : $"Ends {Possessive} approvals: {string.Join(", ", ApprovalLines)}.",
+                    .. _connections.Count + ApprovalLines.Count == 0 ? Array.Empty<string>()
+                        : [$"Connected accounts and approvals can't be restored: {(Self ? "you'd" : "they'd")} have to reconnect and ask again."],
+                    Self ? "You lose this admin session straight away." : $"Neti can't stop them signing in again: disable them in {ProviderName} too.",
+                ])) {
+            return;
+        }
+        await RunRevokeAsync(null);
+    }
+
+    private Task RetryAsync() => RunRevokeAsync([.. _result!.Parts.Where(p => !p.Succeeded && p.Part is not null).Select(p => p.Part!)]);
+
+    private async Task RunRevokeAsync(IReadOnlyList<string>? parts) {
+        _busy = "revoke";
+        var actor = await ActorAsync();
+        try {
+            var result = await Bus.InvokeAsync<PersonAccessRevoked>(new RevokePersonAccess(Subject, actor, parts));
+            var fresh = result.Parts.Select(p => new ResultPart(p.Part, PartLabel(p.Part), p.Succeeded, p.Summary, p.FollowUp)).ToList();
+            var merged = parts is null || _result is null
+                ? fresh
+                : [.. _result.Parts.Select(old => fresh.FirstOrDefault(f => f.Part == old.Part) ?? old)];
+            if (Self && merged.All(p => p.Succeeded)) {
+                SignedOutSelf();
+                return;
+            }
+            var done = merged.All(p => p.Succeeded);
+            Show(new($"{(done ? "Access revoked" : "Access partly revoked")} at {Now} by {ActorLabel(actor)}", merged, true));
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Show(new($"Nothing confirmed revoked at {Now}",
+                [new(null, "Access", false, $"{Cause(ex)} Check {Possessive} audit trail to see what changed.", [])], false));
+        } finally {
+            _busy = null;
+        }
+        await LoadHoldingsAsync();
+    }
+
+    private void SignedOutSelf() => Nav.NavigateTo($"{NetiAuthorization.AdminSignInPath}?signedout=1", forceLoad: true);
+
+    private void Show(Result result) {
+        _note = null;
+        _result = result;
+        _announce = null;
+        _focusResult = true;
+    }
+
+    private static string Cause(Exception ex) => ex switch {
+        UnauthorizedAccessException => $"Your roles don't include {NetiPermissions.Display(NetiPermissions.AccessManage)}.",
+        TimeoutException or TaskCanceledException => "Neti timed out. Nothing may have changed; try again.",
+        _ => "Neti hit an error (it's in Neti's log). Nothing may have changed; try again.",
+    };
+
+    private static string PartLabel(string part) => part switch {
+        "sessions" => "AI client sign-ins",
+        "connections" => "Connected accounts",
+        _ => "Approvals",
+    };
+
+    private static string Now => NetiTime.Minutes(DateTimeOffset.UtcNow);
+
+    private static string ActorLabel(AccessActor actor) => actor.Name ?? actor.Subject;
+
+    private async Task<AccessActor> ActorAsync() {
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        return new AccessActor(actor.Subject, actor.Name);
+    }
+
+    private static string Plural(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
+
+    private static RenderFragment Breakable(string text) => builder => {
+        var pieces = System.Text.RegularExpressions.Regex.Split(text, "(?<=[:@])");
+        var seq = 0;
+        for (var i = 0; i < pieces.Length; i++) {
+            builder.AddContent(seq++, pieces[i]);
+            if (i < pieces.Length - 1) {
+                builder.AddMarkupContent(seq++, "<wbr>");
+            }
+        }
+    };
+}

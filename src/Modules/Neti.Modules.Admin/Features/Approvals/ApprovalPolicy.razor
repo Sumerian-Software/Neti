@@ -54,7 +54,7 @@
         </MudItem>
         <MudItem xs="12" sm="6">
             <MudNumericField T="int" @bind-Value="_holdSeconds" Label="Hold calls for (seconds)" Variant="Variant.Outlined" Min="0" Max="600" Disabled="!CanManage"
-                             HelperText="How long a call waiting for a second person is held open before the client is told to retry. 0 answers at once. Clients that don't report progress, such as Claude Desktop, are held at most 45 seconds so their own timeout doesn't fire first." />
+                             HelperText="How long a held call waits for a second person before the client is told to retry. At most 45 seconds for clients that don't report progress." />
         </MudItem>
         <MudItem xs="12" sm="6">
             <MudNumericField T="int" @bind-Value="_validHours" Label="Decide within (hours)" Variant="Variant.Outlined" Min="1" Max="168" Disabled="!CanManage"
@@ -62,7 +62,7 @@
         </MudItem>
         <MudItem xs="12" sm="6">
             <MudNumericField T="int" @bind-Value="_useHours" Label="Use approval within (hours)" Variant="Variant.Outlined" Min="1" Max="24" Disabled="!CanManage"
-                             HelperText="How long an approval, once granted, can be used. Keep it short. This is for Approve once; standing approvals (Always allow) last as chosen when they're granted." />
+                             HelperText="How long an Approve once can be used. Keep it short." />
         </MudItem>
     </MudGrid>
     } else {
@@ -103,7 +103,7 @@
     }
 </MudStack>
 <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-    A rule replaces the assessment for one tool, whatever its arguments.
+    A rule replaces the assessment for one tool, whatever its arguments. Adding, changing or removing a rule applies immediately.
     <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _howRisk = !_howRisk" aria-expanded="@(_howRisk ? "true" : "false")">How risk is assessed</MudButton>
 </MudText>
 <MudCollapse Expanded="_howRisk">
@@ -118,17 +118,16 @@
 </MudCollapse>
 <MudTable Items="Settings.ToolRules" Dense="true" Elevation="0" Class="neti-left-empty" aria-labelledby="tool-rules-heading">
     <HeaderContent>
-        <MudTh>Server</MudTh>
         <MudTh>Tool</MudTh>
         <MudTh>Rule</MudTh>
         <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Server"><code>@context.Server</code></MudTd>
         <MudTd DataLabel="Tool"><code>@context.Server&#95;&#95;@context.Tool</code></MudTd>
         <MudTd DataLabel="Rule">@ApprovalView.Label(context.Rule)</MudTd>
         <MudTd Class="neti-row-actions">
             @if (CanManage) {
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Change the rule for {context.Server}__{context.Tool}")" OnClick="() => EditRuleAsync(context)" />
                 <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Class="neti-delete" aria-label="@($"Remove the rule for {context.Server}__{context.Tool}")"
                                OnClick="() => RemoveRuleAsync(context)" />
             }
@@ -252,6 +251,20 @@
         }, NetiDialogs.Options());
         if (await dialog.Result is { Canceled: false, Data: string tool }) {
             Snackbar.Add($"Added a rule for {tool}.", Severity.Success);
+            await OnChanged.InvokeAsync();
+        }
+    }
+
+    private async Task EditRuleAsync(ToolRuleInfo rule) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var servers = await Directory.ListAsync(CancellationToken.None);
+        var dialog = await Dialogs.ShowAsync<ToolRuleDialog>("Change a tool rule", new DialogParameters<ToolRuleDialog> {
+            { d => d.Servers, servers }, { d => d.Rules, Settings.ToolRules }, { d => d.Actor, await Actor() }, { d => d.Editing, rule },
+        }, NetiDialogs.Options());
+        if (await dialog.Result is { Canceled: false, Data: string tool }) {
+            Snackbar.Add($"Saved the rule for {tool}.", Severity.Success);
             await OnChanged.InvokeAsync();
         }
     }

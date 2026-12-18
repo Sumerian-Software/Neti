@@ -8,6 +8,7 @@
             <dt>Outcome</dt><dd><OutcomeChip Entry="Entry" /></dd>
             <dt>Who</dt><dd>@(Entry.ActorName ?? "—")@if (Entry.Actor is { } actor) {<MudText Typo="Typo.caption" Class="d-block"><code>@actor</code></MudText>}</dd>
             <dt>Client</dt><dd>@if (Entry.ClientId is { } client) {<code>@client</code>} else {<span>—</span>}</dd>
+            <dt>From address</dt><dd>@if (Entry.ClientIp is { } ip) {<code>@ip</code>} else {<span>—</span>}</dd>
             <dt>Target</dt><dd>@(Entry.Target ?? "—")</dd>
             <dt>Reason</dt>
             <dd style="white-space:pre-wrap">

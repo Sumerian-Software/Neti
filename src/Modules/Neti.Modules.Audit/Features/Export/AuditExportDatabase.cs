@@ -11,7 +11,7 @@ internal readonly record struct ExportPosition(ulong TxId, long EventId);
 /// </summary>
 internal sealed class AuditExportDatabase : IAsyncDisposable {
     private const string Columns =
-        "id, occurred_at, action, outcome, actor, actor_name, client_id, target, reason, duration_ms, trace_id, tx_id";
+        "id, occurred_at, action, outcome, actor, actor_name, client_id, target, reason, duration_ms, trace_id, tx_id, client_ip";
 
     // Leaders hold a session-level advisory lock, which a pooled connection would keep after being "closed".
     private readonly NpgsqlDataSource _leaderConnections;
@@ -89,7 +89,8 @@ internal sealed class AuditExportDatabase : IAsyncDisposable {
                         await reader.IsDBNullAsync(9, ct).ConfigureAwait(false)
                             ? null
                             : await reader.GetFieldValueAsync<double>(9, ct).ConfigureAwait(false),
-                        await OrNullAsync<string>(reader, 10, ct).ConfigureAwait(false));
+                        await OrNullAsync<string>(reader, 10, ct).ConfigureAwait(false),
+                        await OrNullAsync<string>(reader, 12, ct).ConfigureAwait(false));
                     batch.Add((e, new ExportPosition(await reader.GetFieldValueAsync<ulong>(11, ct).ConfigureAwait(false), e.Id)));
                 }
             }

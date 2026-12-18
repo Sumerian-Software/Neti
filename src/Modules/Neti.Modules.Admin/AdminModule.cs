@@ -28,6 +28,7 @@ public sealed class AdminModule : INetiModule {
         }
         services.AddRazorComponents().AddInteractiveServerComponents();
         services.AddCascadingAuthenticationState();
+        services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, AdminAuthenticationState>();
         services.AddScoped<AdminSession>();
         services.AddSingleton<AccessDirectoryClient>();
         services.AddSingleton<PermissionsClient>();
@@ -41,7 +42,7 @@ public sealed class AdminModule : INetiModule {
         services.AddSingleton<LiveUpdates>();
         services.AddSingleton<SignInProvidersClient>();
         services.AddSingleton<SignInStoreClient>();
-        services.AddMudServices(o => o.SnackbarConfiguration.PositionClass = Defaults.Classes.Position.TopCenter);
+        services.AddMudServices(o => o.SnackbarConfiguration.PositionClass = Defaults.Classes.Position.BottomCenter);
     }
 
     /// <inheritdoc />

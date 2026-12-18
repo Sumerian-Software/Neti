@@ -1,18 +1,38 @@
+@page "/admin/roles/new"
+@page "/admin/roles/{Id:guid}"
+@inject AdminSession Admin
+@inject PermissionsClient Permissions
+@inject AccessDirectoryClient Directory
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
-<MudDialog>
-    <TitleContent>
-        <MudText Typo="Typo.h6">@(Role is null ? "Add a role" : $"Edit {Role.Name}")</MudText>
-    </TitleContent>
-    <DialogContent>
+<PageTitle>@(Role is null ? "Add a role" : Role.Name) · Roles · Neti admin</PageTitle>
+
+<MudLink Href="/admin/roles" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Roles
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Roles</MudText>
+    <NoAccess Permission="@NetiPermissions.RolesManage" />
+} else if (Id is not null && Role is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Role not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Role is null ? "Add a role" : $"Edit {Role.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
         <MudStack Row="true" Spacing="3" Class="mb-3">
             <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true"
                           Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Auditor, Security analyst." />
             <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" />
         </MudStack>
 
-        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Permissions</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-2">Permissions</MudText>
         @if (_permissionsError is not null) {
             <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block mb-1">@_permissionsError</MudText>
         }
@@ -40,7 +60,7 @@
             }
         </MudGrid>
 
-        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mb-1">Holders</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Holders</MudText>
         <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-3"
                    ToStringFunc="Display" Disabled="People.Count == 0" HelperText="People who have signed in.">
             @foreach (var person in People) {
@@ -55,25 +75,37 @@
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Role is null ? "Add role" : "Save")</MudButton>
-    </DialogActions>
-</MudDialog>
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the role">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Role is null ? "New role" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/roles">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Role is null ? "Add role" : "Save role")</MudButton>
+    </div>
+}
 
 @code {
     [CascadingParameter]
-    private IMudDialogInstance MudDialog { get; set; } = null!;
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     [Parameter]
-    public RoleInfo? Role { get; set; }
+    public Guid? Id { get; set; }
 
-    [Parameter]
-    public IReadOnlyList<PersonInfo> People { get; set; } = [];
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private RoleInfo? Role;
+    private IReadOnlyList<PersonInfo> People = [];
+    private string _saved = "";
 
-    [Parameter, EditorRequired]
-    public AccessActor Actor { get; set; } = null!;
+    private bool CanManage => _can?.Has(NetiPermissions.RolesManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _description, string.Join(",", _permissions.Order()), string.Join(",", _selected.Order()), _extra, _claims);
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
 
     private MudTextField<string>? _nameField;
     private string _name = "";
@@ -89,7 +121,20 @@
     private string? _error;
     private bool _saving;
 
-    protected override void OnInitialized() {
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        People = await Directory.ListPeopleAsync(CancellationToken.None);
+        Role = Id is { } id ? (await Permissions.ListRolesAsync(CancellationToken.None)).FirstOrDefault(r => r.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
         if (Role is { } r) {
             _name = r.Name;
             _description = r.Description;
@@ -148,14 +193,25 @@
         var settings = new RoleSettings(_name, _description, [.. _permissions], [.. _selected, .. extra], rules);
         _saving = true;
         try {
-            var result = await Bus.InvokeAsync<AccessResult>(Role is null ? new CreateRole(settings, Actor) : (object)new UpdateRole(Role.Id, settings, Actor));
+            var actor = await AdminActor.FromAsync(AuthenticationState);
+            var who = new AccessActor(actor.Subject, actor.Name);
+            var result = await Bus.InvokeAsync<AccessResult>(Role is null ? new CreateRole(settings, who) : (object)new UpdateRole(Role.Id, settings, who));
             if (!result.Succeeded) {
                 _error = result.Error;
                 return;
             }
-            MudDialog.Close(DialogResult.Ok(_name.Trim()));
+            _saved = Snapshot;
+            Snackbar.Add(Role is null ? $"Added {_name.Trim()}." : $"Saved {_name.Trim()}. Holders' permissions change within seconds.", Severity.Success);
+            Nav.NavigateTo("/admin/roles");
         } finally {
             _saving = false;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Role is null ? "the new role" : Role.Name)} aren't saved.",
+                "Leave without saving", ["The role stays as it was."])) {
+            context.PreventNavigation();
         }
     }
 }

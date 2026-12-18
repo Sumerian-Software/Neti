@@ -55,8 +55,8 @@ public sealed class ConnectionsModule : INetiModule {
         services.AddHttpClient(UpstreamHttp.BackendClientName, Configure)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
         services.Configure<RateLimiterOptions>(o => o.AddPolicy(RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
-            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) })));
+            RateLimitKeys.For(http),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = RateLimitKeys.Limit(http, 30), Window = TimeSpan.FromMinutes(1) })));
 
         services.AddSingleton(sp => new ConnectionsStore(sp.GetRequiredService<IDbContextFactory<ConnectionsDbContext>>()));
         services.AddSingleton(new UserTokenCache());
@@ -65,6 +65,8 @@ public sealed class ConnectionsModule : INetiModule {
         services.AddSingleton<UpstreamDiscovery>();
         services.AddSingleton<UpstreamTokens>();
         services.AddSingleton<UpstreamClients>();
+        services.AddSingleton(sp => new PersonConnections(sp.GetRequiredService<ConnectionsStore>(), sp.GetRequiredService<UpstreamClients>(),
+            sp.GetRequiredService<UpstreamTokens>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<UserTokenCache>()));
         services.AddSingleton<UserConnections>();
         services.AddSingleton<IUserConnections>(sp => sp.GetRequiredService<UserConnections>());
     }

@@ -15,7 +15,7 @@
         </MudStack>
     </TitleContent>
     <DialogContent>
-        <div @onkeydown="KeyAsync" tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"{Detection.Rule} detection details")">
+        <div @onkeydown="KeyAsync" tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"{Detection.Rule} detection details")">
             <MudSimpleTable Dense="true" Elevation="0" Class="mb-4 neti-facts">
                 <tbody>
                     <tr><th scope="row">When</th><td>@PromptSecurityView.Exact(Detection.At) <span class="mud-text-secondary">(@PromptSecurityView.Ago(Detection.At))</span></td></tr>

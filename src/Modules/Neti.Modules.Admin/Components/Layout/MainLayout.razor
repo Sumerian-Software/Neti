@@ -1,5 +1,8 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject IJSRuntime Js
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
 @inject SignInProvidersClient Providers
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_isDark" />
@@ -73,6 +76,7 @@
     private ThemeMode? Saved { get; set; }
 
     protected override void OnInitialized() {
+        Authentication.AuthenticationStateChanged += SignedOutAsync;
         _choice = Saved?.Choice is ThemeMode.Dark or ThemeMode.Light ? Saved.Choice : null;
         _systemDark = Saved?.System == ThemeMode.Dark;
         _isDark = _choice is null ? _systemDark : _choice == ThemeMode.Dark;
@@ -101,6 +105,17 @@
         _choice = _isDark == _systemDark ? null : _isDark ? ThemeMode.Dark : ThemeMode.Light;
         await SaveAsync(ThemeMode.ChoiceCookie, _choice);
     }
+
+    private async void SignedOutAsync(Task<AuthenticationState> state) {
+        try {
+            if ((await state).User.Identity?.IsAuthenticated != true) {
+                await InvokeAsync(() => Navigation.NavigateTo("/admin/signin", forceLoad: true));
+            }
+        } catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException) {
+        }
+    }
+
+    public void Dispose() => Authentication.AuthenticationStateChanged -= SignedOutAsync;
 
     private async Task SaveAsync(string cookie, string? value) {
         try {

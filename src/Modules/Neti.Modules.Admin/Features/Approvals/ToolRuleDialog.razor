@@ -3,7 +3,7 @@
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">Add a tool rule</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2">@(Editing is null ? "Add a tool rule" : $"Change the rule for {Editing.Server}__{Editing.Tool}")</MudText>
     </TitleContent>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-3">A rule replaces the assessment for one tool: its calls always ask, or never do, whatever their arguments.</MudText>
@@ -22,7 +22,7 @@
             <MudSelectItem Value="ToolApprovalRule.AlwaysApprove">@ApprovalView.Label(ToolApprovalRule.AlwaysApprove)</MudSelectItem>
             <MudSelectItem Value="ToolApprovalRule.Never">@ApprovalView.Label(ToolApprovalRule.Never)</MudSelectItem>
         </MudSelect>
-        @if (Existing(_server, _tool) is { } existing) {
+        @if (Editing is null && Existing(_server, _tool) is { } existing) {
             <MudText Typo="Typo.caption" Class="d-block mt-2 mud-warning-text">This tool already has a rule (@ApprovalView.Label(existing.Rule).ToLowerInvariant()); saving replaces it.</MudText>
         }
         @if (_error is not null) {
@@ -31,7 +31,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving" OnClick="SaveAsync">Add rule</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving" OnClick="SaveAsync">@(Editing is null ? "Add rule" : "Save rule")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -47,6 +47,16 @@
 
     [Parameter, EditorRequired]
     public ApprovalActor Actor { get; set; } = default!;
+
+    [Parameter]
+    public ToolRuleInfo? Editing { get; set; }
+
+    protected override async Task OnInitializedAsync() {
+        if (Editing is not null && Servers.FirstOrDefault(s => s.Id == Editing.ServerId) is { } server) {
+            await ServerChangedAsync(server);
+            (_tool, _rule) = (Editing.Tool, Editing.Rule);
+        }
+    }
 
     private McpServerInfo? _server;
     private string? _tool;

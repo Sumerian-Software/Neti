@@ -10,9 +10,12 @@
                     <RiskChip Risk="item.Risk" />
                     <span class="neti-approval-card-person">@ApprovalView.Person(item)@(item.Client is null ? "" : $" · {item.Client}")</span>
                     @if (Own(item)) {
-                        <span class="neti-yours">Yours</span>
+                        <span class="neti-yours">Yours@(OwnNote is null ? "" : $" · {OwnNote}")</span>
                     }
                 </span>
+                @if (!History && ApprovalView.Reasons(item) is { Length: > 0 } why) {
+                    <span class="neti-approval-card-line">@why</span>
+                }
                 <span class="neti-approval-card-line mud-text-secondary">
                     <code>@ApprovalView.Tool(item)</code>
                     <span>· @(History ? ApprovalView.Label(item) : $"expires {ApprovalView.Until(item.ExpiresAt)}")</span>
@@ -21,6 +24,9 @@
         </li>
     }
 </ul>
+@if (Items.Count == 0 && !Loading) {
+    <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 neti-approvals-wide neti-approvals-empty">@Empty</MudText>
+} else {
 <MudTable T="ApprovalInfo" Items="Items" Dense="true" Hover="true" Elevation="0" Loading="Loading" RowStyle="cursor: pointer" Breakpoint="Breakpoint.None"
           OnRowClick="(TableRowClickEventArgs<ApprovalInfo> e) => OnOpen.InvokeAsync(e.Item!)" RowClass="neti-clickable" Class="@($"neti-left-empty neti-approvals-table neti-approvals-wide {(History ? "neti-history-table" : "neti-pending-table")}")" aria-label="@Label">
     <HeaderContent>
@@ -62,33 +68,40 @@
             <button type="button" class="neti-row-open" data-approval="@context.Id" @onclick:stopPropagation="true" @onclick="() => OnOpen.InvokeAsync(context)"
                     aria-label="@($"Open the request from {ApprovalView.Person(context)} for {ApprovalView.Tool(context)}")">@ApprovalView.Person(context)</button>
             @if (Own(context)) {
-                <span class="neti-yours">Yours</span>
+                <span class="neti-yours">Yours@(OwnNote is null ? "" : $" · {OwnNote}")</span>
             }
             @if (context.Client is not null) {
-                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis"><b>@context.Client</b>@(context.ClientName is null ? "" : $" · {context.ClientName}")</MudText>
+                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@($"{context.Client}{(context.ClientName is null ? "" : $" · {context.ClientName}")}")"><b>@context.Client</b>@(context.ClientName is null ? "" : $" · {context.ClientName}")</MudText>
             } else if (context.ClientName is not null) {
-                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis">@context.ClientName</MudText>
+                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@context.ClientName">@context.ClientName</MudText>
             }
         </MudTd>
         <MudTd DataLabel="Tool and risk" Class="neti-col-tool">
             <code>@context.Server&#95;&#95;<wbr />@context.Tool</code>
             <span class="d-block mt-1"><RiskChip Risk="context.Risk" /></span>
         </MudTd>
-        <MudTd DataLabel="Why" Class="@(History || CanRevoke ? "neti-col-why" : null)"><span class="neti-preview neti-reasons" title="@ApprovalView.Reasons(context)">@ApprovalView.Reasons(context)</span></MudTd>
+        <MudTd DataLabel="Why" Class="@(History || CanRevoke ? "neti-col-why" : null)">
+            <span class="@($"neti-preview neti-reasons{(context.Risk == RiskLevel.High ? " neti-reasons-full" : "")}")" title="@ApprovalView.Reasons(context)">@ApprovalView.Reasons(context)</span>
+            @if (!History) {
+                <MudText Typo="Typo.caption" Class="d-block neti-gist" title="@ApprovalView.Gist(context)">@ApprovalView.Gist(context)</MudText>
+            }
+        </MudTd>
         @if (History) {
             <MudTd DataLabel="State">
-                <MudChip T="string" Size="Size.Small" Color="ApprovalView.Color(context.State)">@ApprovalView.Label(context)</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="ApprovalView.Color(context.State)" title="@ApprovalView.Label(context)">@ApprovalView.Label(context)</MudChip>
             </MudTd>
             <MudTd DataLabel="Decided by" Class="neti-col-decided">
-                @if (context.StandingId is not null && context.DecidedAt is { } granted) {
+                @if (ApprovalView.Covered(context) && context.DecidedAt is { } granted) {
                     <span class="neti-ellipsis" title="@($"Standing approval from {context.DecidedByName ?? context.DecidedBy}")">Standing approval from @(context.DecidedByName ?? context.DecidedBy)</span>
                     <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(granted)">granted @ApprovalView.Ago(granted)</MudText>
                 } else if (context.DecidedAt is { } at) {
                     <span class="neti-ellipsis" title="@(context.DecidedByName ?? context.DecidedBy)">@(context.DecidedByName ?? context.DecidedBy ?? "the requester")</span>
                     <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(at)">@ApprovalView.Ago(at)</MudText>
-                } else if (context.State == ApprovalState.Expired) {
+                } else if (context.State == ApprovalState.Expired && context.ExpiresAt <= DateTimeOffset.UtcNow) {
                     <span class="mud-text-secondary">Nobody decided in time</span>
-                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(context.ExpiresAt)">@(context.ExpiresAt <= DateTimeOffset.UtcNow ? $"expired {ApprovalView.Ago(context.ExpiresAt)}" : "ended before its deadline")</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(context.ExpiresAt)">expired @ApprovalView.Ago(context.ExpiresAt)</MudText>
+                } else if (context.State == ApprovalState.Expired) {
+                    <span class="mud-text-secondary">Closed before its deadline</span>
                 }
             </MudTd>
         } else {
@@ -107,6 +120,7 @@
         <MudText Typo="Typo.body2" Class="mud-text-secondary">@Empty</MudText>
     </NoRecordsContent>
 </MudTable>
+}
 
 @code {
     [Parameter, EditorRequired]
@@ -129,6 +143,9 @@
 
     [Parameter]
     public string? Viewer { get; set; }
+
+    [Parameter]
+    public string? OwnNote { get; set; }
 
     [Parameter]
     public EventCallback<ApprovalInfo> OnRevoke { get; set; }

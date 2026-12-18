@@ -13,7 +13,7 @@ namespace Neti.Modules.Audit;
 /// <summary>Streams the filtered audit trail as CSV or JSON Lines, oldest first, and records who downloaded what.</summary>
 internal static class AuditDownload {
     private static readonly string[] Header =
-        ["id", "time", "action", "outcome", "actor", "actor_name", "client_id", "target", "reason", "duration_ms", "trace_id"];
+        ["id", "time", "action", "outcome", "actor", "actor_name", "client_id", "target", "reason", "duration_ms", "trace_id", "client_ip"];
 
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet(AuditDownloadLink.Path, DownloadAsync).RequireAuthorization(NetiPermissions.Policy(NetiPermissions.AuditDownload)).ExcludeFromDescription();
@@ -77,7 +77,7 @@ internal static class AuditDownload {
         e.OccurredAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
         Cell(e.Action), Cell(e.Outcome.ToString()), Cell(e.Actor), Cell(e.ActorName), Cell(e.ClientId), Cell(e.Target), Cell(e.Reason),
         e.DurationMs?.ToString("0.###", CultureInfo.InvariantCulture) ?? "",
-        Cell(e.TraceId));
+        Cell(e.TraceId), Cell(e.ClientIp));
 
     // Spreadsheets run cells starting with these as formulas.
     private static string Cell(string? value) {
@@ -108,6 +108,7 @@ internal static class AuditDownload {
                 w.WriteNumber("duration_ms", ms);
             }
             Optional(w, "trace_id", e.TraceId);
+            Optional(w, "client_ip", e.ClientIp);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(stream.ToArray());

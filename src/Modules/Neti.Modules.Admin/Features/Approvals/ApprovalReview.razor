@@ -4,22 +4,19 @@
 @inject ApprovalsClient Queries
 @inject IJSRuntime Js
 
-<MudDialog>
-    <TitleContent>
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
-            <RiskChip Risk="Approval.Risk" />
-            <MudText Typo="Typo.h6"><code>@ApprovalView.Tool(Approval)</code></MudText>
-            @if (Approval.Client is not null) {
-                <MudText Typo="Typo.h6">on @Approval.Client</MudText>
-            }
-        </MudStack>
-    </TitleContent>
-    <DialogContent>
-        <div tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"Approval request for {ApprovalView.Tool(Approval)}")">
+<div class="neti-review">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap" Class="mb-3">
+        <RiskChip Risk="Approval.Risk" />
+        <MudText Typo="Typo.h4" HtmlTag="h1"><code>@ApprovalView.Tool(Approval)</code></MudText>
+        @if (Approval.Client is not null) {
+            <MudText Typo="Typo.h6">on @Approval.Client</MudText>
+        }
+    </MudStack>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <div tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"Approval request for {ApprovalView.Tool(Approval)}")">
             @if (Covering is { } covering && Approval.State == ApprovalState.Pending) {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this tool for @(covering.Subject is null ? "everyone" : "this person"),
-                    so running it again won't ask. This request was made before it.
+                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this tool for @(covering.Subject is null ? "everyone" : "this person")@(Approval.Risk == RiskLevel.High ? ", but not high-risk calls like this one: it still needs a decision." : ", so running it again won't ask. This request was made before it.")
                 </MudAlert>
             }
             @if (_changed is { } now) {
@@ -112,7 +109,7 @@
                 } else {
                     <pre class="neti-excerpt neti-arguments" tabindex="0" aria-label="Call arguments"><Wrapped Text="@ApprovalView.Pretty(Approval.ArgumentsJson)" /></pre>
                 }
-                <MudText Typo="Typo.caption" Class="d-block mt-1">Approve once covers exactly these arguments, once. Always allow covers this tool whatever its arguments.</MudText>
+                <MudText Typo="Typo.caption" Class="d-block mt-1">@(Approval.Risk == RiskLevel.High ? "Approve once covers exactly these arguments, once. High-risk calls can only be approved once." : "Approve once covers exactly these arguments, once. Allowing without asking covers this tool's low- and medium-risk calls, whatever their arguments.")</MudText>
             } else {
                 <MudText Typo="Typo.subtitle2" Class="mb-1 mt-3">Arguments</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -135,7 +132,7 @@
                             <span>Nobody else can approve requests yet: give someone the @NetiPermissions.Display(NetiPermissions.ApprovalsDecide) permission in Roles.</span>
                         }
                     </MudAlert>
-                    @if (ReviewLink is not null) {
+                    @if (ReviewLink is not null && Approvers is { Count: > 0 }) {
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3">
                             <MudTextField T="string" Value="ReviewLink" ReadOnly="true" Label="Review link for an approver" Variant="Variant.Outlined" Margin="Margin.Dense" Class="flex-grow-1" />
                             <MudButton Variant="Variant.Outlined" OnClick="CopyLinkAsync">@(_copied ? "Copied" : "Copy link")</MudButton>
@@ -146,7 +143,7 @@
                 } else {
                     <MudTextField @ref="_reason" @bind-Value="_comment" Label="@(Intent == "deny" ? "Reason (required to deny)" : "Comment")" Lines="2" MaxLength="1000"
                                   Variant="Variant.Outlined" Class="mt-4" Error="_needReason" ErrorText="Say why you're denying it; the requester is shown your reason."
-                                  HelperText="Optional when approving. Required when denying: it's shown to the requester, and the same call is then refused for an hour." />
+                                  HelperText="Required to deny: it's shown to the requester, and the same call is then refused for an hour. Optional when approving." />
                 }
             } else if (Revocable) {
                 <MudTextField @bind-Value="_comment" Label="Comment (optional)" Lines="2" MaxLength="1000" Variant="Variant.Outlined" Class="mt-4"
@@ -158,41 +155,50 @@
             }
 
         </div>
-    </DialogContent>
-    <DialogActions>
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Decide this request">
+        <MudSpacer />
         @if (_changed is not null) {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Done(null)">Close</MudButton>
+        } else if (Deciding && Own) {
+            @if (Approvers is not { Count: > 0 }) {
+                <MudButton Href="/admin/roles" Variant="Variant.Text">Open Roles</MudButton>
+            }
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="WithdrawAsync">Withdraw request</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Done(null)">Close</MudButton>
         } else if (Deciding && !Own && CanDecide) {
-            <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+            <MudButton OnClick="() => Done(null)">Cancel</MudButton>
             <MudButton Variant="@(Intent == "deny" ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="Deny"
                        Class="@(Intent == "deny" ? "neti-intent" : null)">Deny</MudButton>
+            @if (Approval.Risk == RiskLevel.High) {
+                <MudButton Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="ApproveAsync" Class="@(Intent == "approve" ? "neti-intent" : null)">Approve once…</MudButton>
+            } else {
             <MudButtonGroup Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OverrideStyles="false">
                 <MudButton Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="ApproveAsync" Class="@(Intent == "approve" ? "neti-intent" : null)">
-                    @(Approval.Risk == RiskLevel.High ? "Approve once…" : "Approve once")
+                    Approve once
                 </MudButton>
                 <MudMenu @ref="_alwaysMenu" Icon="@Icons.Material.Filled.ArrowDropDown" Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary"
                          AriaLabel="More ways to approve" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.BottomRight" Dense="true">
-                    <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForPerson)">Always allow for @ApprovalView.Person(Approval)…</MudMenuItem>
-                    @if (Approval.Risk == RiskLevel.High) {
-                        <MudMenuItem Disabled="true">Not for everyone: high-risk tools need a tool rule under Policy</MudMenuItem>
-                    } else if (CanManage) {
-                        <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForEveryone)">Always allow for everyone…</MudMenuItem>
+                    <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForPerson)">Allow @ApprovalView.Person(Approval) without asking…</MudMenuItem>
+                    @if (CanManage) {
+                        <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForEveryone)">Allow everyone without asking…</MudMenuItem>
                     } else {
-                        <MudMenuItem Disabled="true">Always allow for everyone (needs @NetiPermissions.Display(NetiPermissions.ApprovalsManage))</MudMenuItem>
+                        <MudMenuItem Disabled="true">Allow everyone without asking (needs @NetiPermissions.Display(NetiPermissions.ApprovalsManage))</MudMenuItem>
                     }
                 </MudMenu>
             </MudButtonGroup>
+            }
         } else if (Revocable) {
-            <MudButton OnClick="() => Dialog.Cancel()">Close</MudButton>
+            <MudButton OnClick="() => Done(null)">Close</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="RevokeAsync">Revoke approval</MudButton>
         } else {
             @if (CanReadAudit && Approval.State != ApprovalState.Pending) {
                 <MudButton Href="@AuditLink" Variant="Variant.Text">See it in the audit log</MudButton>
             }
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Done(null)">Close</MudButton>
         }
-    </DialogActions>
-</MudDialog>
+    </div>
+</div>
 
 @code {
     private ElementReference _content;
@@ -200,8 +206,10 @@
     private bool _needReason;
     private MudTextField<string?> _reason = default!;
 
-    [CascadingParameter]
-    private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter]
+    public EventCallback<ApprovalDecision?> OnDone { get; set; }
+
+    private Task Done(ApprovalDecision? decision) => OnDone.InvokeAsync(decision);
 
     [Parameter, EditorRequired]
     public ApprovalInfo Approval { get; set; } = default!;
@@ -280,7 +288,7 @@
                 ], destructive: false)) {
             return;
         }
-        Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Approve, Trimmed())));
+        await Done(new ApprovalDecision(ApprovalChoice.Approve, Trimmed()));
     }
 
     [Parameter]
@@ -296,13 +304,20 @@
         if (_alwaysMenu is not null) {
             await _alwaysMenu.CloseMenuAsync();
         }
-        var dialog = await Dialogs.ShowAsync<AlwaysAllowDialog>("Always allow", new DialogParameters<AlwaysAllowDialog> {
+        var dialog = await Dialogs.ShowAsync<AlwaysAllowDialog>("Allow without asking", new DialogParameters<AlwaysAllowDialog> {
             { d => d.Approval, Approval }, { d => d.Everyone, scope == ApprovalScope.AlwaysForEveryone },
-        }, NetiDialogs.Options(MaxWidth.Small));
-        if (await dialog.Result is not { Canceled: false } result) {
+        }, NetiDialogs.Options(MaxWidth.Small) with { DefaultFocus = DefaultFocus.None });
+        if (await dialog.Result is not { Canceled: false, Data: AlwaysAllowDialog.Grant grant }) {
             return;
         }
-        Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Approve, Trimmed(), scope, result.Data as int?)));
+        await Done(new ApprovalDecision(ApprovalChoice.Approve, grant.Reason, scope, grant.Days));
+    }
+
+    private async Task WithdrawAsync() {
+        if (await Dialogs.ConfirmAsync($"Withdraw your request for {ApprovalView.Tool(Approval)}?", "Nobody will be asked to approve it any more, and the call won't run.",
+                "Withdraw request", ["You can ask your AI to run it again later, which asks again."])) {
+            await Done(new ApprovalDecision(ApprovalChoice.Withdraw, null));
+        }
     }
 
     private async Task Deny() {
@@ -311,7 +326,7 @@
             await _reason.FocusAsync();
             return;
         }
-        Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Deny, reason)));
+        await Done(new ApprovalDecision(ApprovalChoice.Deny, reason));
     }
 
     private bool Revocable => CanDecide && Approval.State == ApprovalState.Approved && Approval.ExpiresAt > DateTimeOffset.UtcNow;
@@ -324,7 +339,7 @@
                 $"If {who} runs it again, it needs a new approval.",
                 "Your name and comment are recorded with the request and in the audit log.",
             ])) {
-            Dialog.Close(DialogResult.Ok(new ApprovalDecision(ApprovalChoice.Revoke, Trimmed())));
+            await Done(new ApprovalDecision(ApprovalChoice.Revoke, Trimmed()));
         }
     }
 

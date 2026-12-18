@@ -17,7 +17,7 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217224110_StandingExpiry";
+    public override string LastMigrationId => "20261218121700_StandingExpiresColumn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -321,7 +321,8 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("comment");
 
                 b.Property<DateTimeOffset?>("ExpiresAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
 
                 b.Property<Guid?>("FromRequest")
                     .HasColumnType("uuid")

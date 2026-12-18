@@ -203,7 +203,6 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Comment).HasColumnName("comment").HasMaxLength(1000);
             e.Property(x => x.UsedAt).HasColumnName("used_at");
             e.Property(x => x.RevokedBy).HasColumnName("revoked_by").HasMaxLength(300);
-            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             e.Property(x => x.RevokedByName).HasColumnName("revoked_by_name").HasMaxLength(256);
             e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
             e.Property(x => x.RevokeComment).HasColumnName("revoke_comment").HasMaxLength(1000);
@@ -257,6 +256,7 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Uses).HasColumnName("uses");
             e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
             e.Property(x => x.RevokedBy).HasColumnName("revoked_by").HasMaxLength(300);
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             e.HasIndex(x => new { x.ServerId, x.Tool, x.Subject }).HasFilter("revoked_at IS NULL");
         });
         modelBuilder.Entity<ChannelRecord>(e => {

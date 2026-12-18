@@ -153,6 +153,7 @@ internal sealed class OtlpExporter : IAuditExporter {
         Attribute(w, "user.id", e.Actor);
         Attribute(w, "user.name", e.ActorName);
         Attribute(w, "neti.audit.client_id", e.ClientId);
+        Attribute(w, "client.address", e.ClientIp);
         Attribute(w, "neti.audit.target", e.Target);
         Attribute(w, "neti.audit.reason", e.Reason);
         if (e.DurationMs is { } duration) {

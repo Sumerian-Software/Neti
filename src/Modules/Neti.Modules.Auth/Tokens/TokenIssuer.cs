@@ -23,13 +23,14 @@ internal sealed class TokenIssuer(ITokenStore store, TimeProvider time, IOptions
 
     /// <summary>Access and refresh tokens. Starts a family unless <paramref name="previous"/> continues one.</summary>
     public async ValueTask<IssuedTokens> IssuePairAsync(
-        string subject, string? name, string clientId, IReadOnlyList<string> scopes, RefreshGrant? previous,
+        string subject, string? name, string clientId, IReadOnlyList<string> scopes, RefreshGrant? previous, SignInDevice device,
         CancellationToken cancellationToken) {
         var now = time.GetUtcNow();
         var familyExpiresAt = previous?.FamilyExpiresAt ?? now + _options.SessionMaxLifetime;
         var refreshExpiresAt = Min(now + _options.RefreshTokenLifetime, familyExpiresAt);
         var refreshGrant = new RefreshGrant(subject, clientId, scopes, _options.McpResource,
-            previous?.FamilyId ?? Guid.CreateVersion7().ToString("N"), familyExpiresAt, refreshExpiresAt, name);
+            previous?.FamilyId ?? Guid.CreateVersion7().ToString("N"), familyExpiresAt, refreshExpiresAt, name,
+            previous?.StartedAt ?? now, now, device.Label ?? previous?.Device, device.Address ?? previous?.Address);
 
         var access = NewToken(AccessPrefix);
         var accessExpiresAt = Min(now + _options.AccessTokenLifetime, familyExpiresAt);

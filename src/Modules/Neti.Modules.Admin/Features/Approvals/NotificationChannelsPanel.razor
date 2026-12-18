@@ -2,6 +2,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
 @inject AdminSession Admin
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Wrap="Wrap.Wrap">
@@ -103,15 +104,8 @@
     }
 
     private async Task EditAsync(NotificationChannelInfo? channel) {
-        if (!await AllowedAsync()) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<ChannelDialog>(channel is null ? "Add a notification channel" : $"Edit {channel.Name}",
-            new DialogParameters<ChannelDialog> { { d => d.Channel, channel }, { d => d.Actor, await Actor() } },
-            NetiDialogs.Options());
-        if (await dialog.Result is { Canceled: false, Data: string name }) {
-            Snackbar.Add(channel is null ? $"Added {name}. Use Test to check it arrives." : $"Saved {name}.", Severity.Success);
-            await LoadAsync();
+        if (await AllowedAsync()) {
+            Nav.NavigateTo(channel is null ? "/admin/approvals/channels/new" : $"/admin/approvals/channels/{channel.Id}");
         }
     }
 

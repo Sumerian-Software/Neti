@@ -78,6 +78,8 @@ Every change is audited (`access.*`), and connected clients are told their tool 
 
 Every MCP tool call, sign-in, token decision and admin change is written to the `audit` schema in Postgres, the system of record, and browsable on the admin Audit log page.
 
+Each event records the client address of the request behind it (`client_ip`), as Neti sees it after trusted proxy headers (`Neti:ForwardedHeaders:KnownProxies` and `KnownNetworks`). When an AI client's connector runs in its vendor's cloud, as the hosted connectors in Claude, ChatGPT and Copilot do, tool calls arrive from the vendor's servers and carry their address, not the person's. Sign-ins and admin changes still come from the person's own browser.
+
 The Audit log page downloads the events matching its filters (action, who, target, outcome, date range) as CSV or JSON Lines, oldest first. CSV cells that a spreadsheet would run as a formula are prefixed with `'`. Each download is itself audited (`audit.downloaded`).
 
 The `audit.events` table is append-only: a database trigger refuses any update, a truncate, and deleting an event younger than 30 days. `Neti:Audit:RetentionDays` (0, keep forever; otherwise at least 30) deletes older events hourly, keeping any an enabled exporter or destination hasn't delivered yet (`audit.purged`). The table's owner can still drop the trigger; run Neti as a role that doesn't own the `audit` schema to take that out of its reach. The Audit log page shows the trail's size and age.
@@ -148,7 +150,9 @@ Clients from 2 and 3 always get a consent screen naming the app and where it red
 - `POST /register` (when enabled).
 - `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` (also at `…/mcp`).
 
-Access tokens last an hour, refresh tokens 30 days unused, and a sign-in at most 90 days. The endpoints are rate limited per IP (`/register` more tightly) and every decision is audited. Neti refuses to start with an unsafe configuration: open registration, metadata documents with no allowed hosts, or the dev sign-in outside Development. A multi-tenant issuer without a `tid` rule refuses every sign-in.
+Access tokens last an hour, refresh tokens 30 days unused, and a sign-in at most 90 days. The endpoints are rate limited per address, or per person once signed in (`/register` more tightly), and every decision is audited. Neti refuses to start with an unsafe configuration: open registration, metadata documents with no allowed hosts, or the dev sign-in outside Development. A multi-tenant issuer without a `tid` rule refuses every sign-in.
+
+Many people can share one address: an office or VPN's way out to the internet, or the servers of an AI vendor whose hosted connectors call Neti on behalf of all their users. List those under `Neti:RateLimits:SharedNetworks` as CIDR ranges and their per-address limits are multiplied by `Neti:RateLimits:SharedMultiplier` (10 by default). Vendors that host connectors generally publish the address ranges they call from; add the ones for the clients your people use. An entry that isn't a valid range stops Neti at startup.
 
 ## How Neti authenticates to backend servers
 
@@ -232,6 +236,10 @@ Redis is optional for a single node and required for more than one (7.2 or later
 - broadcast messages: anything implementing `IBroadcastMessage` goes to the `neti:broadcast` stream, and every node reads it through its own consumer group. A token revoked on one node stops working on all of them at once.
 
 `/ready` reports unhealthy while Redis is unreachable.
+
+## Security
+
+Neti's defaults favour getting started. [docs/security.md](docs/security.md) covers hosting it at higher levels of security, from an internet-facing gateway with the defaults to one that only answers inside your network, with a checklist and the settings for each.
 
 ## Run
 

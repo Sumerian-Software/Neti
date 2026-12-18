@@ -25,7 +25,7 @@ internal static class ConfirmPage {
             if (node.parentElement?.closest('pre, input, script')) continue;
             node.nodeValue = node.nodeValue.replace(utc, (all, y, mo, d, h, mi) => {
               const local = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi));
-              return `${all} (${local.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} your time)`;
+              return local.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
             });
           }
           const root = document.querySelector('[data-state-url]');
@@ -136,7 +136,7 @@ internal static class ConfirmPage {
         var (title, line) = approval.State switch {
             ApprovalState.Pending when !waiting => ("Expired", "Nobody decided in time. Run the call again to ask again."),
             ApprovalState.Pending => ("Waiting for an approver",
-                $"Someone else with the Approvals: Approve or deny permission has to approve it. Waiting since {Utc(approval.RequestedAt)}; the request stays open until {Utc(approval.ExpiresAt)}."),
+                $"Someone with approval rights at your company has to approve it. Waiting since {Utc(approval.RequestedAt)}; the request stays open until {Utc(approval.ExpiresAt)}."),
             ApprovalState.Approved => ("Approved",
                 $"{decider} approved it at {Utc(approval.DecidedAt)}. Ask your AI to run the same request again before {Utc(approval.ExpiresAt)}; it runs once."),
             ApprovalState.Used => ("Done", "It was approved and has run. Running it again asks again."),
@@ -166,18 +166,20 @@ internal static class ConfirmPage {
                   <form method="post">
                     <p>Nobody will be asked to approve it any more, and the call won't run. You can ask your AI to run it again later, which asks again.</p>
                     <input type="hidden" name="{e.Encode(tokens.FormFieldName)}" value="{e.Encode(tokens.RequestToken ?? "")}">
-                    <div class="links"><button class="link tall" type="submit" name="decision" value="withdraw">Withdraw it</button></div>
+                    <button class="button danger" type="submit" name="decision" value="withdraw">Withdraw it</button>
                   </form>
                 </details>
                 """;
         }
         return HtmlPage.Render(http, title, $"""
             <div data-state="{approval.State}" data-state-url="{Path}/{approval.Id}/state">
+            <p class="state state-{approval.State.ToString().ToLowerInvariant()}">{e.Encode(title)}</p>
             <h1>{e.Encode(title)}: <code>{e.Encode(tool)}</code></h1>
             {(approval.Client is null ? "" : $"<p>Client: <b>{e.Encode(approval.Client)}</b></p>")}
             <p>{e.Encode(line)}</p>
             {note}
-            <p class="hint">{e.Encode(Capitalize(string.Join("; ", approval.Reasons)))}.</p>
+            <p><b>{(approval.Risk == RiskLevel.None ? "Low" : approval.Risk.ToString())} risk</b>: {e.Encode(string.Join("; ", approval.Reasons))}.</p>
+            {(waiting ? "<p>When it's approved, this page updates. Then ask your AI to run the same call again.</p>" : "")}
             {(approval.RequesterReason is { } given ? $"<p>Your reason: <b>{e.Encode(given)}</b></p>" : "")}
             <details><summary>What you asked to run</summary><pre class="copy" tabindex="0">{TextBreaks.Html(Pretty(approval.ArgumentsJson), e)}</pre></details>
             {action}

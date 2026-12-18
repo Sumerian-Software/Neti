@@ -1,12 +1,31 @@
+@page "/admin/prompt-security/rules/new"
+@page "/admin/prompt-security/rules/{Id}"
 @using Neti.Modules.PromptSecurity.Contracts
+@inject AdminSession Admin
 @inject PromptSecurityClient Queries
 @inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
-<MudDialog>
-    <TitleContent>
-        <MudText Typo="Typo.h6">@(Rule is null ? "Add a custom rule" : $"Edit {Rule.Name}")</MudText>
-    </TitleContent>
-    <DialogContent>
+<PageTitle>@(Rule is null ? "Add a custom rule" : Rule.Name) · Prompt security · Neti admin</PageTitle>
+
+<MudLink Href="/admin/prompt-security?tab=rules" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Prompt security
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Prompt security</MudText>
+    <NoAccess Permission="@NetiPermissions.SecuritySettingsManage" />
+} else if (Id is not null && Rule is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Rule not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Rule is null ? "Add a custom rule" : $"Edit {Rule.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
         <MudTextField @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3" />
         <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" Class="mb-3"
                       HelperText="What it catches, for whoever triages its detections." />
@@ -59,13 +78,19 @@
         @if (_error is not null) {
             <MudText Typo="Typo.body2" Class="mud-error-text mt-3" role="alert">@_error</MudText>
         }
-    </DialogContent>
-    <DialogActions>
-        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the rule">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Rule is null ? "New rule" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/prompt-security?tab=rules">Cancel</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving || string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_pattern)"
                    OnClick="SaveAsync">@(Rule is null ? "Add rule" : "Save rule")</MudButton>
-    </DialogActions>
-</MudDialog>
+    </div>
+}
 
 @code {
     private string _name = "";
@@ -84,16 +109,38 @@
     private bool _saving;
 
     [CascadingParameter]
-    private IMudDialogInstance Dialog { get; set; } = default!;
-
-    /// <summary>The rule being edited, or null to add one.</summary>
-    [Parameter]
-    public ScanRuleInfo? Rule { get; set; }
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     [Parameter]
-    public ScanActor Actor { get; set; } = default!;
+    public string? Id { get; set; }
 
-    protected override void OnInitialized() {
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private ScanRuleInfo? Rule;
+    private ScanActor Actor = default!;
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.SecuritySettingsManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _description, _kind, _pattern, _arguments, _results, _descriptions, _severity, _action, _secret);
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        Actor = new ScanActor(actor.Subject, actor.Name);
+        Rule = Id is { } id ? (await Queries.GetSettingsAsync(CancellationToken.None)).Rules.FirstOrDefault(r => r.Id == id && r.Kind is not null) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
         if (Rule is null) {
             return;
         }
@@ -123,9 +170,18 @@
             Rule is null ? (object)new CreateCustomRule(Draft, Actor) : new UpdateCustomRule(Rule.Id, Draft, Actor));
         _saving = false;
         if (result.Succeeded) {
-            Dialog.Close(DialogResult.Ok(_name.Trim()));
+            _saved = Snapshot;
+            Snackbar.Add(Rule is null ? $"Added {_name.Trim()}. Every node uses it within seconds." : $"Saved {_name.Trim()}.", Severity.Success);
+            Nav.NavigateTo("/admin/prompt-security?tab=rules");
         } else {
             _error = result.Error ?? "The rule was not saved.";
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Rule is null ? "the new rule" : Rule.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
         }
     }
 }

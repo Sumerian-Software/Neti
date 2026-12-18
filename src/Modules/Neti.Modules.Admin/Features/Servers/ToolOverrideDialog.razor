@@ -1,17 +1,21 @@
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">Edit or retire <code>@ServerName<span>__</span>@Tool.Name</code></MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Edit or retire <code>@ServerName<span>__</span>@Tool.Name</code></MudText>
     </TitleContent>
     <DialogContent>
-        <div tabindex="-1" @ref="_content" class="neti-dialog-body" aria-label="@($"Edit or retire {ServerName}__{Tool.Name}")">
+        <div tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"Edit or retire {ServerName}__{Tool.Name}")">
             <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool. Empty fields keep what the server publishes. Nothing is saved until you save this page.</MudText>
             <MudTextField @bind-Value="_title" Label="Title" Placeholder="@Tool.ServerTitle" HelperText="@(Tool.ServerTitle is { } own ? $"The server's own: “{own}”" : "The server publishes no title.")" MaxLength="100" Variant="Variant.Outlined" Class="mb-3" />
             <MudTextField @bind-Value="_description" Label="Description" Lines="4" MaxLength="4000" Variant="Variant.Outlined" Class="mb-1"
                           HelperText="Replacing it also replaces any instructions hidden in the server's own." />
             @if (Tool.Description is not null) {
-                <details class="mb-3">
+                <details class="mb-3" open="@(StartDescription is not null)">
                     <summary><MudText Typo="Typo.caption" Inline="true">The server's description</MudText></summary>
-                    <MudText Typo="Typo.caption" Class="d-block" Style="white-space:pre-wrap">@Tool.Description</MudText>
+                    @if (Match is not null) {
+                        <Neti.Modules.Admin.Features.PromptSecurity.ExcerptView Excerpt="@Tool.Description" Match="@Match" />
+                    } else {
+                        <MudText Typo="Typo.caption" Class="d-block" Style="white-space:pre-wrap">@Tool.Description</MudText>
+                    }
                 </details>
             }
             <MudStack Row="true" Spacing="3" Wrap="Wrap.Wrap" Class="mb-1 neti-hint-selects">
@@ -28,15 +32,15 @@
             </MudStack>
             <MudText Typo="Typo.caption" Class="d-block mb-4">Clients use these hints to decide when to ask before running a tool.</MudText>
 
-            <div class="neti-warning-panel">
-                <MudCheckBox @bind-Value="_retired" Color="Color.Warning" Dense="true"
+            <div class="neti-danger-panel">
+                <MudCheckBox @bind-Value="_retired" Color="Color.Error" Dense="true"
                              Label="Retire this tool" />
                 <MudText Typo="Typo.caption" Class="d-block ml-8">
                     It disappears for everyone, and calls to it get your note instead of running.
                 </MudText>
                 @if (_retired) {
                     <MudTextField @ref="_noteField" @bind-Value="_retiredHint" Label="Note for callers" Required="true" MaxLength="500" Variant="Variant.Outlined" Class="mt-3"
-                                  Placeholder="Use the ticketing server instead." Error="_noteMissing" ErrorText="Tell callers what to use instead." />
+                                  HelperText="For example: Use the ticketing server instead." Error="_noteMissing" ErrorText="Tell callers what to use instead." />
                 }
             </div>
         </div>
@@ -59,7 +63,7 @@
         }
     }
 
-    private static string Own(bool? hint, string yes, string no) => hint is { } value ? $"The server's own: {(value ? yes : no)}" : "The server's own: not set";
+    private static string Own(bool? hint, string yes, string no) => hint is { } value ? $"Server's: {(value ? yes : no)}" : "Server's: not set";
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
@@ -73,6 +77,12 @@
     [Parameter, EditorRequired]
     public ToolOverride Current { get; set; } = ToolOverride.None;
 
+    [Parameter]
+    public string? StartDescription { get; set; }
+
+    [Parameter]
+    public string? Match { get; set; }
+
     private string? _title;
     private string? _description;
     private bool? _readOnly;
@@ -84,7 +94,7 @@
 
     protected override void OnInitialized() =>
         (_title, _description, _readOnly, _destructive, _retired, _retiredHint) =
-            (Current.Title, Current.Description, Current.ReadOnlyHint, Current.DestructiveHint, Current.Retired, Current.RetiredHint);
+            (Current.Title, Current.Description ?? StartDescription, Current.ReadOnlyHint, Current.DestructiveHint, Current.Retired, Current.RetiredHint);
 
     private async Task DoneAsync() {
         if (_retired && string.IsNullOrWhiteSpace(_retiredHint)) {

@@ -56,7 +56,7 @@ internal sealed class PostgresAuditLog(IDbContextFactory<AuditDbContext> databas
         if (!string.IsNullOrWhiteSpace(query.Target)) {
             var target = $"%{Escape(query.Target)}%";
             events = events.Where(e => EF.Functions.ILike(e.Target!, target, "\\") || EF.Functions.ILike(e.ClientId!, target, "\\")
-                || EF.Functions.ILike(e.Reason!, target, "\\"));
+                || EF.Functions.ILike(e.Reason!, target, "\\") || EF.Functions.ILike(e.ClientIp!, target, "\\"));
         }
         if (query.Outcome is { } outcome) {
             var value = outcome.ToString();
@@ -77,7 +77,7 @@ internal sealed class PostgresAuditLog(IDbContextFactory<AuditDbContext> databas
 
     private static AuditEntry ToEntry(AuditRecord r) => new(
         r.Id, r.OccurredAt, r.Action, Enum.TryParse<AuditOutcome>(r.Outcome, out var o) ? o : AuditOutcome.Failure,
-        r.Actor, r.ActorName, r.ClientId, r.Target, r.Reason, r.DurationMs, r.TraceId);
+        r.Actor, r.ActorName, r.ClientId, r.Target, r.Reason, r.DurationMs, r.TraceId, r.ClientIp);
 
     private static string Escape(string value) =>
         value.Trim().Replace("\\", "\\\\", StringComparison.Ordinal)

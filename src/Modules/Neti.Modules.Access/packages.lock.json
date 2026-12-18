@@ -309,6 +309,31 @@
           "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
+      "neti.modules.approvals.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
+      "neti.modules.auth.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
+      "neti.modules.connections.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )",
+          "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )"
+        }
+      },
+      "neti.modules.registry.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
       "neti.persistence": {
         "type": "Project",
         "dependencies": {

@@ -19,6 +19,13 @@
 } else if (!_can.Has(NetiPermissions.ApprovalsRead)) {
     <MudText Typo="Typo.h4" HtmlTag="h1">Approvals</MudText>
     <NoAccess Permission="@NetiPermissions.ApprovalsRead" />
+} else if (_review is { } review) {
+    <MudLink Href="/admin/approvals" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+        <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Approvals
+    </MudLink>
+    <ApprovalReview @key="review.Id" Approval="review" CanDecide="CanDecide" Actor="_reviewActor" Intent="@_reviewIntent"
+                    CanReadAudit="@(_can.Has(NetiPermissions.AuditRead))" CanSeeArguments="@(CanDecide || _can.Has(NetiPermissions.ApprovalsArguments))"
+                    CanManage="CanManage" Covering="@CoveringFor(review)" Approvers="_reviewApprovers" ReviewLink="@_reviewLink" OnDone="FinishAsync" />
 } else {
 
 <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-3">Approvals</MudText>
@@ -63,8 +70,14 @@
 <div class="neti-summary" role="group" aria-label="Pending requests">
     <button type="button" class="@($"neti-summary-item{(ForYou == 0 ? " quiet" : "")}")" @onclick="@(() => ShowSectionAsync("approvals-waiting"))">
         <span class="@($"neti-summary-count{(ForYou > 0 && CanDecide ? " mud-warning-text" : "")}")">@ForYou</span>
-        <span>@(CanDecide ? "waiting for you to decide" : "waiting for an approver")@(Yours > 0 ? $" · {Yours} of yours waiting" : "")</span>
+        <span>@(CanDecide ? "waiting for you to decide" : "waiting for an approver")</span>
     </button>
+    @if (Yours > 0) {
+        <button type="button" class="neti-summary-item" @onclick="@(() => ShowSectionAsync("approvals-waiting"))">
+            <span class="neti-summary-count">@Yours</span>
+            <span>@(Yours == 1 ? "of yours waiting" : "of yours waiting")@(_noOtherApprover ? " · nobody else can approve" : "")</span>
+        </button>
+    }
     <button type="button" class="@($"neti-summary-item{(_live.Count == 0 ? " quiet" : "")}")" @onclick="@(() => ShowSectionAsync("approvals-live"))">
         <span class="neti-summary-count">@_live.Count</span>
         <span>approved, not run yet</span>
@@ -110,22 +123,37 @@
             </div>
         }
         <ApprovalTable Items="_awaitingApprover" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for an approver" Viewer="@_me"
-                       Selectable="CanDecide" @bind-Selected="_selected" Empty="Nothing is waiting for an approver." />
+                       Selectable="CanDecide" @bind-Selected="_selected" Empty="Nothing is waiting for an approver."
+                       OwnNote="@(_noOtherApprover ? "nobody else can approve" : null)" />
 
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1" id="approvals-live" tabindex="-1">Approved, not run yet</MudText>
-        <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-            Each can run once, with exactly its arguments, until it expires. Revoke one you no longer want to run.
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1" id="approvals-live" tabindex="-1">
+            Approved, not run yet
+            @if (_live.Count == 0 && !_loadingPending) {
+                <span class="neti-heading-note"> · none</span>
+            }
         </MudText>
-        <ApprovalTable Items="_live" Loading="_loadingPending" OnOpen="OpenAsync" Label="Approved, not run yet" Viewer="@_me"
-                       OnRevoke="RevokeFromListAsync" CanRevoke="CanDecide"
-                       Empty="No approval is waiting to be used." />
+        @if (_live.Count > 0 || _loadingPending) {
+            <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
+                Each can run once, with exactly its arguments, until it expires. Revoke one you no longer want to run.
+            </MudText>
+            <ApprovalTable Items="_live" Loading="_loadingPending" OnOpen="OpenAsync" Label="Approved, not run yet" Viewer="@_me"
+                           OnRevoke="RevokeFromListAsync" CanRevoke="CanDecide"
+                           Empty="No approval is waiting to be used." />
+        }
 
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1" id="approvals-requester" tabindex="-1">Waiting for the requester</MudText>
-        <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-            The person making the call confirms or cancels these with a button in their AI client. Shown for information.
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1" id="approvals-requester" tabindex="-1">
+            Waiting for the requester
+            @if (_awaitingRequester.Count == 0 && !_loadingPending) {
+                <span class="neti-heading-note"> · none</span>
+            }
         </MudText>
-        <ApprovalTable Items="_awaitingRequester" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for the requester" Viewer="@_me"
-                       Empty="Nothing is waiting for a requester to confirm." />
+        @if (_awaitingRequester.Count > 0 || _loadingPending) {
+            <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
+                The person making the call confirms or cancels these with a button in their AI client. Shown for information.
+            </MudText>
+            <ApprovalTable Items="_awaitingRequester" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for the requester" Viewer="@_me"
+                           Empty="Nothing is waiting for a requester to confirm." />
+        }
     </MudTabPanel>
 
     <MudTabPanel Text="History">
@@ -137,7 +165,7 @@
                     <MudSelectItem T="ApprovalState?" Value="state">@ApprovalView.Label(state)</MudSelectItem>
                 }
             </MudSelect>
-            <MudCheckBox T="bool" Value="_standingOnly" ValueChanged="StandingOnlyChangedAsync" Dense="true" Label="Covered by a standing approval" />
+            <MudCheckBox T="bool" Value="_standingOnly" ValueChanged="StandingOnlyChangedAsync" Dense="true" Label="Covered by a standing approval" Class="mr-2" />
             <MudSelect T="int" Value="_days" ValueChanged="DaysChangedAsync" Dense="true" Variant="Variant.Text" Class="neti-inline-select" aria-label="Requested">
                 <MudSelectItem T="int" Value="0">Any time</MudSelectItem>
                 <MudSelectItem T="int" Value="1">Last 24 hours</MudSelectItem>
@@ -147,6 +175,9 @@
             <MudTextField T="string" Value="_search" ValueChanged="SearchChangedAsync" Placeholder="Search" Clearable="true" Immediate="true"
                           DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Text" Margin="Margin.Dense"
                           Class="neti-history-search" aria-label="Search history by person, client or tool" />
+            @if (_state is not null || _days > 0 || _standingOnly || !string.IsNullOrWhiteSpace(_search)) {
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ClearHistoryFiltersAsync">Clear filters</MudButton>
+            }
             <MudSpacer />
             <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh history" OnClick="LoadHistoryAsync" />
         </MudStack>
@@ -168,14 +199,15 @@
         @if (_settings is null) {
             <MudProgressLinear Indeterminate="true" />
         } else {
-            <div class="pa-3 pb-0">
-                <span class="neti-policy-label" id="approval-mode-label">Approval mode</span>
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 ma-3">
+                <MudText Typo="Typo.h6" HtmlTag="h2" id="approval-mode-label" Class="mb-1">Approval mode</MudText>
                 @if (CanManage) {
                     <ApprovalModeSwitch Value="_settings.Mode" ValueChanged="ChangeModeAsync" />
+                    <MudText Typo="Typo.caption" Class="d-block mt-1">A change applies right away, once you confirm it. The rest of the policy below waits for Save.</MudText>
                 } else {
                     <MudText Typo="Typo.body1"><b>@_settings.Mode</b></MudText>
                 }
-            </div>
+            </MudPaper>
             <ApprovalPolicy Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
             <StandingApprovalsPanel CanDecide="CanDecide" CanManage="CanManage" Actor="ActorAsync" />
         }
@@ -208,12 +240,19 @@
     [SupplyParameterFromQuery(Name = "decide")]
     public string? Decide { get; set; }
 
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? InitialTab { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? InitialSearch { get; set; }
+
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     private PersonPermissions? _can;
     private ApprovalSettings? _settings;
     private List<ApprovalInfo> _awaitingApprover = [];
+    private bool _noOtherApprover;
     private string? _me;
     private List<ApprovalInfo> _live = [];
     private PendingApprovalCounts? _counts;
@@ -286,6 +325,8 @@
             return;
         }
         _me = await Admin.SubjectAsync();
+        _tab = InitialTab switch { "history" => 1, "policy" => PolicyTab, "notifications" => NotificationsTab, _ => _tab };
+        _search ??= string.IsNullOrWhiteSpace(InitialSearch) ? null : InitialSearch;
         await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync(), LoadSettingsAsync());
         _updates = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
             await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync(), LoadSettingsAsync());
@@ -301,6 +342,9 @@
     protected override void OnParametersSet() {
         if (Id is { } id && id != _opened) {
             _openOnRender = id;
+        } else if (Id is null && _review is not null) {
+            _review = null;
+            _opened = null;
         }
     }
 
@@ -332,7 +376,8 @@
         var approved = await Queries.ListAsync(new ListApprovals([ApprovalState.Approved], 0, 200), CancellationToken.None);
         _live = [.. approved.Items.Where(a => a.ExpiresAt > DateTimeOffset.UtcNow).OrderBy(a => a.ExpiresAt)];
         _standing = await Queries.StandingAsync(CancellationToken.None);
-        _awaitingApprover = [.. page.Items.Where(a => a.Tier == ApprovalTier.SecondPerson).OrderBy(a => a.Subject == _me).ThenBy(a => a.ExpiresAt)];
+        _awaitingApprover = [.. page.Items.Where(a => a.Tier == ApprovalTier.SecondPerson).OrderBy(a => a.Subject == _me).ThenByDescending(a => a.Risk).ThenBy(a => a.ExpiresAt)];
+        _noOtherApprover = _awaitingApprover.Any(a => a.Subject == _me) && (await ApproversAsync(_me)).Count == 0;
         _counts = await Queries.CountsAsync(_me, CancellationToken.None);
         _awaitingRequester = [.. page.Items.Where(a => a.Tier != ApprovalTier.SecondPerson)];
         _loadingPending = false;
@@ -372,6 +417,11 @@
 
     private bool _standingOnly;
 
+    private async Task ClearHistoryFiltersAsync() {
+        (_state, _days, _standingOnly, _search, _skip) = (null, 0, false, null, 0);
+        await LoadHistoryAsync();
+    }
+
     private async Task StandingOnlyChangedAsync(bool on) {
         _standingOnly = on;
         _skip = 0;
@@ -400,16 +450,12 @@
         return new ApprovalActor(actor.Subject, actor.Name);
     }
 
-    private async Task OpenAsync(ApprovalInfo approval) =>
-        await ShowAsync(await Queries.GetAsync(approval.Id, CancellationToken.None) ?? approval);
-
-    private async Task ShowAsync(ApprovalInfo approval, string? intent = null) {
-        await DecideAsync(approval, intent);
-        try {
-            await Js.InvokeVoidAsync("netiDialogs.returnFocus", approval.Id.ToString());
-        } catch (JSDisconnectedException) {
-        }
+    private Task OpenAsync(ApprovalInfo approval) {
+        Navigation.NavigateTo($"/admin/approvals/{approval.Id}");
+        return Task.CompletedTask;
     }
+
+    private Task ShowAsync(ApprovalInfo approval, string? intent = null) => DecideAsync(approval, intent);
 
     private async Task<IReadOnlyList<string>> ApproversAsync(string? except) {
         var owners = await Owners.ListOwnersAsync(CancellationToken.None);
@@ -421,26 +467,43 @@
         return names;
     }
 
+    private ApprovalInfo? _review;
+    private ApprovalActor _reviewActor = default!;
+    private string? _reviewIntent;
+    private IReadOnlyList<string>? _reviewApprovers;
+    private string? _reviewLink;
+
+    private StandingApprovalInfo? CoveringFor(ApprovalInfo approval) =>
+        _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && s.Tool == approval.Tool && (s.Subject == null || s.Subject == approval.Subject));
+
     private async Task DecideAsync(ApprovalInfo approval, string? intent) {
         _can = await Admin.CurrentAsync();
-        var actor = await ActorAsync();
-        var own = approval.Subject == actor.Subject && approval.State == ApprovalState.Pending;
-        var dialog = await Dialogs.ShowAsync<ApprovalDialog>($"Approval request for {ApprovalView.Tool(approval)}", new DialogParameters<ApprovalDialog> {
-            { d => d.Approval, approval }, { d => d.CanDecide, CanDecide }, { d => d.Actor, actor }, { d => d.Intent, intent },
-            { d => d.CanReadAudit, _can?.Has(NetiPermissions.AuditRead) == true },
-            { d => d.CanSeeArguments, CanDecide || _can?.Has(NetiPermissions.ApprovalsArguments) == true },
-            { d => d.CanManage, CanManage },
-            { d => d.Covering, _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && s.Tool == approval.Tool && (s.Subject == null || s.Subject == approval.Subject)) },
-            { d => d.Approvers, own ? await ApproversAsync(actor.Subject) : null },
-            { d => d.ReviewLink, own ? Navigation.ToAbsoluteUri($"/admin/approvals/{approval.Id}").ToString() : null },
-        }, NetiDialogs.Options(MaxWidth.Medium) with { DefaultFocus = DefaultFocus.None });
-        var result = await dialog.Result;
-        if (Id is not null) {
-            Navigation.NavigateTo("/admin/approvals", replace: true);
-        }
-        if (result is not { Canceled: false, Data: ApprovalDecision decision }) {
+        _reviewActor = await ActorAsync();
+        var own = approval.Subject == _reviewActor.Subject && approval.State == ApprovalState.Pending;
+        _reviewIntent = intent;
+        _reviewApprovers = own ? await ApproversAsync(_reviewActor.Subject) : null;
+        _reviewLink = own ? Navigation.ToAbsoluteUri($"/admin/approvals/{approval.Id}").ToString() : null;
+        _review = approval;
+        StateHasChanged();
+    }
+
+    private async Task FinishAsync(ApprovalDecision? decision) {
+        if (_review is not { } approval) {
             return;
         }
+        _review = null;
+        _opened = null;
+        Navigation.NavigateTo("/admin/approvals");
+        if (decision is not null) {
+            await ApplyAsync(approval, decision);
+        }
+        try {
+            await Js.InvokeVoidAsync("netiDialogs.returnFocus", approval.Id.ToString());
+        } catch (JSException) {
+        }
+    }
+
+    private async Task ApplyAsync(ApprovalInfo approval, ApprovalDecision decision) {
         var who = ApprovalView.Person(approval);
         var tool = ApprovalView.Tool(approval);
         if (decision.Choice == ApprovalChoice.Approve) {
@@ -451,6 +514,12 @@
                     _ => $"Approved {tool} for {who}. It can run once, with exactly these arguments.",
                 }, Severity.Success);
                 OfferNext(approval.Id);
+            }
+            return;
+        }
+        if (decision.Choice == ApprovalChoice.Withdraw) {
+            if (await SendAsync(approval, decision)) {
+                Snackbar.Add($"Withdrew your request for {tool}. It won't run.", Severity.Info);
             }
             return;
         }
@@ -567,9 +636,12 @@
 
     private async Task<bool> SendAsync(ApprovalInfo approval, ApprovalDecision decision) {
         try {
-            var result = await Bus.InvokeAsync<ApprovalResult>(decision.Choice == ApprovalChoice.Revoke
-                ? new RevokeApproval(approval.Id, decision.Comment, await ActorAsync())
-                : new DecideApproval(approval.Id, decision.Choice == ApprovalChoice.Approve, decision.Comment, await ActorAsync(), decision.Scope, decision.StandingDays));
+            var actor = await ActorAsync();
+            var result = await Bus.InvokeAsync<ApprovalResult>(decision.Choice switch {
+                ApprovalChoice.Revoke => new RevokeApproval(approval.Id, decision.Comment, actor),
+                ApprovalChoice.Withdraw => new WithdrawApproval(approval.Id, actor.Subject),
+                _ => (object)new DecideApproval(approval.Id, decision.Choice == ApprovalChoice.Approve, decision.Comment, actor, decision.Scope, decision.StandingDays),
+            });
             if (!result.Succeeded) {
                 Snackbar.Add(result.Error ?? "The decision was refused.", Severity.Error);
                 return false;

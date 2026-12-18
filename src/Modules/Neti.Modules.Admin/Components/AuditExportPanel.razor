@@ -5,8 +5,9 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
 
-<MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
+<div>
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
         <MudText Typo="Typo.h6" HtmlTag="h2" id="destinations-heading">Destinations</MudText>
         <MudSpacer />
@@ -79,7 +80,7 @@
             Events are delivered in order, at least once: a destination that is down catches up when it returns, so receivers should ignore repeated ids.
         </MudText>
     }
-</MudPaper>
+</div>
 
 @code {
     private Neti.Modules.Access.Contracts.PersonPermissions? _can;
@@ -122,15 +123,8 @@
     }
 
     private async Task EditAsync(AuditDestinationInfo? destination) {
-        if (!await AllowedAsync(NetiPermissions.AuditDestinationsManage)) {
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<DestinationDialog>(destination is null ? "Add a destination" : $"Edit {destination.Name}",
-            new DialogParameters<DestinationDialog> { { d => d.Destination, destination }, { d => d.Actor, await ActorAsync() } },
-            NetiDialogs.Options());
-        if (await dialog.Result is { Canceled: false, Data: string name }) {
-            Snackbar.Add(destination is null ? $"Added {name}. Use Test to check the receiver." : $"Saved {name}.", Severity.Success);
-            await LoadAsync();
+        if (await AllowedAsync(NetiPermissions.AuditDestinationsManage)) {
+            Nav.NavigateTo(destination is null ? "/admin/audit/destinations/new" : $"/admin/audit/destinations/{destination.Id}");
         }
     }
 

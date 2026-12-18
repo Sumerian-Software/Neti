@@ -100,8 +100,8 @@ public static class DecideApprovalHandler {
         if (command.Comment is { Length: > 1000 }) {
             return Refuse(audit, "Keep the comment to 1000 characters.", target);
         }
-        if (command.Approve && command.Scope == ApprovalScope.AlwaysForEveryone && record.Risk == RiskLevel.High) {
-            return Refuse(audit, "A high-risk tool can't be allowed for everyone from a request. Use a tool rule under Policy instead.", target);
+        if (command.Approve && command.Scope != ApprovalScope.Once && record.Risk == RiskLevel.High) {
+            return Refuse(audit, "A high-risk call can only be approved once.", target);
         }
         if (command.StandingDays is < 1 or > 365) {
             return Refuse(audit, "A standing approval lasts 1 to 365 days, or until revoked.", target);
@@ -318,5 +318,37 @@ public static class ReopenApprovalHandler {
         audit.Changed(target ?? command.Id.ToString(), $"request {command.Id}: denial undone");
         await messaging.PublishAsync(new ApprovalChanged(command.Id)).ConfigureAwait(false);
         return ApprovalResult.Ok();
+    }
+}
+
+/// <summary>Ends everything a person could still run through approvals, for offboarding.</summary>
+public static class RevokePersonApprovalsHandler {
+    private const string Reason = "Their access to Neti was revoked.";
+
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<PersonApprovalsRevoked> Handle(
+        RevokePersonApprovals command, ApprovalsDbContext db, ApprovalsStore store, AuditScope audit, IMessageContext messaging, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(messaging);
+        var now = store.Time.GetUtcNow();
+        var open = await db.Approvals.AsNoTracking()
+            .Where(a => a.Subject == command.Subject && (a.State == ApprovalState.Pending || a.State == ApprovalState.Approved) && a.ExpiresAt > now)
+            .Select(a => a.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var requests = await db.Approvals.Where(a => open.Contains(a.Id) && (a.State == ApprovalState.Pending || a.State == ApprovalState.Approved))
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Revoked).SetProperty(a => a.RevokedBy, command.Actor.Subject)
+                .SetProperty(a => a.RevokedByName, command.Actor.Name).SetProperty(a => a.RevokedAt, now).SetProperty(a => a.RevokeComment, Reason), cancellationToken)
+            .ConfigureAwait(false);
+        var standing = await db.Standing.Where(s => s.Subject == command.Subject && s.RevokedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.RevokedAt, now).SetProperty(s => s.RevokedBy, command.Actor.Subject), cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var id in open) {
+            await messaging.PublishAsync(new ApprovalDecided(id, ApprovalState.Revoked)).ConfigureAwait(false);
+        }
+        await messaging.PublishAsync(new ApprovalChanged(Guid.Empty)).ConfigureAwait(false);
+        audit.Changed(command.Subject, $"{requests} open requests ended, {standing} standing approvals revoked");
+        return new(requests, standing);
     }
 }
