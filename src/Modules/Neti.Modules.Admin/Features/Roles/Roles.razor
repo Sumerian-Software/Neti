@@ -7,6 +7,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject FreshSignIn Fresh
 
 <PageTitle>Roles · Neti admin</PageTitle>
 
@@ -145,6 +146,9 @@
     }
 
     private async Task AddOwnerAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Making someone an owner")) {
+            return;
+        }
         var candidates = _people.Where(p => _claimedOwners.All(o => o.Subject != p.Subject) && !_ownerRules.Subjects.Contains(p.Subject)).ToList();
         var dialog = await Dialogs.ShowAsync<AddOwnerDialog>("Add an owner", new DialogParameters<AddOwnerDialog> { { d => d.People, candidates } }, NetiDialogs.Options());
         if (await dialog.Result is not { Canceled: false, Data: PersonInfo person }) {
@@ -156,6 +160,9 @@
     }
 
     private async Task RemoveOwnerAsync(OwnerInfo owner) {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Removing an owner")) {
+            return;
+        }
         if (!await Dialogs.ConfirmAsync($"Remove {owner.Name ?? owner.Subject} as owner?", "They keep any roles they hold, but lose every other permission.",
                 "Remove owner", [$"{owner.Name ?? owner.Subject} can no longer manage owners, roles or anything their roles don't cover."])) {
             return;
@@ -191,6 +198,9 @@
     }
 
     private async Task DeleteAsync(RoleInfo role) {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Deleting a role")) {
+            return;
+        }
         if (!await AllowedAsync()) {
             return;
         }

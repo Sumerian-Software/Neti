@@ -6,6 +6,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject IJSRuntime Js
+@inject FreshSignIn Fresh
 
 <PageTitle>Sign-in · Neti admin</PageTitle>
 
@@ -154,6 +155,9 @@
     }
 
     private async Task DeleteAsync(SignInProviderRecordInfo provider) {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Deleting a sign-in provider")) {
+            return;
+        }
         if (!await AllowedAsync()) {
             return;
         }

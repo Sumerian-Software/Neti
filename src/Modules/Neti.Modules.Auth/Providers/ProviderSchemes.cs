@@ -46,6 +46,9 @@ internal static class ProviderSchemes {
         authentication.AddOpenIdConnect(provider.Scheme, provider.DisplayName, oidc => ConfigureOidc(oidc, provider, o, auth));
 
     /// <summary>One OpenID Connect setup for providers from configuration and those added in the admin interface alike.</summary>
+    /// <summary>Marks a sign-in that must ask the person again at the provider, even with a session there.</summary>
+    public const string FreshItem = "neti:fresh";
+
     public static void ConfigureOidc(OpenIdConnectOptions oidc, IdentityProvider provider, ProviderOptions o, AuthOptions auth) {
         var authority = o.Authority!;
         var callback = new Uri(auth.IssuerUri, provider.CallbackPath.TrimStart('/')).ToString();
@@ -72,6 +75,10 @@ internal static class ProviderSchemes {
             ValidateIssuer(issuer, token, parameters, configuration, o);
         oidc.Events.OnRedirectToIdentityProvider = context => {
             context.ProtocolMessage.RedirectUri = callback;
+            if (context.Properties.Items.ContainsKey(FreshItem)) {
+                context.ProtocolMessage.Prompt = "login";
+                context.ProtocolMessage.MaxAge = "0";
+            }
             return Task.CompletedTask;
         };
         oidc.Events.OnAuthorizationCodeReceived = context => {

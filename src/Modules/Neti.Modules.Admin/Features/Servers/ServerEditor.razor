@@ -8,6 +8,7 @@
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject FreshSignIn Fresh
 
 <PageTitle>@(Server is null ? "Add an MCP server" : $"Edit {Server.Name}") · MCP servers · Neti admin</PageTitle>
 
@@ -205,6 +206,9 @@
         McpServerNames.TryParseUrl(address, out _) ? null : "An absolute http or https URL.";
 
     private async Task SaveAsync() {
+        if (Server is null && !await Fresh.EnsureAsync(AuthenticationState, "Adding a server")) {
+            return;
+        }
         var actor = await AdminActor.FromAsync(AuthenticationState);
         _saving = true;
         try {

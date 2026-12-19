@@ -2,6 +2,7 @@
 @inject IMessageBus Bus
 @inject IJSRuntime Js
 @inject ISnackbar Snackbar
+@inject FreshSignIn Fresh
 
 <MudDialog>
     <TitleContent>
@@ -41,6 +42,9 @@
 </MudDialog>
 
 @code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
 
@@ -102,6 +106,9 @@
     }
 
     private async Task SaveAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing sign-in")) {
+            return;
+        }
         _error = null;
         var (rules, claimError) = ClaimLines.Parse(_claims);
         if (claimError is not null) {

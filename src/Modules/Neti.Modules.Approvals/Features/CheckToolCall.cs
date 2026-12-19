@@ -59,6 +59,14 @@ public static class CheckToolCallHandler {
                 return Run(assessment.Risk, reasons);
             }
 
+            var used = await db.Approvals
+                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now && a.Tier >= tier)
+                .OrderBy(a => a.RequestedAt).Select(a => a.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (used != Guid.Empty && await UseAsync(db, used, now, cancellationToken).ConfigureAwait(false)) {
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, tier, reasons, used), new ApprovalChanged(used)).ConfigureAwait(false);
+                return new ToolCallCheck(ToolCallVerdict.Run, used, assessment.Risk, reasons, null, null);
+            }
+
             var standing = assessment.Risk == RiskLevel.High ? null : await db.Standing
                 .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && s.Tool == call.Tool
                     && (s.Subject == null || s.Subject == call.Subject))
@@ -92,14 +100,6 @@ public static class CheckToolCallHandler {
                 return new ToolCallCheck(ToolCallVerdict.Refuse, denied.Id, denied.Risk, denied.Reasons,
                     $"{denied.DecidedByName ?? "An approver"} denied it at {denied.DecidedAt?.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
                     + (denied.Comment is null ? "" : $" with the note \"{denied.Comment}\""), null);
-            }
-
-            var used = await db.Approvals
-                .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now && a.Tier >= tier)
-                .OrderBy(a => a.RequestedAt).Select(a => a.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            if (used != Guid.Empty && await UseAsync(db, used, now, cancellationToken).ConfigureAwait(false)) {
-                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, tier, reasons, used), new ApprovalChanged(used)).ConfigureAwait(false);
-                return new ToolCallCheck(ToolCallVerdict.Run, used, assessment.Risk, reasons, null, null);
             }
 
             var pending = await db.Approvals

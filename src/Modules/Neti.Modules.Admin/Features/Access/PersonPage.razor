@@ -10,6 +10,7 @@
 @inject IDialogService Dialogs
 @inject NavigationManager Nav
 @inject IJSRuntime Js
+@inject FreshSignIn Fresh
 
 <PageTitle>@(_person?.Name ?? Subject) · Access · Neti admin</PageTitle>
 
@@ -525,6 +526,9 @@
     private string SignInCount => _sessions.Count == 0 ? "no AI client sign-ins" : Plural(_sessions.Count, "AI client sign-in");
 
     private async Task EndManyAsync(ClientGroup client, IReadOnlyList<PersonSessionInfo> sessions, string? which) {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Ending sign-ins")) {
+            return;
+        }
         var one = sessions.Count == 1;
         var everyOne = sessions.Count == client.Sessions.Count;
         var title = one ? $"End this {client.Name} sign-in?" : everyOne ? $"End all {sessions.Count} {client.Name} sign-ins?" : $"End these {sessions.Count} {client.Name} sign-ins?";
@@ -554,6 +558,9 @@
     }
 
     private async Task SignOutEverywhereAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Signing someone out everywhere")) {
+            return;
+        }
         if (!await Dialogs.ConfirmAsync(Self ? "Sign yourself out everywhere?" : $"Sign {Who} out everywhere?",
                 Self ? "Use this if your device is lost or stolen." : "Use this for a lost or stolen device.",
                 Self ? "Sign me out everywhere" : "Sign out everywhere", [
@@ -584,6 +591,9 @@
     }
 
     private async Task RevokeAllAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Revoking access")) {
+            return;
+        }
         var connected = _connections.Count == 0
             ? $"{(Self ? "You have" : "They have")} no connected accounts."
             : $"Disconnects {Possessive} {(_connections.Count == 1 ? "account" : "accounts")} at {string.Join(", ", _connections)}; each server that supports it revokes the account too.";

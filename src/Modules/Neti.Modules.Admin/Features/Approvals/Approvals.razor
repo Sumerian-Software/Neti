@@ -11,6 +11,7 @@
 @inject IJSRuntime Js
 @inject OwnershipClient Owners
 @inject PermissionsClient Roles
+@inject FreshSignIn Fresh
 
 <PageTitle>Approvals · Neti admin</PageTitle>
 
@@ -290,6 +291,9 @@
                     : "Calls that would need approval start being recorded in History.",
                 "Requests already pending stay in the list until they're decided or expire.",
             ], destructive: weaker)) {
+            return;
+        }
+        if (weaker && !await Fresh.EnsureAsync(AuthenticationState, "Weakening approvals")) {
             return;
         }
         try {

@@ -48,6 +48,7 @@ Every admin page action, admin endpoint and Neti tool requires a permission, gro
 - **First-time setup.** While Neti has no owner, it prints a one-time setup code in its log at start (or uses `Neti:Setup:Code`). Open `/admin/setup`, enter the code, then sign in: that person becomes the owner (`access.owner.claimed`) and the code is used up. Codes are stored hashed, expire after 24 hours, allow 10 wrong attempts and are replaced on restart. Owners named in configuration skip setup. A short checklist on the dashboard then covers who can sign in, the first MCP server and the prompt security mode.
 - **Roles** are managed on the admin **Roles** page: a name, a set of permissions, and holders, either listed people or anyone whose sign-in carries a matching claim. A role with `roles.manage` can grant anything, so give it sparingly.
 - Permissions are checked on every request and action, not baked into the cookie or token, so changing or deleting a role applies to open sessions within seconds. Role changes are audited (`access.role.*`).
+- **Fresh sign-in for high-impact changes.** Making or removing an owner, changing or deleting a role, ending someone's sign-ins or revoking their access, changing sign-in providers, adding or deleting a server, and weakening approvals or prompt security need a sign-in from the last 10 minutes (`Neti:Admin:FreshSignInWindow`). Otherwise Neti asks the person to sign in again, telling the identity provider to ask for their credentials even if they have a session there, and brings them back to the same page.
 
 ### Neti's own tools
 
@@ -251,7 +252,7 @@ Redis is optional for a single node and required for more than one (7.2 or later
 
 ## Security
 
-Neti's defaults favour getting started. [docs/security.md](docs/security.md) covers hosting it at higher levels of security, from an internet-facing gateway with the defaults to one that only answers inside your network, with a checklist and the settings for each.
+Neti's defaults favour getting started. [docs/security.md](docs/security.md) covers hosting it at higher levels of security, from an internet-facing gateway with the defaults to one that only answers inside your network, with a checklist and the settings for each. `Neti:Security:Level` names the level you're aiming for and, at Hardened, shortens token and session lifetimes by default; owners see a **Security posture** panel on the dashboard that checks it.
 
 ## Run
 

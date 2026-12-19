@@ -122,6 +122,7 @@ public static class DecideApprovalHandler {
         }
         db.Entry(record).State = EntityState.Detached;
         var reach = "";
+        var granted = false;
         if (command.Approve && command.Scope != ApprovalScope.Once) {
             var subject = command.Scope == ApprovalScope.AlwaysForPerson ? record.Subject : null;
             if (!await db.Standing.AnyAsync(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now) && x.ServerId == record.ServerId && x.Tool == record.Tool
@@ -141,11 +142,22 @@ public static class DecideApprovalHandler {
                     Comment = comment,
                     ExpiresAt = command.StandingDays is { } days ? now.AddDays(days) : null,
                 });
+                granted = true;
             }
             reach = (subject is null ? "; always, for everyone" : $"; always, for {record.PersonName ?? record.Subject}")
                 + (command.StandingDays is { } d ? $", for {d} days" : ", until revoked");
         }
         audit.Changed(target, $"request {record.Id}; requester {record.Subject}, approver {command.Actor.Subject}{reach}" + (comment is null ? "" : $": {comment}"));
+        if (granted) {
+            await messaging.PublishAsync(new AuditRecorded(new AuditEvent {
+                Action = "approval.standing.granted",
+                Outcome = AuditOutcome.Success,
+                Actor = command.Actor.Subject,
+                ActorName = command.Actor.Name,
+                Target = $"{record.Server}__{record.Tool}",
+                Reason = $"from request {record.Id}{reach}" + (comment is null ? "" : $": {comment}"),
+            })).ConfigureAwait(false);
+        }
         await messaging.PublishAsync(new ApprovalDecided(record.Id, state)).ConfigureAwait(false);
         await messaging.PublishAsync(new ApprovalChanged(record.Id)).ConfigureAwait(false);
         return ApprovalResult.Ok();

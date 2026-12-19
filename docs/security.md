@@ -37,6 +37,8 @@ Hosted connectors need Neti reachable from the vendor's servers, so a gateway th
 | Admin interface | internet | your networks | your networks | your networks |
 | Effort | lowest | configuration | configuration and network rules | network design |
 
+Set `Neti:Security:Level` to `Open`, `Standard`, `Hardened` or `Private` to say which level you're aiming for. At Hardened and Private, it also sets the token and session lifetimes in [Level 3](#level-3-hardened) as defaults; any of those settings made anywhere else still wins. The admin dashboard shows owners a **Security posture** panel that checks every item Neti can see for itself against the chosen level, and the next level up, with a link to fix each. Without a level, it checks Open. Items outside Neti, such as conditional access, your reverse proxy and your container, aren't in the panel; use the checklists below for those.
+
 ## Level 1: Open
 
 The defaults, reachable from the internet. Identity and Neti's own controls are the protection. Suitable for evaluation, or for tool sets where a mistake is cheap.
@@ -174,6 +176,7 @@ Durations are written as `hh:mm:ss` or `d.hh:mm:ss`, for example `00:15:00` for 
 
 | Setting | Default | Hardened suggestion |
 |---|---|---|
+| `Neti:Security:Level` | none (checked as Open) | Hardened |
 | `Neti:Auth:Issuer` | required | your public https URL |
 | `Neti:Auth:AccessTokenLifetime` | 1 hour | 15 minutes |
 | `Neti:Auth:RefreshTokenLifetime` | 30 days | 7 days |
@@ -181,6 +184,7 @@ Durations are written as `hh:mm:ss` or `d.hh:mm:ss`, for example `00:15:00` for 
 | `Neti:Auth:ConsentLifetime` | 90 days | 30 days |
 | `Neti:Auth:AccountSessionLifetime` | 8 hours | 1 to 2 hours |
 | `Neti:Auth:Administrators:SessionLifetime` | 8 hours | 1 to 2 hours |
+| `Neti:Admin:FreshSignInWindow` | 10 minutes | 10 minutes or less |
 | `Neti:Auth:Registration:Enabled` | off | on only if your clients need it |
 | `Neti:Auth:Registration:AllowedRedirectUris` | none | your vendors' callbacks only |
 | `Neti:Auth:Registration:AllowLoopbackRedirects` | off | on only for local clients |

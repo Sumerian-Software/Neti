@@ -107,6 +107,9 @@ internal sealed class WebSignIn {
         var properties = new AuthenticationProperties { RedirectUri = CompletePath };
         properties.Items[ProviderItem] = provider.Name;
         properties.Items[ReturnItem] = returnUrl;
+        if (http.Request.Query["fresh"] == "1") {
+            properties.Items[ProviderSchemes.FreshItem] = "1";
+        }
         return Results.Challenge(properties, [provider.Scheme]);
     }
 

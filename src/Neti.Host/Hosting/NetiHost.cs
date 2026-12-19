@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Neti.Host.Messaging;
 using Neti.Persistence;
 using Neti.Abstractions.Audit;
+using Neti.Abstractions.Security;
 using Neti.Abstractions.Web;
 
 namespace Neti.Host.Hosting;
@@ -11,6 +12,7 @@ namespace Neti.Host.Hosting;
 internal static partial class NetiHost {
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null) {
         var builder = WebApplication.CreateBuilder(args);
+        SecurityLevels.AddSecurityLevelDefaults(builder.Configuration, builder.Configuration);
 
         builder.UseNetiLogging();
         builder.Services.AddHostedService<MigrateOnStartup>();

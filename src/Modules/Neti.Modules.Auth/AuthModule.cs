@@ -55,6 +55,7 @@ public sealed class AuthModule : INetiModule {
                 ? new RedisClientStore(redis)
                 : new InMemoryClientStore(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<AccessQueries>();
+        services.AddSingleton(sp => new SignInPostureSource(sp.GetRequiredService<IOptions<AuthOptions>>()));
         services.AddSingleton<AccessTokenValidator>();
         services.AddSingleton<ClientRegistry>();
         services.AddSingleton<ClientMetadataResolver>();

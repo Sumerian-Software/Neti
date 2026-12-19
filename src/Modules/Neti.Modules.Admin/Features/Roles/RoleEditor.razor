@@ -7,6 +7,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject FreshSignIn Fresh
 
 <PageTitle>@(Role is null ? "Add a role" : Role.Name) · Roles · Neti admin</PageTitle>
 
@@ -168,6 +169,9 @@
     private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
 
     private async Task SaveAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing a role")) {
+            return;
+        }
         _error = null;
         _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : _name.Trim().Length > 60 ? "Keep the name to 60 characters." : null;
         _permissionsError = _permissions.Count == 0 ? "Pick at least one permission." : null;

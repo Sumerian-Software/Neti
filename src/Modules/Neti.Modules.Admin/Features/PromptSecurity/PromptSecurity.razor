@@ -9,6 +9,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime Js
 @inject AdminSession Admin
+@inject FreshSignIn Fresh
 
 <PageTitle>Prompt security · Neti admin</PageTitle>
 
@@ -863,6 +864,9 @@
     }
 
     private async Task RequestModeAsync(ScanMode mode) {
+        if (_settings is not null && mode < _settings.Mode && !await Fresh.EnsureAsync(AuthenticationState, "Weakening prompt security")) {
+            return;
+        }
         if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
             return;
         }
@@ -904,6 +908,9 @@
     }
 
     private async Task RequestServerModeAsync(ServerScanModeInfo server, ScanMode? mode) {
+        if (_settings is not null && (mode ?? _settings.Mode) < (server.Mode ?? _settings.Mode) && !await Fresh.EnsureAsync(AuthenticationState, "Weakening prompt security for a server")) {
+            return;
+        }
         if (!await AllowedAsync(NetiPermissions.SecuritySettingsManage)) {
             return;
         }

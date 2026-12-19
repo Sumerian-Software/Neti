@@ -127,6 +127,9 @@ internal sealed class ApprovalsClient(IWolverineRuntime runtime) : PeerClient(ru
 
 /// <summary>The Auth module's identity providers.</summary>
 internal sealed class SignInProvidersClient(IWolverineRuntime runtime) : PeerClient(runtime) {
+    public async ValueTask<SignInPosture> PostureAsync(CancellationToken cancellationToken) =>
+        await AskAsync<SignInPosture>(new GetSignInPosture(), cancellationToken).ConfigureAwait(false);
+
     public async ValueTask<IReadOnlyList<SignInProviderInfo>> AllAsync(CancellationToken cancellationToken) =>
         (await AskAsync<SignInProviderList>(new ListSignInProviders(), cancellationToken).ConfigureAwait(false)).Items;
 }

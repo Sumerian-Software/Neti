@@ -1,3 +1,4 @@
+using Neti.Modules.Admin.Features.Dashboard;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +30,8 @@ public sealed class AdminModule : INetiModule {
         services.AddRazorComponents().AddInteractiveServerComponents();
         services.AddCascadingAuthenticationState();
         services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, AdminAuthenticationState>();
+        services.AddScoped<FreshSignIn>();
+        services.AddScoped<PostureChecks>();
         services.AddScoped<AdminSession>();
         services.AddSingleton<AccessDirectoryClient>();
         services.AddSingleton<PermissionsClient>();

@@ -3,6 +3,7 @@
 @inject ISnackbar Snackbar
 @inject AdminSession Admin
 @inject ServerDirectoryClient Directory
+@inject FreshSignIn Fresh
 
 <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Policy</MudText>
 <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
@@ -137,6 +138,9 @@
 </MudTable>
 
 @code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
     private static readonly ApprovalTier[] Tiers = [ApprovalTier.Requester, ApprovalTier.SecondPerson, ApprovalTier.None];
 
     [Parameter, EditorRequired]
@@ -221,6 +225,9 @@
     }
 
     private async Task SaveAsync() {
+        if (_base is not null && (_mode < _base.Mode || _medium < _base.MediumTier || _high < _base.HighTier) && !await Fresh.EnsureAsync(AuthenticationState, "Weakening the approval policy")) {
+            return;
+        }
         if (_base is null || !await AllowedAsync()) {
             return;
         }

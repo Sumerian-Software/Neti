@@ -31,6 +31,10 @@
         <SetupChecklist />
     }
 
+    @if (can.Owner) {
+        <SecurityPosture />
+    }
+
     @if (_items.Count > 0) {
         <nav class="neti-summary" aria-label="Needs attention">
             @foreach (var item in _items) {

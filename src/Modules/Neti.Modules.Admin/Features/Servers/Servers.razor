@@ -13,6 +13,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject FreshSignIn Fresh
 
 <PageTitle>MCP servers · Neti admin</PageTitle>
 
@@ -314,6 +315,9 @@
             return;
         }
         var actor = await ActorAsync();
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Deleting a server")) {
+            return;
+        }
         await RunAsync(new DeleteMcpServer(server.Id, actor), $"Deleted {server.Name}.");
     }
 

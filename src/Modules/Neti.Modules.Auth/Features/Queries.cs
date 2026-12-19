@@ -8,6 +8,9 @@ public static class AuthQueryHandler {
     public static SignInProviderList Handle(ListSignInProviders query, ISignInProviders providers) => new(providers.All);
 
     /// <summary>Wolverine handler.</summary>
+    public static SignInPosture Handle(GetSignInPosture query, SignInPostureSource source) => source.Current();
+
+    /// <summary>Wolverine handler.</summary>
     public static async Task<SignInProviderRecords> Handle(ListSignInProviderRecords query, ISignInProviderStore store, CancellationToken cancellationToken) =>
         new(await store.ListAsync(cancellationToken).ConfigureAwait(false));
 

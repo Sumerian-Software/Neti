@@ -110,7 +110,7 @@ internal static class ConfirmPage {
         }
         var confirm = decision == "confirm";
         if (confirm && !SignedInRecently(http)) {
-            var again = $"/account/signin?ReturnUrl={Uri.EscapeDataString($"{Path}/{id}")}";
+            var again = $"/account/signin?fresh=1&ReturnUrl={Uri.EscapeDataString($"{Path}/{id}")}";
             return ServerPages.Message(http, "Sign in again to confirm",
                 "Confirming a call needs a sign-in from the last 10 minutes, so nobody else, and no automated browser, can confirm it with an old session.",
                 StatusCodes.Status403Forbidden, new PageLink(again, "Sign in again"));
