@@ -9,10 +9,12 @@ namespace Internal.Generated.WolverineHandlers
     public sealed class GetUpstreamAccessHandler107999564 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Connections.IUserConnections _userConnections;
+        private readonly Neti.Modules.Connections.RegistryServers _registryServers;
 
-        public GetUpstreamAccessHandler107999564(Neti.Modules.Connections.IUserConnections userConnections)
+        public GetUpstreamAccessHandler107999564(Neti.Modules.Connections.IUserConnections userConnections, Neti.Modules.Connections.RegistryServers registryServers)
         {
             _userConnections = userConnections;
+            _registryServers = registryServers;
         }
 
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
@@ -24,7 +26,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Connections.ConnectionsQueryHandler");
             
             // The actual message execution
-            var outgoing1 = await Neti.Modules.Connections.ConnectionsQueryHandler.Handle(getUpstreamAccess, _userConnections, cancellation).ConfigureAwait(false);
+            var outgoing1 = await Neti.Modules.Connections.ConnectionsQueryHandler.Handle(getUpstreamAccess, _userConnections, _registryServers, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message

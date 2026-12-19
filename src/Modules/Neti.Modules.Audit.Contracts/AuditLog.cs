@@ -33,7 +33,7 @@ public sealed record AuditQuery(
 public sealed record AuditPage(IReadOnlyList<AuditEntry> Entries, int Total);
 
 /// <summary>Size of the audit trail. RetentionDays of 0 means events are kept forever.</summary>
-public sealed record AuditStorage(long Events, long Bytes, DateTimeOffset? Oldest, int RetentionDays);
+public sealed record AuditStorage(long Events, DateTimeOffset? Oldest, int RetentionDays);
 
 /// <summary>Where one audit exporter is: what it shipped, what is waiting, and its last error.</summary>
 public sealed record AuditExportState(

@@ -12,6 +12,8 @@ public static class ConnectionsCleanupHandler {
     public static async Task Handle(
         McpServersChanged message, RegistryServers directory, ConnectionsStore store, UserTokenCache cache,
         CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(directory);
+        directory.Invalidate();
         var servers = (await directory.ListAsync(cancellationToken).ConfigureAwait(false))
             .Where(s => s.Auth.Mode == McpAuthMode.OAuth)
             .ToDictionary(s => s.Id, s => s.Url.ToString());

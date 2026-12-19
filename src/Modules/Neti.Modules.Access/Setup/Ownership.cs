@@ -1,4 +1,3 @@
-using Neti.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Neti.Modules.Access.Contracts;
 
@@ -33,20 +32,11 @@ internal sealed class Ownership(IDbContextFactory<AccessDbContext> databases, Ac
                 return (SetupCodeCheck.Valid, SetupCodes.MaxAttempts - setup.FailedAttempts);
             }
             var windowStart = now - SetupCodes.Lockout;
-            if (NetiStorage.IsMemory(db)) {
-                setup.FailedAttempts = setup.LastFailedAt is null || setup.LastFailedAt < windowStart ? 1 : setup.FailedAttempts + 1;
-                setup.LastFailedAt = now;
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                var remaining = SetupCodes.MaxAttempts - setup.FailedAttempts;
-                return remaining > 0 ? (SetupCodeCheck.Wrong, remaining) : (SetupCodeCheck.Locked, 0);
-            }
-            var failed = await db.Database.SqlQuery<int>($"""
-                UPDATE access.setup
-                SET failed_attempts = CASE WHEN last_failed_at IS NULL OR last_failed_at < {windowStart} THEN 1 ELSE failed_attempts + 1 END,
-                    last_failed_at = {now}
-                WHERE id = 1 RETURNING failed_attempts AS "Value"
-                """).ToListAsync(cancellationToken).ConfigureAwait(false);
-            var left = SetupCodes.MaxAttempts - failed.FirstOrDefault();
+            await db.Setup.Where(x => x.Id == 1).ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.FailedAttempts, x => x.LastFailedAt == null || x.LastFailedAt < windowStart ? 1 : x.FailedAttempts + 1)
+                .SetProperty(x => x.LastFailedAt, now), cancellationToken).ConfigureAwait(false);
+            var failed = await db.Setup.AsNoTracking().Where(x => x.Id == 1).Select(x => x.FailedAttempts).FirstAsync(cancellationToken).ConfigureAwait(false);
+            var left = SetupCodes.MaxAttempts - failed;
             return left > 0 ? (SetupCodeCheck.Wrong, left) : (SetupCodeCheck.Locked, 0);
         }
     }

@@ -1,0 +1,31 @@
+@using Neti.Abstractions.Security
+<ServerPage Title="Your connections">
+    <h1>Your connections</h1>
+    <p>Servers that act as you need your own sign-in. Signed in as @(UserName).</p>
+    @if (Rows.Count == 0) {
+        <p>No server needs a connection.</p>
+    } else {
+        <ul class="items">
+            @foreach (var row in Rows) {
+                <li>
+                    <div>@row.Name<small>@row.Status</small></div>
+                    @if (row.ConnectHref is not null) {
+                        <a class="button" href="@row.ConnectHref">Connect</a>
+                    }
+                    @if (row.DisconnectAction is not null) {
+                        <form method="post" action="@row.DisconnectAction"><FormToken /><button class="button secondary" type="submit">Disconnect</button></form>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    <form method="post" action="@NetiAuthorization.AccountSignOutPath"><FormToken /><button class="button secondary" type="submit">Sign out</button></form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string UserName { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<ConnectionRow> Rows { get; set; } = [];
+}

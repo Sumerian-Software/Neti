@@ -31,7 +31,7 @@
 
 @if (_storage is { } storage) {
     <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
-        @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events, @Bytes(storage.Bytes)@(storage.Oldest is { } oldest ? $", since {NetiTime.Date(oldest)}" : "").
+        @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events@(storage.Oldest is { } oldest ? $", since {NetiTime.Date(oldest)}" : "").
         @(MemoryMode ? "Memory mode: events are kept only until Neti stops." : storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set the retention period in configuration to prune them.")
         @if (!MemoryMode) {
             <span>The database refuses to change an event, or delete one younger than 30 days.</span>
@@ -49,16 +49,12 @@
     }
     <MudText Typo="Typo.body2" Class="neti-mode-line mb-3">
         Sent on to:
-        @if (MemoryMode) {
-            <b>nowhere</b><span>. Sending events to a SIEM or log pipeline needs Postgres (<code>ConnectionStrings:Postgres</code>).</span>
-        } else if (exports.Count == 0) {
+        @if (exports.Count == 0) {
             <b>nowhere yet</b><span>. Every event stays in Neti only. </span>
         } else {
             <b>@exports.Count @(exports.Count == 1 ? "destination" : "destinations")</b><span> · @DestinationSummary(exports) </span>
         }
-        @if (!MemoryMode) {
-            <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">@(exports.Count == 0 ? "Add one" : "Manage")</MudButton>
-        }
+        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">@(exports.Count == 0 ? "Add one" : "Manage")</MudButton>
     </MudText>
 }
 
@@ -241,12 +237,6 @@
             StateHasChanged();
         }), TimeSpan.FromSeconds(2));
     }
-
-    private static string Bytes(long bytes) => bytes switch {
-        < 1024 * 1024 => $"{bytes / 1024.0:0} KB",
-        < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
-        _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
-    };
 
     private async Task<TableData<AuditEntry>> LoadAsync(TableState state, CancellationToken cancellationToken) {
         var page = await AuditLog.QueryAsync(Query() with { Skip = state.Page * state.PageSize, Take = state.PageSize }, cancellationToken);

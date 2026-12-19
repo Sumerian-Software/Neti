@@ -41,18 +41,4 @@ public static class TextBreaks {
 
     private static TextPiece Piece(string text, bool breakAfter) =>
         new(text, text.Length <= KeepLimit && text.Contains('-', StringComparison.Ordinal), breakAfter);
-
-    /// <summary>The text as HTML, encoded, with the same break rules.</summary>
-    public static string Html(string? text, System.Text.Encodings.Web.HtmlEncoder encoder) {
-        ArgumentNullException.ThrowIfNull(encoder);
-        var html = new System.Text.StringBuilder();
-        foreach (var piece in Pieces(text)) {
-            var encoded = encoder.Encode(piece.Text);
-            html.Append(piece.KeepTogether ? $"<span class=\"keep\">{encoded}</span>" : encoded);
-            if (piece.BreakAfter) {
-                html.Append("<wbr>");
-            }
-        }
-        return html.ToString();
-    }
 }

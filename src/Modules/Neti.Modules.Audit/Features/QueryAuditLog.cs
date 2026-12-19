@@ -1,4 +1,3 @@
-using Neti.Persistence;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -38,14 +37,9 @@ internal sealed class PostgresAuditLog(IDbContextFactory<AuditDbContext> databas
     public async ValueTask<AuditStorage> StorageAsync(CancellationToken cancellationToken) {
         var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
-            var bytes = NetiStorage.IsMemory(db)
-                ? await db.Database.SqlQuery<long>($"SELECT page_count * page_size AS \"Value\" FROM pragma_page_count(), pragma_page_size()")
-                    .SingleAsync(cancellationToken).ConfigureAwait(false)
-                : await db.Database.SqlQuery<long>($"SELECT pg_total_relation_size('audit.events') AS \"Value\"")
-                    .SingleAsync(cancellationToken).ConfigureAwait(false);
             var count = await db.Events.LongCountAsync(cancellationToken).ConfigureAwait(false);
             var oldest = await db.Events.OrderBy(e => e.Id).Select(e => (DateTimeOffset?)e.OccurredAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            return new AuditStorage(count, bytes, oldest, options.Value.RetentionDays);
+            return new AuditStorage(count, oldest, options.Value.RetentionDays);
         }
     }
 

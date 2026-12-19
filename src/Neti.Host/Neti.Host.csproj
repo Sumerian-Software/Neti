@@ -26,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Neti.Web/Neti.Web.csproj" />
     <ProjectReference Include="../Neti.Abstractions/Neti.Abstractions.csproj" />
     <ProjectReference Include="../Neti.Persistence/Neti.Persistence.csproj" />
     <ProjectReference Include="../Modules/Neti.Modules.Admin/Neti.Modules.Admin.csproj" />

@@ -1,0 +1,35 @@
+<ServerPage Title="Neti dev sign-in">
+    <form method="post" action="@Action">
+        <h1>Dev sign-in</h1>
+        <p>Development only. Not a real identity provider.</p>
+        @if (Error is not null) {
+            <p class="error">@Error</p>
+        }
+        @foreach (var (name, value) in Fields) {
+            if (value is not null) {
+                <input type="hidden" name="@name" value="@value">
+            }
+        }
+        <FormToken />
+        <label for="email">Email</label>
+        <input id="email" name="dev_email" type="email" required autocomplete="username" value="@(Email ?? "")">
+        <label for="password">Dev passphrase</label>
+        <input id="password" name="dev_password" type="password" required autocomplete="current-password">
+        <button class="button" type="submit">Sign in</button>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Action { get; set; } = "";
+
+    /// <summary>The sign-in request, carried through the form unchanged.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string?> Fields { get; set; } = new Dictionary<string, string?>();
+
+    [Parameter]
+    public string? Email { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+}

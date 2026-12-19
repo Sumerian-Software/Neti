@@ -30,12 +30,12 @@ public sealed class RegistryClient(IWolverineRuntime runtime) {
 public sealed class ConnectionsClient(IWolverineRuntime runtime) {
     /// <summary>The token to send the server on the person's behalf; <paramref name="rejected"/> is one the server just refused.</summary>
     public async ValueTask<UpstreamAccess> GetAccessAsync(string subject, McpServerInfo server, string? rejected, CancellationToken cancellationToken) =>
-        await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<UpstreamAccess>(new GetUpstreamAccess(subject, server, rejected), cancellationToken)
+        await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<UpstreamAccess>(new GetUpstreamAccess(subject, server.Id, rejected), cancellationToken)
             .ConfigureAwait(false);
 
     /// <summary>Where the person connects their account to the server.</summary>
     public async ValueTask<Uri> ConnectUrlAsync(McpServerInfo server, CancellationToken cancellationToken) =>
-        (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<ConnectLink>(new GetConnectLink(server), cancellationToken).ConfigureAwait(false)).Url;
+        (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<ConnectLink>(new GetConnectLink(server.Id), cancellationToken).ConfigureAwait(false)).Url;
 }
 
 /// <summary>The PromptSecurity module's scanner, asked by message.</summary>

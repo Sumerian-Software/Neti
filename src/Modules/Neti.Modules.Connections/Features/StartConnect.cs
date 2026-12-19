@@ -1,3 +1,4 @@
+using Neti.Web;
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,7 +11,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
-using Neti.Abstractions.Web;
 
 namespace Neti.Modules.Connections;
 
@@ -27,10 +27,10 @@ internal static class StartConnect {
         var ct = http.RequestAborted;
         var info = await ConnectFlow.FindAsync(directory, server, ct).ConfigureAwait(false);
         if (info is null) {
-            return HtmlPage.Message(http, "Unknown server", "No enabled server by that name needs a connection.", StatusCodes.Status404NotFound);
+            return ServerPages.Message(http, "Unknown server", "No enabled server by that name needs a connection.", StatusCodes.Status404NotFound);
         }
         if (!protector.IsAvailable) {
-            return HtmlPage.Message(http, "Connections unavailable",
+            return ServerPages.Message(http, "Connections unavailable",
                 "Neti has no key to store tokens with (Neti:Secrets:Keys). Ask an administrator.", StatusCodes.Status503ServiceUnavailable);
         }
 

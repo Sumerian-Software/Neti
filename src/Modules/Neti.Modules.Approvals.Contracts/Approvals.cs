@@ -51,7 +51,7 @@ public enum ApprovalState {
     /// <summary>Approved and used: the call ran.</summary>
     Used,
 
-    /// <summary>Refused by an approver or cancelled by the requester.</summary>
+    /// <summary>Refused by an approver.</summary>
     Denied,
 
     /// <summary>Nobody decided in time, or an approval wasn't used in time.</summary>

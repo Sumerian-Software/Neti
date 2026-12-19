@@ -1,3 +1,4 @@
+using Neti.Web;
 using System.Buffers.Text;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -62,15 +63,15 @@ internal static class Authorize {
         }
 
         if (!await http.RequestServices.GetRequiredService<AccessQueries>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
-            return HtmlPage.Message(http, "Neti isn't set up yet",
+            return ServerPages.Message(http, "Neti isn't set up yet",
                 "Nobody can sign in until an administrator finishes first-time setup. Try again once Neti is set up.", StatusCodes.Status503ServiceUnavailable);
         }
         string? idp = http.Request.Query["idp"];
         var provider = idp is not null ? providers.Find(idp) : providers.All.Count == 1 ? providers.All[0] : null;
         if (provider is null) {
             return providers.All.Count switch {
-                0 => HtmlPage.Message(http, "Sign-in unavailable", "No sign-in provider is configured.", StatusCodes.Status503ServiceUnavailable),
-                _ when idp is not null => HtmlPage.Message(http, "Unknown provider", "That sign-in provider does not exist.", StatusCodes.Status400BadRequest),
+                0 => ServerPages.Message(http, "Sign-in unavailable", "No sign-in provider is configured.", StatusCodes.Status503ServiceUnavailable),
+                _ when idp is not null => ServerPages.Message(http, "Unknown provider", "That sign-in provider does not exist.", StatusCodes.Status400BadRequest),
                 _ => SignInPages.Chooser(http, providers.All, Path),
             };
         }
@@ -87,7 +88,7 @@ internal static class Authorize {
             return Results.NotFound();
         }
         if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
-            return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
+            return ServerPages.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
         }
         var form = await http.Request.ReadFormAsync(http.RequestAborted).ConfigureAwait(false);
         var (request, failure) = await ValidateAsync(http, key => form[key], clients, audit, options.Value).ConfigureAwait(false);
@@ -150,7 +151,7 @@ internal static class Authorize {
         if (!Matches(form["flow"].ToString(), flow.FlowId)) {
             await Denied(audit, flow.Request.Client.ClientId, "consent_flow_mismatch", http.RequestAborted).ConfigureAwait(false);
             await http.SignOutAsync(ProviderSchemes.ExternalScheme).ConfigureAwait(false);
-            return HtmlPage.Message(http, "Sign-in expired", "Start again from the application.", StatusCodes.Status400BadRequest);
+            return ServerPages.Message(http, "Sign-in expired", "Start again from the application.", StatusCodes.Status400BadRequest);
         }
 
         var request = flow.Request;
@@ -191,29 +192,38 @@ internal static class Authorize {
         var ct = http.RequestAborted;
         var external = await http.AuthenticateAsync(ProviderSchemes.ExternalScheme).ConfigureAwait(false);
         var props = external.Properties;
-        if (!external.Succeeded || props is null
-            || providers.Find(props.GetString(ProviderItem)) is not { } provider
-            || props.GetString(RedirectUriItem) is not { } redirectUri
-            || props.GetString(ChallengeItem) is not { } challenge
-            || props.GetString(FlowItem) is not { } flowId
-            || await clients.FindAsync(props.GetString(ClientIdItem), ct).ConfigureAwait(false) is not { } client
-            || !client.RedirectUris.Contains(redirectUri)) {
-            await Denied(audit, null, "sign_in_incomplete", ct).ConfigureAwait(false);
+        var client = props is null ? null : await clients.FindAsync(props.GetString(ClientIdItem), ct).ConfigureAwait(false);
+        var missing = !external.Succeeded || props is null ? "no sign-in in progress in this browser"
+            : providers.Find(props.GetString(ProviderItem)) is null ? "unknown identity provider"
+            : props.GetString(RedirectUriItem) is null || props.GetString(ChallengeItem) is null || props.GetString(FlowItem) is null ? "sign-in details missing"
+            : client is null ? "unknown client"
+            : !client.RedirectUris.Contains(props.GetString(RedirectUriItem)!) ? "redirect URI no longer registered for the client"
+            : null;
+        if (missing is not null) {
+            await Denied(audit, null, $"sign_in_incomplete: {missing}", ct).ConfigureAwait(false);
             await http.SignOutAsync(ProviderSchemes.ExternalScheme).ConfigureAwait(false);
-            return (null, HtmlPage.Message(http, "Sign-in did not complete", "Start again from the application.",
+            return (null, ServerPages.Message(http, "Sign-in did not complete",
+                missing == "no sign-in in progress in this browser"
+                    ? "This sign-in was already finished, perhaps in another tab, or it took too long. Go back to your AI client: if it's connected, you're done; if it's still waiting, start the sign-in again from there."
+                    : "Start again from your AI client.",
                 StatusCodes.Status400BadRequest));
         }
+        var provider = providers.Find(props!.GetString(ProviderItem))!;
+        var redirectUri = props.GetString(RedirectUriItem)!;
+        var challenge = props.GetString(ChallengeItem)!;
+        var flowId = props.GetString(FlowItem)!;
+        var resumed = client!;
 
         var state = props.GetString(StateItem);
         var scopes = (props.GetString(ScopeItem) ?? AuthOptions.McpScope).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var request = new AuthorizationRequest(client, redirectUri, state, challenge, scopes);
+        var request = new AuthorizationRequest(resumed, redirectUri, state, challenge, scopes);
 
         var (user, refusal) = provider.Admit(external.Principal!);
         if (user is null) {
             await audit.WriteAsync(new AuditEvent {
                 Action = "auth.authorize.denied",
                 Outcome = AuditOutcome.Denied,
-                ClientId = client.ClientId,
+                ClientId = resumed.ClientId,
                 Target = provider.Name,
                 Reason = refusal,
             }, ct).ConfigureAwait(false);
@@ -260,12 +270,12 @@ internal static class Authorize {
         if (await clients.FindAsync(clientId, ct).ConfigureAwait(false) is not { } client
             || !client.GrantTypes.Contains(GrantTypes.AuthorizationCode)) {
             await Denied(audit, clientId, "unknown_client", ct).ConfigureAwait(false);
-            return (null, HtmlPage.Message(http, "Unknown application", "This application is not known to Neti.",
+            return (null, ServerPages.Message(http, "Unknown application", "This application is not known to Neti.",
                 StatusCodes.Status400BadRequest));
         }
         if (string.IsNullOrEmpty(redirectUri) || !client.RedirectUris.Contains(redirectUri)) {
             await Denied(audit, clientId, "redirect_uri_not_registered", ct).ConfigureAwait(false);
-            return (null, HtmlPage.Message(http, "Invalid redirect", "redirect_uri is not registered for this application.",
+            return (null, ServerPages.Message(http, "Invalid redirect", "redirect_uri is not registered for this application.",
                 StatusCodes.Status400BadRequest));
         }
 

@@ -107,6 +107,11 @@ public static class CheckToolCallHandler {
                 .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var channels = await db.Channels.CountAsync(c => c.Enabled && c.LastError == null, cancellationToken).ConfigureAwait(false);
             if (pending is not null) {
+                if (assessment.Risk > pending.Risk) {
+                    (pending.Risk, pending.Reasons) = (assessment.Risk, reasons);
+                    await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.reassessed", call, pending.Tier, reasons, pending.Id),
+                        new ApprovalChanged(pending.Id)).ConfigureAwait(false);
+                }
                 return Waiting(pending.Id, pending.Tier, pending.Risk, pending.Reasons, pending.ExpiresAt, links, settings.HoldSeconds, channels);
             }
 

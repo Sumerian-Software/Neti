@@ -1,3 +1,4 @@
+using Neti.Web;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
 using Neti.Modules.Auth.Contracts;
 using Neti.Modules.Access.Contracts;
+using Neti.Modules.Auth.Pages;
 using Wolverine;
 
 namespace Neti.Modules.Auth;
@@ -43,18 +45,15 @@ internal static class FirstTimeSetup {
     public static bool InProgress(HttpContext http) => http.Request.Cookies.ContainsKey(Cookie);
 
     /// <summary>The setup-aware page for a test sign-in the provider refused, in words people can act on.</summary>
-    public static IResult TestFailed(HttpContext http, IdentityProvider provider, string? error) {
-        var e = HtmlPage.Encoder;
-        var reason = Explain(error);
-        return HtmlPage.Render(http, "The test sign-in failed", $$"""
-            {{Steps(3)}}
-            <h1>The test sign-in failed</h1>
-            <p>{{e.Encode(provider.DisplayName)}} didn't complete the sign-in. {{e.Encode(reason)}}</p>
-            {{(error is null ? "" : $"<details><summary class=\"hint\">What the provider said</summary><code class=\"copy\">{e.Encode(error)}</code></details>")}}
-            <a class="button" href="{{Path}}">Back to setup</a>
-            <div class="links"><a href="{{Path}}/test">Try the sign-in again</a></div>
-            """, StatusCodes.Status400BadRequest, wide: true);
-    }
+    public static IResult TestFailed(HttpContext http, IdentityProvider provider, string? error) =>
+        ServerPages.Render<SignInTestFailedPage>(http, new Dictionary<string, object?> {
+            [nameof(SignInTestFailedPage.DisplayName)] = provider.DisplayName,
+            [nameof(SignInTestFailedPage.Reason)] = Explain(error),
+            [nameof(SignInTestFailedPage.Error)] = error,
+            [nameof(SignInTestFailedPage.InSetup)] = true,
+            [nameof(SignInTestFailedPage.Retry)] = new PageLink(Path, "Back to setup"),
+            [nameof(SignInTestFailedPage.Back)] = new PageLink(Path + "/test", "Try the sign-in again"),
+        }, StatusCodes.Status400BadRequest);
 
     internal static string Explain(string? error) => error switch {
         null => "Check the provider's settings and try again.",
@@ -108,10 +107,13 @@ internal static class FirstTimeSetup {
 
     private static void Save(HttpContext http, State state) =>
         http.Response.Cookies.Append(Cookie, Protector(http).Protect(JsonSerializer.Serialize(state, Json), Lifetime), new CookieOptions {
-            HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/admin", MaxAge = Lifetime,
+            HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/", MaxAge = Lifetime,
         });
 
-    private static void Forget(HttpContext http) => http.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/admin" });
+    private static void Forget(HttpContext http) {
+        http.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/" });
+        http.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/admin" });
+    }
 
     /// <summary>The wizard's state if it is still valid: Neti has no owner and the code still checks out.</summary>
     private static async Task<(State? State, IResult? Stop)> GuardAsync(HttpContext http, bool post) {
@@ -121,7 +123,7 @@ internal static class FirstTimeSetup {
             return (null, Results.Redirect("/admin"));
         }
         if (post && !await AntiforgeryCheck.IsValidAsync(http, http.RequestServices.GetRequiredService<IAntiforgery>()).ConfigureAwait(false)) {
-            return (null, HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest));
+            return (null, ServerPages.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest));
         }
         var hadCookie = InProgress(http);
         var state = Read(http);
@@ -165,71 +167,21 @@ internal static class FirstTimeSetup {
         return OwnerPage(http, provider, state.Tested);
     }
 
-    private static string Steps(int now) {
-        string[] names = ["Setup code", "Identity provider", "Test sign-in", "Who can sign in", "Owner", "First server", "Prompt security"];
-        return "<ol class=\"steps\" role=\"list\" aria-label=\"Setup progress\">" + string.Concat(names.Select((n, i) =>
-            $"<li class=\"{(i + 1 < now ? "done" : i + 1 == now ? "now" : "")}\"{(i + 1 == now ? " aria-current=\"step\"" : "")}>{(i + 1 < now ? "✓ " : "")}{n}</li>")) + "</ol>";
-    }
+    private static IResult CodeForm(HttpContext http, string? error) => ServerPages.Render<SetupCodePage>(http, new Dictionary<string, object?> {
+        [nameof(SetupCodePage.Error)] = error,
+        [nameof(SetupCodePage.MemoryMode)] = MemoryMode(http),
+    });
 
-    private static string Token(HttpContext http) {
-        var e = HtmlPage.Encoder;
-        var tokens = http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
-        return $"<input type=\"hidden\" name=\"{e.Encode(tokens.FormFieldName)}\" value=\"{e.Encode(tokens.RequestToken ?? "")}\">";
-    }
+    private static bool MemoryMode(HttpContext http) =>
+        Neti.Persistence.NetiStorage.IsMemory(http.RequestServices.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>());
 
-    private static string Error(string? error) => error is null ? "" : $"<p class=\"error\">{HtmlPage.Encoder.Encode(error)}</p>";
-
-    private static string StartOver(HttpContext http) =>
-        $"<form method=\"post\" action=\"{Path}/restart\" class=\"links\">{Token(http)}<button type=\"submit\" class=\"link\">Start over</button></form>";
-
-    private static IResult CodeForm(HttpContext http, string? error) => HtmlPage.Render(http, "Set up Neti", $$"""
-        {{Steps(1)}}
-        <form method="post" action="{{Path}}/code">
-          <h1>Set up Neti</h1>
-          {{MemoryNote(http)}}
-          <p>Neti has no owner yet. These steps connect your identity provider, decide who can sign in, and make you the owner. They take about five minutes.</p>
-          <p>When Neti started it printed a one-time setup code in its log, like <code>K7QM-2XRA-9DPE</code>. It proves you run this server, and lasts 24 hours.</p>
-          <p class="hint">Find it with <code>docker logs &lt;container&gt; | grep "setup code"</code> or <code>kubectl logs deploy/neti | grep "setup code"</code>. With several instances, only one prints it; check each.</p>
-          {{Error(error)}}
-          {{Token(http)}}
-          <label for="setup_code">Setup code</label>
-          <input id="setup_code" name="setup_code" type="text" required autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="64" autofocus>
-          <button class="button" type="submit">Continue</button>
-        </form>
-        """, wide: true);
-
-    private static string MemoryNote(HttpContext http) =>
-        Neti.Persistence.NetiStorage.IsMemory(http.RequestServices.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>())
-            ? "<p class=\"warn\">⚠ Memory mode: Neti has no database, so this setup, the owner, sign-in, servers and audit last only until Neti stops. "
-                + "Set <code>ConnectionStrings:Postgres</code> first to keep them.</p>"
-            : "";
-
-    private static IResult ProviderChooser(HttpContext http, ProviderRegistry providers) {
-        var e = HtmlPage.Encoder;
-        var all = providers.All;
-        var choices = string.Concat(all.Select(p => $$"""
-            <label class="choice"><input type="radio" name="provider" value="{{e.Encode(p.Name)}}" required>
-              <span>{{e.Encode(p.DisplayName)}}<small>{{(p.IsDev ? "Development sign-in. Never use it in production." : providers.Configured.Any(c => c.Name == p.Name) ? "Set up in Neti's configuration." : $"Added earlier in setup ({p.Name}).")}}</small></span></label>
-            """));
-        var existing = all.Count == 0 ? "" : $$"""
-            <form method="post" action="{{Path}}/use">
-              {{Token(http)}}
-              <fieldset><legend>Use a provider that's already set up</legend>{{choices}}</fieldset>
-              <button class="button secondary" type="submit">Use this provider</button>
-            </form>
-            <p class="hint" style="margin:1.25rem 0 .5rem">Or connect a new one:</p>
-            """;
-        return HtmlPage.Render(http, "Connect your identity provider", $$"""
-            {{Steps(2)}}
-            <h1>Connect your identity provider</h1>
-            <p>People sign in to Neti with the accounts your organisation already has. Neti never sees their passwords.</p>
-            {{existing}}
-            <a class="button{{(all.Count == 0 ? "" : " secondary")}}" href="{{Path}}/provider?preset=entra">Microsoft Entra ID</a>
-            <a class="button secondary" href="{{Path}}/provider?preset=google">Google Workspace</a>
-            <a class="button secondary" href="{{Path}}/provider?preset=oidc">Other OpenID Connect provider (Okta, Auth0, Keycloak, JumpCloud…)</a>
-            {{StartOver(http)}}
-            """, wide: true);
-    }
+    private static IResult ProviderChooser(HttpContext http, ProviderRegistry providers) =>
+        ServerPages.Render<SetupProviderChooserPage>(http, new Dictionary<string, object?> {
+            [nameof(SetupProviderChooserPage.Choices)] = providers.All.Select(p => new ProviderChoice(p.Name, p.DisplayName,
+                p.IsDev ? "Development sign-in. Never use it in production."
+                : providers.Configured.Any(c => c.Name == p.Name) ? "Set up in Neti's configuration."
+                : $"Added earlier in setup ({p.Name}).")).ToList(),
+        });
 
     private static string NameFor(SignInPreset preset, ProviderRegistry providers) {
         var stem = preset switch { SignInPreset.Entra => "entra", SignInPreset.Google => "google", _ => "sso" };
@@ -255,241 +207,92 @@ internal static class FirstTimeSetup {
 
     private static IResult ProviderForm(HttpContext http, SignInPreset preset, string name, string? display, string? tenant, string? clientId,
         bool exists, ISignInProviderStore store, string? error) {
-        var e = HtmlPage.Encoder;
-        var redirect = store.RedirectUri(name).ToString();
-        var (title, guide, tenantField) = preset switch {
-            SignInPreset.Entra => ("Microsoft Entra ID",
-                $"""
-                <ol class="guide">
-                  <li>In the Entra admin centre, open <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade" target="_blank" rel="noopener">App registrations → New registration</a>. Name it Neti and choose <b>Accounts in this organizational directory only</b>.</li>
-                  <li>Under <b>Redirect URI</b> pick <b>Web</b> and paste the address below.</li>
-                  <li>From <b>Overview</b>, copy the <b>Application (client) ID</b> and the <b>Directory (tenant) ID</b>.</li>
-                  <li>Under <b>Certificates &amp; secrets</b>, add a client secret and copy its <b>Value</b> (not the Secret ID). Note when it expires: sign-in stops working that day until you enter a new one.</li>
-                  <li>Under <b>Token configuration → Add groups claim</b>, choose <b>Groups assigned to the application</b>.</li>
-                  <li>In <b>Enterprise applications → Neti → Properties</b>, set <b>Assignment required</b> to Yes, then under <b>Users and groups</b> assign the group of people who should use Neti. Entra then turns everyone else away before Neti sees them.</li>
-                </ol>
-                """,
-                $"""<label for="tenant">Directory (tenant) ID</label><input id="tenant" name="tenant" type="text" required aria-describedby="tenant-hint" value="{e.Encode(tenant ?? "")}" placeholder="0b6f2d6c-…"><span class="hint" id="tenant-hint">The GUID from Overview, or your tenant's domain such as contoso.onmicrosoft.com.</span>"""),
-            SignInPreset.Google => ("Google Workspace",
-                """
-                <ol class="guide">
-                  <li>In the Google Cloud console, open <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">OAuth consent screen</a> and choose <b>Internal</b>, so only accounts in your Workspace can sign in. External would let any Google account try.</li>
-                  <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials → Create credentials → OAuth client ID</a>, choose <b>Web application</b>, and add the address below under <b>Authorized redirect URIs</b>.</li>
-                  <li>Copy the <b>Client ID</b> and <b>Client secret</b>.</li>
-                </ol>
-                """, ""),
-            _ => ("OpenID Connect provider",
-                """
-                <ol class="guide">
-                  <li>Register Neti as a <b>web application</b> (a confidential client using the authorization code flow).</li>
-                  <li>Allow the redirect URI below, and the scopes <code>openid profile email</code>.</li>
-                  <li>Copy the issuer URL, client ID and client secret.</li>
-                </ol>
-                """,
-                $"""<label for="tenant">Issuer URL</label><input id="tenant" name="tenant" type="url" required value="{e.Encode(tenant ?? "")}" placeholder="https://login.example.com">"""),
-        };
-        return HtmlPage.Render(http, $"Connect {title}", $$"""
-            {{Steps(2)}}
-            <form method="post" action="{{Path}}/provider">
-              <h1>Connect {{e.Encode(title)}}</h1>
-              {{guide}}
-              <label for="redirect">Redirect URI</label>
-              <input id="redirect" class="copy" type="text" readonly value="{{e.Encode(redirect)}}">
-              {{(redirect.StartsWith("http://", StringComparison.Ordinal) && !new Uri(redirect).IsLoopback
-                  ? "<p class=\"warn\">This address isn't https, and Entra and Google only accept https here. Set Neti:Auth:Issuer to Neti's public https address and restart Neti.</p>" : "")}}
-              {{Error(error)}}
-              {{Token(http)}}
-              <input type="hidden" name="preset" value="{{preset}}">
-              <input type="hidden" name="name" value="{{e.Encode(name)}}">
-              <label for="display">Name on the sign-in button</label>
-              <input id="display" name="display" type="text" required maxlength="100" value="{{e.Encode(display ?? title.Replace(" provider", "", StringComparison.Ordinal))}}">
-              {{tenantField}}
-              <label for="client_id">Client ID</label>
-              <input id="client_id" name="client_id" type="text" required value="{{e.Encode(clientId ?? "")}}">
-              <label for="client_secret">Client secret</label>
-              <input id="client_secret" name="client_secret" type="password" autocomplete="off" {{(exists ? "placeholder=\"Leave blank to keep the stored secret\"" : "required")}}>
-              <button class="button" type="submit">Save and continue</button>
-            </form>
-            <div class="links"><a href="{{Path}}">Choose a different provider</a></div>
-            """, wide: true);
+        var redirect = store.RedirectUri(name);
+        return ServerPages.Render<SetupProviderFormPage>(http, new Dictionary<string, object?> {
+            [nameof(SetupProviderFormPage.Preset)] = preset,
+            [nameof(SetupProviderFormPage.Name)] = name,
+            [nameof(SetupProviderFormPage.RedirectUri)] = redirect.ToString(),
+            [nameof(SetupProviderFormPage.RedirectNotHttps)] = redirect.Scheme == Uri.UriSchemeHttp && !redirect.IsLoopback,
+            [nameof(SetupProviderFormPage.DisplayName)] = display,
+            [nameof(SetupProviderFormPage.Tenant)] = tenant,
+            [nameof(SetupProviderFormPage.ClientId)] = clientId,
+            [nameof(SetupProviderFormPage.Exists)] = exists,
+            [nameof(SetupProviderFormPage.Error)] = error,
+        });
     }
 
-    private static IResult TestPage(HttpContext http, IdentityProvider provider, SignInPreset? preset, bool justSaved) {
-        var e = HtmlPage.Encoder;
-        var action = provider.IsDev
-            ? $$"""
-                <form method="post" action="{{Path}}/dev">
-                  {{Token(http)}}
-                  <label for="email">Email</label><input id="email" name="dev_email" type="email" required autocomplete="username">
-                  <label for="password">Dev passphrase</label><input id="password" name="dev_password" type="password" required>
-                  <button class="button" type="submit">Test sign-in</button>
-                </form>
-                """
-            : $"<a class=\"button\" href=\"{Path}/test\">Sign in with {e.Encode(provider.DisplayName)}</a>";
-        return HtmlPage.Render(http, "Test sign-in", $$"""
-            {{Steps(3)}}
-            <h1>Test sign-in with {{e.Encode(provider.DisplayName)}}</h1>
-            {{(justSaved ? "<p class=\"ok\">Saved. Neti found the provider's sign-in settings. Nobody can sign in with it until setup is finished.</p>" : "")}}
-            <p>Sign in with your own account. Neti shows you what your provider sends back before anything depends on it, and this account becomes Neti's owner at the end.</p>
-            {{action}}
-            <form method="post" action="{{Path}}/change" class="links">
-              {{Token(http)}}
-              {{(preset is { } p ? $"<a href=\"{Path}/provider?preset={p}\">Change its settings</a>" : "")}}
-              <button type="submit" class="link">Choose a different provider</button>
-            </form>
-            """, wide: true);
-    }
+    private static IResult TestPage(HttpContext http, IdentityProvider provider, SignInPreset? preset, bool justSaved) =>
+        ServerPages.Render<SetupTestPage>(http, new Dictionary<string, object?> {
+            [nameof(SetupTestPage.DisplayName)] = provider.DisplayName,
+            [nameof(SetupTestPage.IsDev)] = provider.IsDev,
+            [nameof(SetupTestPage.Preset)] = preset,
+            [nameof(SetupTestPage.JustSaved)] = justSaved,
+        });
+
+    private static List<string> Rules(IdentityProvider provider) => provider.Options is null ? [] : provider.Options.AllowedEmailDomains.Select(d => $"email ends in @{d}")
+        .Concat(provider.Options.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")).ToList();
 
     private static async Task<IResult> RestrictPageAsync(HttpContext http, IdentityProvider provider, Tested tested, SignInProviderRecordInfo? added, string? error) {
-        var e = HtmlPage.Encoder;
         var groupIds = tested.Claims.Where(c => c[0] == "groups").Select(c => c[1]).Distinct().ToList();
         var lookup = groupIds.Count > 0 && EntraGroupNames.Supports(provider)
             ? await http.RequestServices.GetRequiredService<EntraGroupNames>().LookupAsync(provider, groupIds, http.RequestAborted).ConfigureAwait(false)
             : null;
         var names = lookup?.Names ?? new Dictionary<string, string>();
-        string Value(string type, string value) => type == "groups" && names.TryGetValue(value, out var name)
-            ? $"<b>{e.Encode(name)}</b> <code>{e.Encode(value)}</code>"
-            : e.Encode(value);
         var choosable = added is not null && tested.Claims.Any(c => c[0] is "groups" or "roles");
-        var claims = string.Concat(tested.Claims.Where(c => c[0] is not ("_claim_names" or "hasgroups" or "sub" or "oid") && !(choosable && c[0] is "groups" or "roles"))
-            .Select(c => $"<tr><td>{e.Encode(c[0])}</td><td>{Value(c[0], c[1])}</td></tr>"));
+        var claims = tested.Claims.Where(c => c[0] is not ("_claim_names" or "hasgroups" or "sub" or "oid") && !(choosable && c[0] is "groups" or "roles"))
+            .Select(c => new ClaimRow(c[0], c[1], c[0] == "groups" && names.TryGetValue(c[1], out var name) ? name : null)).ToList();
         if (choosable) {
             foreach (var kind in new[] { "groups", "roles" }) {
                 var count = tested.Claims.Where(c => c[0] == kind).Select(c => c[1]).Distinct().Count();
                 if (count > 0) {
-                    claims += $"<tr><td>{kind}</td><td>{count} (choose below)</td></tr>";
+                    claims.Add(new ClaimRow(kind, $"{count} (choose below)"));
                 }
             }
         }
-        var shown = $"""
-            <p>{e.Encode(provider.DisplayName)} signed you in as <b>{e.Encode(tested.Name ?? tested.Subject)}</b>. What it sent about you:</p>
-            <table class="claims"><tr><td>account id</td><td><code>{e.Encode(tested.Subject)}</code> (what Neti records your actions against)</td></tr>{claims}</table>
-            """;
         if (added is null) {
-            var rules = provider.Options is null ? [] : provider.Options.AllowedEmailDomains.Select(d => $"email ends in @{d}")
-                .Concat(provider.Options.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")).ToList();
-            return HtmlPage.Render(http, "Who can sign in", $$"""
-                {{Steps(4)}}
-                <form method="post" action="{{Path}}/restrict">
-                  <h1>Who can sign in</h1>
-                  {{shown}}
-                  <p>This provider comes from Neti's configuration, so its rules are set there:
-                    {{(rules.Count == 0 ? "<span class=\"warn\">anyone with an account at this provider can sign in.</span>" : e.Encode(string.Join("; ", rules)) + ".")}}</p>
-                  {{Token(http)}}
-                  <input type="hidden" name="mode" value="keep">
-                  <button class="button" type="submit">Continue</button>
-                </form>
-                """, wide: true);
+            return ServerPages.Render<SetupRulesFromConfigPage>(http, new Dictionary<string, object?> {
+                [nameof(SetupRulesFromConfigPage.DisplayName)] = provider.DisplayName,
+                [nameof(SetupRulesFromConfigPage.AccountName)] = tested.Name ?? tested.Subject,
+                [nameof(SetupRulesFromConfigPage.Subject)] = tested.Subject,
+                [nameof(SetupRulesFromConfigPage.Claims)] = claims,
+                [nameof(SetupRulesFromConfigPage.Rules)] = Rules(provider),
+            });
         }
         var preset = added.Preset;
         var email = tested.Email;
         var domain = email is not null && email.Contains('@', StringComparison.Ordinal) ? email[(email.LastIndexOf('@') + 1)..].ToLowerInvariant() : null;
-        var consumer = domain is not null && ConsumerDomains.Contains(domain);
-        var verified = preset == SignInPreset.Entra
-            || tested.Claims.Any(c => c[0] == "email_verified" && string.Equals(c[1], "true", StringComparison.OrdinalIgnoreCase));
-        var hd = tested.Claims.FirstOrDefault(c => c[0] == "hd")?[1];
-        var groups = tested.Claims.Where(c => c[0] is "groups" or "roles").Select(c => c[1]).Distinct().ToList();
-        var overage = tested.Claims.Any(c => c[0] is "_claim_names" or "hasgroups");
-        var savedGroups = added.RequiredClaims.SelectMany(r => r.Values).ToHashSet();
-
-        var scope = new System.Text.StringBuilder();
-        if (preset == SignInPreset.Google && hd is not null) {
-            scope.Append($$"""
-                <label class="choice"><input type="radio" name="mode" value="workspace" checked>
-                  <span>Accounts in the <b>{{e.Encode(hd)}}</b> Workspace<small>Recommended. Google vouches for this, so outside accounts can't get in even with a lookalike email.</small></span></label>
-                <input type="hidden" name="hd" value="{{e.Encode(hd)}}">
-                """);
-        }
-        if (domain is not null && !consumer && verified) {
-            var recommended = preset != SignInPreset.Entra && !(preset == SignInPreset.Google && hd is not null);
-            scope.Append($$"""
-                <label class="choice"><input type="radio" name="mode" value="domain" {{(recommended ? "checked" : "")}}>
-                  <span>People with an <b>@{{e.Encode(domain)}}</b> email<small>{{(recommended ? "Recommended. " : "")}}Anyone else is turned away by Neti, and so is anyone whose address the provider hasn't verified.</small></span></label>
-                <input type="hidden" name="domain" value="{{e.Encode(domain)}}">
-                """);
-        }
-        var anyoneChecked = scope.Length == 0 || preset == SignInPreset.Entra;
-        if (preset != SignInPreset.Google) {
-            scope.Append($$"""
-            <label class="choice"><input type="radio" name="mode" value="anyone" {{(anyoneChecked ? "checked" : "")}}>
-              <span>{{(preset == SignInPreset.Entra ? "Whoever Entra lets in" : $"Anyone who can sign in to {e.Encode(provider.DisplayName)}")}}<small class="{{(preset == SignInPreset.Entra ? "" : "warn")}}">{{(preset == SignInPreset.Entra
-                ? "With Assignment required set in Entra, that's only the people you assigned. Tick their group below so Neti checks it too."
-                : "⚠ Including guests and contractors, and anyone at all if the provider lets people sign themselves up, unless you tick a group below. They can use every server you add later.")}}</small></span></label>
-            """);
-        }
-        var consumerNote = consumer
-            ? $"<p class=\"warn\">⚠ {e.Encode(domain!)} is a public email service, so limiting sign-in to it would let anyone with a {e.Encode(domain!)} address in. Use a group instead.</p>"
-            : domain is not null && !verified
-                ? "<p class=\"warn\">⚠ Your provider didn't say this email address is verified, so Neti can't limit sign-in by email domain. Use a group, or have the provider send <code>email_verified</code>.</p>"
-                : "";
-        if (preset == SignInPreset.Google && scope.Length == 0) {
-            consumerNote += "<p class=\"warn\">⚠ That's a personal Google account. Google sign-in has to be limited to your Workspace: test again with an account in your Google Workspace.</p>";
-        }
         var roleIds = tested.Claims.Where(c => c[0] == "roles").Select(c => c[1]).ToHashSet(StringComparer.Ordinal);
-        var unnamed = groups.Count(g => !roleIds.Contains(g) && !names.ContainsKey(g));
-        var groupHint = preset != SignInPreset.Entra ? ""
-            : lookup is null
-                ? "<p class=\"hint\">Entra sends group object IDs. Neti shows their names when the provider has a client secret and the app registration has the Microsoft Graph application permission GroupMember.Read.All with admin consent. Until then, find each group's ID under Groups → the group → Overview.</p>"
-                : lookup.Problem is { } problem
-                    ? $"<p class=\"hint\">Entra sends group object IDs. {e.Encode(problem)} Until then, find each group's ID under Groups → the group → Overview. <a href=\"{Path}\">Look up names again</a></p>"
-                    : unnamed > 0
-                        ? "<p class=\"hint\">IDs without a name aren't groups Neti can name: usually directory roles such as Global Administrator, which Entra lists alongside groups.</p>"
-                        : "";
-        var assignedTip = preset == SignInPreset.Entra && groups.Count > 5
-            ? "<p class=\"hint\">That's a lot of groups. In the app registration's Token configuration, set the groups claim to <b>Groups assigned to the application</b>, assign the group that should use Neti, and test again: only that group will be listed.</p>"
-            : "";
-        string Label(string g) => names.TryGetValue(g, out var label)
-            ? $"<b>{e.Encode(label)}</b> <code>{e.Encode(g)}</code>"
-            : roleIds.Contains(g) ? $"<code>{e.Encode(g)}</code> <span class=\"hint\">(role)</span>"
-            : $"<code>{e.Encode(g)}</code>{(preset == SignInPreset.Entra && lookup is { Problem: null } ? " <span class=\"hint\">(not a group: probably a directory role)</span>" : "")}";
-        var groupChoices = groups.Count > 0
-            ? $"<fieldset><legend>{(preset == SignInPreset.Entra ? "And only members of any ticked group (recommended: the group you assigned)" : "And only members of any ticked group (optional)")}</legend>"
-                + groupHint + assignedTip
-                + string.Concat(groups.OrderBy(g => names.TryGetValue(g, out var n) ? n : "\uffff" + g, StringComparer.OrdinalIgnoreCase).Select(g =>
-                    $"<label class=\"choice\"><input type=\"checkbox\" name=\"group\" value=\"{e.Encode(g)}\" {(savedGroups.Contains(g) ? "checked" : "")}><span>{Label(g)}</span></label>"))
-                + "</fieldset>"
-            : overage
-                ? "<p class=\"warn\">Your account is in too many groups for Entra to list them in the sign-in. In Token configuration, set the groups claim to <b>Groups assigned to the application</b>, then test again.</p>"
-                : "<p class=\"hint\">Your sign-in carried no groups. To limit sign-in to a group, add a groups claim at your provider (in Entra: Token configuration → Add groups claim → Groups assigned to the application) and test again.</p>";
-        return HtmlPage.Render(http, "Who can sign in", $$"""
-            {{Steps(4)}}
-            <form method="post" action="{{Path}}/restrict">
-              <h1>Who can sign in</h1>
-              {{shown}}
-              {{Error(error)}}
-              {{Token(http)}}
-              {{consumerNote}}
-              <fieldset><legend>Who may sign in to Neti</legend>{{scope}}</fieldset>
-              {{groupChoices}}
-              <button class="button" type="submit">Save and continue</button>
-            </form>
-            """, wide: true);
+        var savedGroups = added.RequiredClaims.SelectMany(r => r.Values).ToHashSet();
+        var groups = tested.Claims.Where(c => c[0] is "groups" or "roles").Select(c => c[1]).Distinct()
+            .OrderBy(g => names.TryGetValue(g, out var n) ? n : "\uffff" + g, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new GroupChoice(g, names.GetValueOrDefault(g), roleIds.Contains(g), savedGroups.Contains(g))).ToList();
+        return ServerPages.Render<SetupRulesPage>(http, new Dictionary<string, object?> {
+            [nameof(SetupRulesPage.Preset)] = preset,
+            [nameof(SetupRulesPage.DisplayName)] = provider.DisplayName,
+            [nameof(SetupRulesPage.AccountName)] = tested.Name ?? tested.Subject,
+            [nameof(SetupRulesPage.Subject)] = tested.Subject,
+            [nameof(SetupRulesPage.Claims)] = claims,
+            [nameof(SetupRulesPage.Error)] = error,
+            [nameof(SetupRulesPage.Workspace)] = tested.Claims.FirstOrDefault(c => c[0] == "hd")?[1],
+            [nameof(SetupRulesPage.Domain)] = domain,
+            [nameof(SetupRulesPage.ConsumerDomain)] = domain is not null && ConsumerDomains.Contains(domain),
+            [nameof(SetupRulesPage.EmailVerified)] = preset == SignInPreset.Entra
+                || tested.Claims.Any(c => c[0] == "email_verified" && string.Equals(c[1], "true", StringComparison.OrdinalIgnoreCase)),
+            [nameof(SetupRulesPage.Groups)] = groups,
+            [nameof(SetupRulesPage.GroupOverage)] = tested.Claims.Any(c => c[0] is "_claim_names" or "hasgroups"),
+            [nameof(SetupRulesPage.NamesLookedUp)] = lookup is { Problem: null },
+            [nameof(SetupRulesPage.LookupProblem)] = lookup?.Problem,
+        });
     }
 
-    private static IResult OwnerPage(HttpContext http, IdentityProvider provider, Tested tested) {
-        var e = HtmlPage.Encoder;
-        var rules = provider.Options is null ? [] : provider.Options.AllowedEmailDomains.Select(d => $"email ends in @{d}")
-            .Concat(provider.Options.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")).ToList();
-        return HtmlPage.Render(http, "Become the owner", $$"""
-            {{Steps(5)}}
-            <h1>Become Neti's owner</h1>
-            {{MemoryNote(http)}}
-            <dl>
-              <dt>Owner</dt><dd>{{e.Encode(tested.Name ?? tested.Subject)}} <span class="hint">({{e.Encode(tested.Subject)}})</span></dd>
-              <dt>Signs in with</dt><dd>{{e.Encode(provider.DisplayName)}}</dd>
-              <dt>Who can sign in</dt><dd>{{(rules.Count == 0 ? "<span class=\"warn\">anyone with an account there</span>" : e.Encode(string.Join(" and ", rules)))}}</dd>
-            </dl>
-            <form method="post" action="{{Path}}/rules" class="links">
-              {{Token(http)}}<button type="submit" class="link">Change who can sign in</button>
-              <button type="submit" class="link" formaction="{{Path}}/change">Change the provider</button>
-            </form>
-            <p style="margin-top:1rem">The owner holds every permission and can make other people owners later, on the Roles page. If this account is ever lost, naming an owner in Neti's configuration (<code>Neti:Auth:Administrators</code>) and restarting always restores access.</p>
-            <form method="post" action="{{Path}}/owner">
-              {{Token(http)}}
-              <button class="button" type="submit">Become the owner and open Neti</button>
-            </form>
-            """, wide: true);
-    }
+    private static IResult OwnerPage(HttpContext http, IdentityProvider provider, Tested tested) =>
+        ServerPages.Render<SetupOwnerPage>(http, new Dictionary<string, object?> {
+            [nameof(SetupOwnerPage.OwnerName)] = tested.Name ?? tested.Subject,
+            [nameof(SetupOwnerPage.Subject)] = tested.Subject,
+            [nameof(SetupOwnerPage.DisplayName)] = provider.DisplayName,
+            [nameof(SetupOwnerPage.Rules)] = Rules(provider),
+            [nameof(SetupOwnerPage.MemoryMode)] = MemoryMode(http),
+        });
 
     // ---- actions ----
 
@@ -510,7 +313,7 @@ internal static class FirstTimeSetup {
             case SetupCodeCheck.Unavailable:
                 await audit.WriteAsync(new AuditEvent { Action = "access.setup.code", Outcome = AuditOutcome.Denied, Reason = "no code available" },
                     http.RequestAborted).ConfigureAwait(false);
-                return HtmlPage.Message(http, "No setup code is waiting",
+                return ServerPages.Message(http, "No setup code is waiting",
                     "The code expired or was used. Restart every Neti instance and one of them prints a new code in its log.", StatusCodes.Status410Gone);
             case SetupCodeCheck.Locked:
                 await audit.WriteAsync(new AuditEvent { Action = "access.setup.code", Outcome = AuditOutcome.Denied, Reason = "too many wrong codes" },
@@ -608,8 +411,8 @@ internal static class FirstTimeSetup {
             return stop ?? Results.Redirect(Path);
         }
         if (!external.Succeeded) {
-            return HtmlPage.Message(http, "The test sign-in didn't finish", "Go back and try again; if it keeps failing, check the provider's settings.",
-                StatusCodes.Status400BadRequest, (Path, "Back to setup"));
+            return ServerPages.Message(http, "The test sign-in didn't finish", "Go back and try again; if it keeps failing, check the provider's settings.",
+                StatusCodes.Status400BadRequest, new PageLink(Path, "Back to setup"));
         }
         return Remember(http, state, provider, external.Principal!);
     }
@@ -623,7 +426,7 @@ internal static class FirstTimeSetup {
         var email = form["dev_email"].ToString().Trim().ToLowerInvariant();
         if (!email.Contains('@', StringComparison.Ordinal) || !CryptographicOperations.FixedTimeEquals(
                 SHA256.HashData(Encoding.UTF8.GetBytes(form["dev_password"].ToString())), SHA256.HashData(Encoding.UTF8.GetBytes(dev.Value.Password)))) {
-            return HtmlPage.Message(http, "Test sign-in refused", "Check the email and the dev passphrase.", StatusCodes.Status400BadRequest, (Path, "Back to setup"));
+            return ServerPages.Message(http, "Test sign-in refused", "Check the email and the dev passphrase.", StatusCodes.Status400BadRequest, new PageLink(Path, "Back to setup"));
         }
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", email), new Claim("name", email), new Claim("email", email)], IdentityProvider.DevName));
         return Remember(http, state, provider, principal);
@@ -632,9 +435,9 @@ internal static class FirstTimeSetup {
     private static IResult Remember(HttpContext http, State state, IdentityProvider provider, ClaimsPrincipal principal) {
         var (user, refusal) = provider.Admit(principal);
         if (user is null) {
-            return HtmlPage.Message(http, "That account can't sign in",
+            return ServerPages.Message(http, "That account can't sign in",
                 $"{provider.DisplayName} signed you in, but its rules in Neti turn this account away ({refusal}). Use an account they allow.",
-                StatusCodes.Status403Forbidden, (Path, "Back to setup"));
+                StatusCodes.Status403Forbidden, new PageLink(Path, "Back to setup"));
         }
         var email = principal.FindFirst("email")?.Value ?? principal.FindFirst("preferred_username")?.Value;
         var claims = principal.Claims.Where(c => KeptClaims.Contains(c.Type)).Select(c => new[] { c.Type, c.Value }).Take(60).ToList();
@@ -695,8 +498,8 @@ internal static class FirstTimeSetup {
         }
         if (!await bus.InvokeAsync<bool>(new ClaimOwnership(tested.Subject, tested.Name, state.Code), http.RequestAborted).ConfigureAwait(false)) {
             Forget(http);
-            return HtmlPage.Message(http, "Setup is already finished", "Someone else completed setup, or the code is no longer valid.",
-                StatusCodes.Status409Conflict, ("/admin", "Go to Neti"));
+            return ServerPages.Message(http, "Setup is already finished", "Someone else completed setup, or the code is no longer valid.",
+                StatusCodes.Status409Conflict, new PageLink("/admin", "Go to Neti"));
         }
         await RetireAbandonedAsync(http, name).ConfigureAwait(false);
         var user = new SignedInUser(tested.Subject, tested.Name);

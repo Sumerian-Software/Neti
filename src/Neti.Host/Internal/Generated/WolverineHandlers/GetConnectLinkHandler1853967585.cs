@@ -9,10 +9,12 @@ namespace Internal.Generated.WolverineHandlers
     public sealed class GetConnectLinkHandler1853967585 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Connections.IUserConnections _userConnections;
+        private readonly Neti.Modules.Connections.RegistryServers _registryServers;
 
-        public GetConnectLinkHandler1853967585(Neti.Modules.Connections.IUserConnections userConnections)
+        public GetConnectLinkHandler1853967585(Neti.Modules.Connections.IUserConnections userConnections, Neti.Modules.Connections.RegistryServers registryServers)
         {
             _userConnections = userConnections;
+            _registryServers = registryServers;
         }
 
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
@@ -24,7 +26,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Connections.ConnectionsQueryHandler");
             
             // The actual message execution
-            var outgoing1 = Neti.Modules.Connections.ConnectionsQueryHandler.Handle(getConnectLink, _userConnections);
+            var outgoing1 = await Neti.Modules.Connections.ConnectionsQueryHandler.Handle(getConnectLink, _userConnections, _registryServers, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message

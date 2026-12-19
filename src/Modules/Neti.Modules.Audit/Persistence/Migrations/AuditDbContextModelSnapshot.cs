@@ -17,7 +17,7 @@ partial class AuditDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218164419_ClientIp";
+    public override string LastMigrationId => "20261219041142_ExportLeases";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -191,6 +191,61 @@ partial class AuditDbContextModelSnapshot : ModelSnapshot
                     .IsDescending(false, true);
 
                 b.ToTable("events", "audit");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Audit.ExportCheckpointRecord", b =>
+            {
+                b.Property<string>("Exporter")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("exporter");
+
+                b.Property<int>("ConsecutiveFailures")
+                    .HasColumnType("integer")
+                    .HasColumnName("consecutive_failures");
+
+                b.Property<string>("Destination")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)")
+                    .HasColumnName("destination");
+
+                b.Property<long>("EventId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("event_id");
+
+                b.Property<long>("Exported")
+                    .HasColumnType("bigint")
+                    .HasColumnName("exported");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)")
+                    .HasColumnName("last_error");
+
+                b.Property<DateTimeOffset?>("LastErrorAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_error_at");
+
+                b.Property<DateTimeOffset?>("LastSuccessAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_success_at");
+
+                b.Property<DateTimeOffset?>("LeaseUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("lease_until");
+
+                b.Property<string>("Node")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("node");
+
+                b.Property<DateTimeOffset?>("NodeSince")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("node_since");
+
+                b.HasKey("Exporter");
+
+                b.ToTable("export_checkpoints", "audit");
             });
 
         modelBuilder.Entity("Wolverine.EntityFrameworkCore.Internals.IncomingMessage", b =>

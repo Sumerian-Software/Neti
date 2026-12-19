@@ -4,6 +4,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="MudBlazor" />
     <PackageReference Include="WolverineFx" />
+    <ProjectReference Include="../../Neti.Web/Neti.Web.csproj" />
     <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
     <ProjectReference Include="../Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
     <ProjectReference Include="../Neti.Modules.Approvals.Contracts/Neti.Modules.Approvals.Contracts.csproj" />

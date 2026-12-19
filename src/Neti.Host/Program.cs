@@ -8,6 +8,7 @@ var app = NetiHost.Build(args);
 
 // Deployments run "Neti migrate" as a job before rolling out; only Development migrates at startup.
 if (args is ["migrate"]) {
+    await ModuleMigrations.WaitForDatabaseAsync(app.Services, CancellationToken.None).ConfigureAwait(false);
     await ModuleMigrations.ApplyAsync(app.Services, CancellationToken.None).ConfigureAwait(false);
     return 0;
 }

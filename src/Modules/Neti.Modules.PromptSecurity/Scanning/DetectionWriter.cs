@@ -1,4 +1,3 @@
-using Neti.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -89,19 +88,18 @@ internal sealed partial class DetectionWriter(
             var day = DateOnly.FromDateTime(now.UtcDateTime);
             var db = await store.OpenAsync(ct).ConfigureAwait(false);
             await using (db.ConfigureAwait(false)) {
-                if (NetiStorage.IsMemory(db)) {
-                    var row = await db.ScanCounts.FirstOrDefaultAsync(c => c.Day == day, ct).ConfigureAwait(false);
-                    if (row is null) {
-                        db.ScanCounts.Add(new ScanCountRecord { Day = day, Scanned = count });
-                    } else {
-                        row.Scanned += count;
+                var added = await db.ScanCounts.Where(c => c.Day == day)
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.Scanned, c => c.Scanned + count), ct).ConfigureAwait(false);
+                if (added == 0) {
+                    db.ScanCounts.Add(new ScanCountRecord { Day = day, Scanned = count });
+                    try {
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    } catch (DbUpdateException) {
+                        db.ChangeTracker.Clear();
+                        await db.ScanCounts.Where(c => c.Day == day)
+                            .ExecuteUpdateAsync(u => u.SetProperty(c => c.Scanned, c => c.Scanned + count), ct).ConfigureAwait(false);
                     }
-                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                    return;
                 }
-                await db.Database.ExecuteSqlAsync(
-                    $"INSERT INTO prompt_security.scan_counts (day, scanned) VALUES ({day}, {count}) ON CONFLICT (day) DO UPDATE SET scanned = prompt_security.scan_counts.scanned + EXCLUDED.scanned",
-                    ct).ConfigureAwait(false);
             }
         } catch {
             stats.Return(count);

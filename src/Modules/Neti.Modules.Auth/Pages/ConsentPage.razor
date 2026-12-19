@@ -1,0 +1,38 @@
+<ServerPage Title="Allow access">
+    <h1>Allow @(ClientName)?</h1>
+    <p>This app (@Origin) wants to use Neti's tools as you.</p>
+    <dl>
+        <dt>Signed in as</dt><dd>@UserName</dd>
+        <dt>Access</dt><dd>@(string.Join(", ", Scopes))</dd>
+        <dt>Sends you back to</dt><dd>@RedirectTo</dd>
+    </dl>
+    <p>Only allow apps you started connecting yourself.</p>
+    <form method="post" action="@Authorize.ConsentPath">
+        <input type="hidden" name="flow" value="@FlowId">
+        <div class="row">
+            <button class="button secondary" type="submit" name="decision" value="deny">Deny</button>
+            <button class="button" type="submit" name="decision" value="allow">Allow</button>
+        </div>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string ClientName { get; set; } = "";
+
+    /// <summary>Where the app's registration came from.</summary>
+    [Parameter, EditorRequired]
+    public string Origin { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string UserName { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<string> Scopes { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public string RedirectTo { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string FlowId { get; set; } = "";
+}

@@ -61,6 +61,9 @@ internal sealed class UserTokenRecord {
 
     public DateTimeOffset? RefreshedAt { get; set; }
 
+    /// <summary>Set while one node refreshes the grant, so no two nodes spend the same refresh token.</summary>
+    public DateTimeOffset? RefreshingUntil { get; set; }
+
     public string? LastError { get; set; }
 }
 
@@ -112,6 +115,7 @@ internal sealed class ConnectionsDbContext(DbContextOptions<ConnectionsDbContext
             e.Property(x => x.UserName).HasColumnName("user_name").HasMaxLength(256);
             e.Property(x => x.ConnectedAt).HasColumnName("connected_at");
             e.Property(x => x.RefreshedAt).HasColumnName("refreshed_at");
+            e.Property(x => x.RefreshingUntil).HasColumnName("refreshing_until");
             e.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(512);
         });
     }

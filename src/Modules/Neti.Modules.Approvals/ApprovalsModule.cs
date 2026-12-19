@@ -44,7 +44,7 @@ public sealed class ApprovalsModule : INetiModule {
                 });
         var allowPrivateSmtp = configuration.GetValue<bool>("Neti:Approvals:AllowPrivateSmtpHost");
         services.AddSingleton(sp => new NotificationSender(
-            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(), allowPrivateSmtp));
+            sp.GetRequiredService<IHttpClientFactory>(), sp, sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(), allowPrivateSmtp));
     }
 
     /// <inheritdoc />

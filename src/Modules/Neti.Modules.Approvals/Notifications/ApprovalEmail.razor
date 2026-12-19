@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px">
+    @if (IsTest) {
+        <p><strong>This is a test notification from Neti. No call is waiting for approval.</strong></p>
+    }
+    <p>
+        @if (ApproveUrl is not null && DenyUrl is not null) {
+            <a href="@ApproveUrl">Approve</a>@(" · ")<a href="@DenyUrl">Deny</a>@(" · ")
+        }
+        <a href="@ReviewUrl">Review in Neti</a>
+    </p>
+    <p style="color:#555">Approve and Deny open Neti, which checks it's you and asks you to confirm.</p>
+    <p>@Summary</p>
+    <table cellpadding="4">
+        @foreach (var (label, value) in Facts) {
+            <tr><td><strong>@label</strong></td><td>@value</td></tr>
+        }
+    </table>
+    <p><strong>Arguments</strong></p>
+    <pre style="background:#f4f4f4;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all">@Arguments</pre>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public bool IsTest { get; set; }
+
+    /// <summary>With <see cref="DenyUrl"/>, links that open Neti to decide; both or neither.</summary>
+    [Parameter]
+    public string? ApproveUrl { get; set; }
+
+    [Parameter]
+    public string? DenyUrl { get; set; }
+
+    [Parameter, EditorRequired]
+    public string ReviewUrl { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Summary { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<(string Label, string Value)> Facts { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public string Arguments { get; set; } = "";
+}

@@ -1,0 +1,11 @@
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+
+@if (HttpContext is not null) {
+    var tokens = Antiforgery.GetAndStoreTokens(HttpContext);
+    <input type="hidden" name="@tokens.FormFieldName" value="@tokens.RequestToken">
+}
+
+@code {
+    [CascadingParameter]
+    public HttpContext? HttpContext { get; set; }
+}

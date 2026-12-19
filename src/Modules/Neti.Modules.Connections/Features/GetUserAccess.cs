@@ -1,4 +1,3 @@
-using Neti.Persistence;
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -65,59 +64,83 @@ internal sealed partial class UserConnections(
     }
 
     /// <summary>
-    /// Under a row lock, so nodes never spend the same refresh token twice. Not cancellable: a rotated refresh token
-    /// the authorization server issued has to be stored, or the grant is lost.
+    /// Holding the grant's refresh lease, so nodes never spend the same refresh token twice; a node that doesn't get the
+    /// lease waits for the token the holder stores. Not cancellable: a rotated refresh token the authorization server
+    /// issued has to be stored, or the grant is lost.
     /// </summary>
     private async Task<UpstreamAccess> RefreshAsync(string subject, McpServerInfo server, string? rejected) {
         var ct = CancellationToken.None;
-        var db = await store.OpenAsync(ct).ConfigureAwait(false);
-        await using (db.ConfigureAwait(false)) {
-            var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await using (transaction.ConfigureAwait(false)) {
-                var grant = NetiStorage.IsMemory(db)
-                    ? await db.UserTokens.FirstOrDefaultAsync(t => t.Subject == subject && t.ServerId == server.Id, ct).ConfigureAwait(false)
-                    : await db.UserTokens
-                        .FromSql($"SELECT * FROM connections.user_tokens WHERE subject = {subject} AND server_id = {server.Id} FOR UPDATE")
-                        .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var waitUntil = time.GetUtcNow() + LeaseWait;
+        while (true) {
+            var db = await store.OpenAsync(ct).ConfigureAwait(false);
+            await using (db.ConfigureAwait(false)) {
+                var grant = await db.UserTokens.AsNoTracking().FirstOrDefaultAsync(t => t.Subject == subject && t.ServerId == server.Id, ct)
+                    .ConfigureAwait(false);
                 if (Usable(grant, server, rejected) is { } access) {
                     return access;
                 }
-                var refreshToken = grant!.RefreshToken is null ? null : protector.Unprotect(grant.RefreshToken, Context("refresh", grant));
-                if (refreshToken is null) {
-                    await MarkReconnectAsync(db, grant, server, "no refresh token", ct).ConfigureAwait(false);
-                    await transaction.CommitAsync(ct).ConfigureAwait(false);
-                    return UpstreamAccess.ReconnectRequired;
-                }
-
-                var client = await clients.ForGrantAsync(grant, ct).ConfigureAwait(false);
-                UpstreamTokenResponse response;
-                try {
-                    response = await tokens.RequestAsync(new Uri(grant.TokenEndpoint), client, new Dictionary<string, string> {
-                        ["grant_type"] = "refresh_token",
-                        ["refresh_token"] = refreshToken,
-                        ["resource"] = grant.Resource,
-                    }, ct).ConfigureAwait(false);
-                } catch (UpstreamTokenException ex) when (ex.GrantRefused) {
-                    if (ex.Error == "invalid_client" && grant.ClientKind == ClientKinds.Registered) {
-                        await db.Registrations.Where(r => r.ServerId == grant.ServerId && r.Issuer == grant.Issuer)
-                            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                var now = time.GetUtcNow();
+                var leaseUntil = now + RefreshLease;
+                var claimed = await db.UserTokens
+                    .Where(t => t.Subject == subject && t.ServerId == server.Id && (t.RefreshingUntil == null || t.RefreshingUntil < now))
+                    .ExecuteUpdateAsync(u => u.SetProperty(t => t.RefreshingUntil, leaseUntil), ct).ConfigureAwait(false);
+                if (claimed == 1) {
+                    try {
+                        return await RefreshHoldingLeaseAsync(db, subject, server, rejected, ct).ConfigureAwait(false);
+                    } finally {
+                        await db.UserTokens.Where(t => t.Subject == subject && t.ServerId == server.Id)
+                            .ExecuteUpdateAsync(u => u.SetProperty(t => t.RefreshingUntil, (DateTimeOffset?)null), ct).ConfigureAwait(false);
                     }
-                    await MarkReconnectAsync(db, grant, server, ex.Message, ct).ConfigureAwait(false);
-                    await transaction.CommitAsync(ct).ConfigureAwait(false);
-                    return UpstreamAccess.ReconnectRequired;
                 }
-
-                Apply(grant, response, time.GetUtcNow());
-                grant.RefreshedAt = time.GetUtcNow();
-                grant.LastError = null;
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                await transaction.CommitAsync(ct).ConfigureAwait(false);
-                LogRefreshed(logger, server.Name, subject);
-                cache.Set(subject, server.Id, new UserTokenCache.Entry(response.AccessToken, grant.ExpiresAt, server.Url, time.GetUtcNow()));
-                return new UpstreamAccess(ConnectionState.Connected, response.AccessToken);
             }
+            if (time.GetUtcNow() > waitUntil) {
+                throw new TimeoutException("Another node is still refreshing this connection.");
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
+            rejected = null;
         }
     }
+
+    private async Task<UpstreamAccess> RefreshHoldingLeaseAsync(ConnectionsDbContext db, string subject, McpServerInfo server, string? rejected,
+        CancellationToken ct) {
+        var grant = await db.UserTokens.FirstOrDefaultAsync(t => t.Subject == subject && t.ServerId == server.Id, ct).ConfigureAwait(false);
+        if (Usable(grant, server, rejected) is { } access) {
+            return access;
+        }
+        var refreshToken = grant!.RefreshToken is null ? null : protector.Unprotect(grant.RefreshToken, Context("refresh", grant));
+        if (refreshToken is null) {
+            await MarkReconnectAsync(db, grant, server, "no refresh token", ct).ConfigureAwait(false);
+            return UpstreamAccess.ReconnectRequired;
+        }
+
+        var client = await clients.ForGrantAsync(grant, ct).ConfigureAwait(false);
+        UpstreamTokenResponse response;
+        try {
+            response = await tokens.RequestAsync(new Uri(grant.TokenEndpoint), client, new Dictionary<string, string> {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = refreshToken,
+                ["resource"] = grant.Resource,
+            }, ct).ConfigureAwait(false);
+        } catch (UpstreamTokenException ex) when (ex.GrantRefused) {
+            if (ex.Error == "invalid_client" && grant.ClientKind == ClientKinds.Registered) {
+                await db.Registrations.Where(r => r.ServerId == grant.ServerId && r.Issuer == grant.Issuer)
+                    .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            }
+            await MarkReconnectAsync(db, grant, server, ex.Message, ct).ConfigureAwait(false);
+            return UpstreamAccess.ReconnectRequired;
+        }
+
+        Apply(grant, response, time.GetUtcNow());
+        grant.RefreshedAt = time.GetUtcNow();
+        grant.LastError = null;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        LogRefreshed(logger, server.Name, subject);
+        cache.Set(subject, server.Id, new UserTokenCache.Entry(response.AccessToken, grant.ExpiresAt, server.Url, time.GetUtcNow()));
+        return new UpstreamAccess(ConnectionState.Connected, response.AccessToken);
+    }
+
+    private static readonly TimeSpan RefreshLease = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LeaseWait = TimeSpan.FromSeconds(10);
 
     /// <summary>The grant's access, or null when it has to be refreshed.</summary>
     private UpstreamAccess? Usable(UserTokenRecord? grant, McpServerInfo server, string? rejected) {

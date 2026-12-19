@@ -1,9 +1,10 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Neti.Modules.Audit.Contracts;
 
 namespace Neti.Modules.Audit;
 
-internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<AuditOptions> options, IAuditDestinations destinations)
+internal sealed class AuditExportStatus(IDbContextFactory<AuditDbContext> databases, IOptions<AuditOptions> options, IAuditDestinations destinations)
     : IAuditExportStatus {
     public async ValueTask<IReadOnlyList<AuditExportState>> ListAsync(CancellationToken cancellationToken) {
         var configured = options.Value.Exports;
@@ -11,34 +12,16 @@ internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<A
         if (configured.Count == 0 && added.Count == 0) {
             return [];
         }
-        var ct = cancellationToken;
         var saved = new Dictionary<string, AuditExportState>(StringComparer.Ordinal);
-        var command = database.Shared.CreateCommand("""
-            SELECT c.exporter, c.destination, c.event_id, c.exported, c.last_success_at, c.last_error, c.last_error_at,
-                   c.consecutive_failures, c.node,
-                   (SELECT count(*) FROM audit.events e WHERE (e.tx_id, e.id) > (c.tx_id, c.event_id)) AS pending
-            FROM audit.export_checkpoints c
-            """);
-        await using (command.ConfigureAwait(false)) {
-            var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            await using (reader.ConfigureAwait(false)) {
-                while (await reader.ReadAsync(ct).ConfigureAwait(false)) {
-                    var name = await reader.GetFieldValueAsync<string>(0, ct).ConfigureAwait(false);
-                    var lastEvent = await reader.GetFieldValueAsync<long>(2, ct).ConfigureAwait(false);
-                    saved[name] = new AuditExportState(
-                        name,
-                        "",
-                        await AuditExportDatabase.OrNullAsync<string>(reader, 1, ct).ConfigureAwait(false) ?? "",
-                        true,
-                        lastEvent == 0 ? null : lastEvent,
-                        await reader.GetFieldValueAsync<long>(3, ct).ConfigureAwait(false),
-                        await reader.GetFieldValueAsync<long>(9, ct).ConfigureAwait(false),
-                        await AuditExportDatabase.OrNullValueAsync<DateTimeOffset>(reader, 4, ct).ConfigureAwait(false),
-                        await AuditExportDatabase.OrNullAsync<string>(reader, 5, ct).ConfigureAwait(false),
-                        await AuditExportDatabase.OrNullValueAsync<DateTimeOffset>(reader, 6, ct).ConfigureAwait(false),
-                        await reader.GetFieldValueAsync<int>(7, ct).ConfigureAwait(false),
-                        await AuditExportDatabase.OrNullAsync<string>(reader, 8, ct).ConfigureAwait(false));
-                }
+        var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false)) {
+            var rows = await db.Checkpoints.AsNoTracking().Where(c => c.Exporter != AuditExportStore.RetentionLease)
+                .Select(c => new { Checkpoint = c, Pending = db.Events.LongCount(e => e.Id > c.EventId) })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var row in rows) {
+                var c = row.Checkpoint;
+                saved[c.Exporter] = new AuditExportState(c.Exporter, "", c.Destination ?? "", true, c.EventId == 0 ? null : c.EventId, c.Exported,
+                    row.Pending, c.LastSuccessAt, c.LastError, c.LastErrorAt, c.ConsecutiveFailures, c.Node);
             }
         }
         var fromConfig = configured.Select(o => saved.TryGetValue(o.Name, out var state)
@@ -53,10 +36,4 @@ internal sealed class AuditExportStatus(AuditExportDatabase database, IOptions<A
         });
         return [.. fromConfig, .. fromUi];
     }
-}
-
-/// <summary>Memory mode has no audit export: exporting relies on Postgres transaction ids to deliver every event once, in order.</summary>
-internal sealed class NoAuditExports : IAuditExportStatus {
-    public ValueTask<IReadOnlyList<AuditExportState>> ListAsync(CancellationToken cancellationToken) =>
-        ValueTask.FromResult<IReadOnlyList<AuditExportState>>([]);
 }

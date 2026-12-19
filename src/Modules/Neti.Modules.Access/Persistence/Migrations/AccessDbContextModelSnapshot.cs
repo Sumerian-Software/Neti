@@ -17,7 +17,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217232856_ServerToolHints";
+    public override string LastMigrationId => "20261219041312_SetupConcurrency";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -295,6 +295,16 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("LastFailedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_failed_at");
+
+                b.Property<DateTimeOffset?>("OwnersChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("owners_changed_at");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
 
                 b.HasKey("Id");
 

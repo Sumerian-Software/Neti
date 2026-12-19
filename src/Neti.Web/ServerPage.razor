@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    @if (RefreshSeconds is { } every) {
+        if (Script is null) {
+            <meta http-equiv="refresh" content="@every">
+        } else {
+            <noscript><meta http-equiv="refresh" content="@every"></noscript>
+        }
+    }
+    @if (Script is not null) {
+        <script src="@Script" defer></script>
+    }
+    <link rel="icon" type="image/svg+xml" href="/_content/Neti.Modules.Admin/favicon.svg">
+    <link rel="stylesheet" href="/_content/Neti.Web/server.css">
+    <title>@Title</title>
+</head>
+<body>
+    <div class="frame@(Wide ? " wide" : "")">
+        <p class="brand"><span>&gt;_</span> neti</p>
+        <main>@ChildContent</main>
+    </div>
+</body>
+</html>
+
+@code {
+    /// <summary>The browser tab's title.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    /// <summary>A wider frame, for pages with tables or long forms.</summary>
+    [Parameter]
+    public bool Wide { get; set; }
+
+    /// <summary>Reloads the page this often; with a script, only when scripts are off.</summary>
+    [Parameter]
+    public int? RefreshSeconds { get; set; }
+
+    /// <summary>The one same-origin script the page may load.</summary>
+    [Parameter]
+    public string? Script { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

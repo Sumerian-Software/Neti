@@ -52,6 +52,8 @@ public abstract class ModuleDbContext : DbContext {
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
         base.OnModelCreating(modelBuilder);
-        modelBuilder.MapWolverineEnvelopeStorage(MessagingSchema);
+        if (!_memory) {
+            modelBuilder.MapWolverineEnvelopeStorage(MessagingSchema);
+        }
     }
 }

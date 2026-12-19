@@ -1,3 +1,4 @@
+using Neti.Web;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -77,26 +78,26 @@ internal sealed class WebSignIn {
         if (!await http.RequestServices.GetRequiredService<AccessQueries>().HasOwnerAsync(http.RequestAborted).ConfigureAwait(false)) {
             return AdministratorsOnly
                 ? Results.Redirect(FirstTimeSetup.Path)
-                : HtmlPage.Message(http, "Neti isn't set up yet", "Nobody can sign in until an administrator finishes first-time setup.",
+                : ServerPages.Message(http, "Neti isn't set up yet", "Nobody can sign in until an administrator finishes first-time setup.",
                     StatusCodes.Status503ServiceUnavailable);
         }
         var signedOut = http.Request.Query["signedout"].ToString();
         if (signedOut is "sessions" or "access" or "1") {
             var revoked = signedOut == "access";
-            return HtmlPage.Message(http, revoked ? "Your access to Neti has been revoked" : "You've been signed out everywhere",
+            return ServerPages.Message(http, revoked ? "Your access to Neti has been revoked" : "You've been signed out everywhere",
                 (revoked
                     ? "You're signed out of every AI client and Neti page, your connected accounts are disconnected, and your approvals have ended. "
                     : "You're signed out of every AI client and Neti page. ")
                 + "Your AI clients will ask you to sign in again the next time they use Neti.",
-                StatusCodes.Status200OK, (SignInPath, "Sign in again"));
+                StatusCodes.Status200OK, new PageLink(SignInPath, "Sign in again"));
         }
         var returnUrl = LocalReturn(http.Request.Query["ReturnUrl"]);
         string? idp = http.Request.Query["idp"];
         var provider = idp is not null ? providers.Find(idp) : providers.All.Count == 1 ? providers.All[0] : null;
         if (provider is null) {
             return providers.All.Count switch {
-                0 => HtmlPage.Message(http, "Sign-in unavailable", "No sign-in provider is configured.", StatusCodes.Status503ServiceUnavailable),
-                _ when idp is not null => HtmlPage.Message(http, "Unknown provider", "That sign-in provider does not exist.", StatusCodes.Status400BadRequest),
+                0 => ServerPages.Message(http, "Sign-in unavailable", "No sign-in provider is configured.", StatusCodes.Status503ServiceUnavailable),
+                _ when idp is not null => ServerPages.Message(http, "Unknown provider", "That sign-in provider does not exist.", StatusCodes.Status400BadRequest),
                 _ => SignInPages.Chooser(http, providers.All, SignInPath, Title),
             };
         }
@@ -115,7 +116,7 @@ internal sealed class WebSignIn {
         await http.SignOutAsync(ProviderSchemes.ExternalScheme).ConfigureAwait(false);
         if (!external.Succeeded || external.Properties is not { } props
             || providers.Find(props.GetString(ProviderItem)) is not { } provider) {
-            return HtmlPage.Message(http, "Sign-in did not complete", "Start again.", StatusCodes.Status400BadRequest);
+            return ServerPages.Message(http, "Sign-in did not complete", "Start again.", StatusCodes.Status400BadRequest);
         }
         return await AdmitAsync(http, provider, external.Principal!, LocalReturn(props.GetString(ReturnItem)), audit, time, options)
             .ConfigureAwait(false);
@@ -128,7 +129,7 @@ internal sealed class WebSignIn {
             return Results.NotFound();
         }
         if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
-            return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
+            return ServerPages.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
         }
         var form = await http.Request.ReadFormAsync(http.RequestAborted).ConfigureAwait(false);
         var returnUrl = LocalReturn(form["ReturnUrl"]);
@@ -151,7 +152,7 @@ internal sealed class WebSignIn {
 
     private async Task<IResult> SignOutAsync(HttpContext http, IAntiforgery antiforgery, IAuditWriter audit) {
         if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
-            return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
+            return ServerPages.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
         }
         var user = http.User;
         await http.SignOutAsync(Scheme).ConfigureAwait(false);
@@ -161,7 +162,7 @@ internal sealed class WebSignIn {
             Actor = user.FindFirst(NetiClaims.Subject)?.Value,
             ActorName = user.FindFirst(NetiClaims.Name)?.Value,
         }, http.RequestAborted).ConfigureAwait(false);
-        return HtmlPage.Message(http, "Signed out", $"You have signed out of {Title}.", StatusCodes.Status200OK);
+        return ServerPages.Message(http, "Signed out", $"You have signed out of {Title}.", StatusCodes.Status200OK);
     }
 
     private async Task<IResult> AdmitAsync(
@@ -171,7 +172,7 @@ internal sealed class WebSignIn {
         var (user, refusal) = provider.Admit(principal);
         if (user is null) {
             await Denied(audit, null, null, refusal ?? "refused", ct).ConfigureAwait(false);
-            return HtmlPage.Message(http, "Sign-in refused", "This account may not sign in to Neti.", StatusCodes.Status403Forbidden);
+            return ServerPages.Message(http, "Sign-in refused", "This account may not sign in to Neti.", StatusCodes.Status403Forbidden);
         }
         await SignIns.RecordAsync(http, provider, user, principal).ConfigureAwait(false);
         var administrator = options.Administrators.IsAdministrator(user.Subject, principal)
@@ -180,9 +181,9 @@ internal sealed class WebSignIn {
         if (AdministratorsOnly && !administrator) {
             await Denied(audit, user.Subject, user.Name, "not_administrator", ct).ConfigureAwait(false);
             await Account.IssueAsync(http, user, provider.Name, audit, time, options).ConfigureAwait(false);
-            return HtmlPage.Message(http, "No admin role",
+            return ServerPages.Message(http, "No admin role",
                 $"{user.Name ?? user.Subject} signed in, but holds no role in Neti's admin interface. Ask an owner to give you one on the Roles page.",
-                StatusCodes.Status403Forbidden, (SignInPath, "Sign in with another account"), ("/account/connections", "Go to your connections"));
+                StatusCodes.Status403Forbidden, new PageLink(SignInPath, "Sign in with another account"), new PageLink("/account/connections", "Go to your connections"));
         }
 
         await IssueAsync(http, user, provider.Name, audit, time, options).ConfigureAwait(false);

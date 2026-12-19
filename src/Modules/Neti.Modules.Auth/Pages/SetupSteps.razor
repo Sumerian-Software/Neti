@@ -1,0 +1,13 @@
+<ol class="steps" role="list" aria-label="Setup progress">
+    @for (var i = 0; i < Names.Length; i++) {
+        var step = i + 1;
+        <li class="@(step < Now ? "done" : step == Now ? "now" : "")" aria-current="@(step == Now ? "step" : null)">@(step < Now ? "✓ " : "")@Names[i]</li>
+    }
+</ol>
+
+@code {
+    private static readonly string[] Names = ["Setup code", "Identity provider", "Test sign-in", "Who can sign in", "Owner", "First server", "Prompt security"];
+
+    [Parameter, EditorRequired]
+    public int Now { get; set; }
+}

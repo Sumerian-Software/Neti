@@ -1,3 +1,4 @@
+using Neti.Web;
 using Wolverine.EntityFrameworkCore;
 using Neti.Persistence;
 using System.Security.Cryptography;
@@ -9,8 +10,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
-using Neti.Abstractions.Web;
 using Neti.Modules.Connections.Contracts;
+using Neti.Modules.Connections.Pages;
 using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Connections;
@@ -31,7 +32,7 @@ internal static class CompleteConnect {
         if (string.IsNullOrEmpty(state) || state.Length > 64 || ConnectFlow.ReadFlow(http, dataProtection) is not { } flow
             || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(flow.State), Encoding.ASCII.GetBytes(state))
             || flow.ExpiresAt < time.GetUtcNow()) {
-            return HtmlPage.Message(http, "Connection did not complete", "It took too long or was started elsewhere. Start again.",
+            return ServerPages.Message(http, "Connection did not complete", "It took too long or was started elsewhere. Start again.",
                 StatusCodes.Status400BadRequest);
         }
         http.Response.Cookies.Delete(ConnectFlow.FlowCookie, new CookieOptions { Path = ConnectionUrls.Path(server, "callback"), Secure = true });
@@ -40,7 +41,7 @@ internal static class CompleteConnect {
         var info = (await directory.ListAsync(ct).ConfigureAwait(false))
             .FirstOrDefault(s => s.Id == flow.ServerId && s.Name == server && s.Enabled && s.Auth.Mode == McpAuthMode.OAuth);
         if (info is null) {
-            return HtmlPage.Message(http, "Unknown server", "The server was removed or changed while you were signing in.", StatusCodes.Status404NotFound);
+            return ServerPages.Message(http, "Unknown server", "The server was removed or changed while you were signing in.", StatusCodes.Status404NotFound);
         }
         if (flow.Subject != subject) {
             return await ConnectFlow.FailedAsync(http, audit, info, "signed-in user changed during the connection", AuditOutcome.Denied).ConfigureAwait(false);
@@ -83,12 +84,11 @@ internal static class CompleteConnect {
         }
 
         cache.Forget(subject, info.Id);
-        var e = HtmlPage.Encoder;
-        return HtmlPage.Render(http, "Connected", $"""
-            <h1>Connected to {e.Encode(info.DisplayName ?? info.Name)}</h1>
-            <p>Go back to your app and try again. Some apps only pick up new tools in a new conversation.</p>
-            <a class="button secondary" href="{ConnectionUrls.Area}">Your connections</a>
-            """);
+        return ServerPages.Render<ConnectResultPage>(http, new Dictionary<string, object?> {
+            [nameof(ConnectResultPage.Title)] = "Connected",
+            [nameof(ConnectResultPage.Heading)] = $"Connected to {info.DisplayName ?? info.Name}",
+            [nameof(ConnectResultPage.Message)] = "Go back to your app and try again. Some apps only pick up new tools in a new conversation.",
+        });
     }
 
     internal static async Task StoreAsync(

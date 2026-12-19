@@ -3,6 +3,7 @@
     <Project Path="src/Neti.Abstractions/Neti.Abstractions.csproj" />
     <Project Path="src/Neti.Host/Neti.Host.csproj" />
     <Project Path="src/Neti.Persistence/Neti.Persistence.csproj" />
+    <Project Path="src/Neti.Web/Neti.Web.csproj" />
   </Folder>
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/Neti.Modules.Access/Neti.Modules.Access.csproj" />

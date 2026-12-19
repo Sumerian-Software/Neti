@@ -1,0 +1,33 @@
+<ServerPage Title="Who can sign in" Wide="true">
+    <SetupSteps Now="4" />
+    <form method="post" action="@FirstTimeSetup.Path/restrict">
+        <h1>Who can sign in</h1>
+        <TestedClaims DisplayName="@DisplayName" AccountName="@AccountName" Subject="@Subject" Claims="@Claims" />
+        <p>This provider comes from Neti's configuration, so its rules are set there:
+            @if (Rules.Count == 0) {
+                <span class="warn">anyone with an account at this provider can sign in.</span>
+            } else {
+                <text>@(string.Join("; ", Rules)).</text>
+            }</p>
+        <FormToken />
+        <input type="hidden" name="mode" value="keep">
+        <button class="button" type="submit">Continue</button>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string DisplayName { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string AccountName { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Subject { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<ClaimRow> Claims { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<string> Rules { get; set; } = [];
+}

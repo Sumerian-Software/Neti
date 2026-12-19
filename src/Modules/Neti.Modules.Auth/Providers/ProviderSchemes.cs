@@ -1,3 +1,4 @@
+using Neti.Web;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
@@ -117,7 +118,7 @@ internal static class ProviderSchemes {
             await FirstTimeSetup.TestFailed(context.HttpContext, provider, context.Failure?.Message).ExecuteAsync(context.HttpContext).ConfigureAwait(false);
             return;
         }
-        await HtmlPage.Message(context.HttpContext, "Sign-in failed",
+        await ServerPages.Message(context.HttpContext, "Sign-in failed",
             "The sign-in provider did not complete the sign-in. Start again from the application.",
             StatusCodes.Status400BadRequest).ExecuteAsync(context.HttpContext).ConfigureAwait(false);
     }

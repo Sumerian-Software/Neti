@@ -689,6 +689,7 @@
           "Neti.Modules.Gateway.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.PromptSecurity.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )",
+          "Neti.Web": "[0.0.0-dev, )",
           "WolverineFx": "[7.0.2, )"
         }
       },
@@ -699,6 +700,7 @@
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Neti.Modules.Approvals.Contracts": "[0.0.0-dev, )",
           "Neti.Persistence": "[0.0.0-dev, )",
+          "Neti.Web": "[0.0.0-dev, )",
           "WolverineFx": "[7.0.2, )"
         }
       },
@@ -732,6 +734,7 @@
           "Neti.Modules.Access.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Auth.Contracts": "[0.0.0-dev, )",
           "Neti.Persistence": "[0.0.0-dev, )",
+          "Neti.Web": "[0.0.0-dev, )",
           "StackExchange.Redis": "[3.5.0, )",
           "WolverineFx": "[7.0.2, )"
         }
@@ -749,14 +752,14 @@
           "Neti.Modules.Connections.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )",
           "Neti.Persistence": "[0.0.0-dev, )",
+          "Neti.Web": "[0.0.0-dev, )",
           "WolverineFx": "[7.0.2, )"
         }
       },
       "neti.modules.connections.contracts": {
         "type": "Project",
         "dependencies": {
-          "Neti.Abstractions": "[0.0.0-dev, )",
-          "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )"
+          "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
       "neti.modules.gateway": {
@@ -819,6 +822,12 @@
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[11.0.0, )",
           "WolverineFx.EntityFrameworkCore": "[7.0.2, )"
+        }
+      },
+      "neti.web": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
       "MailKit": {

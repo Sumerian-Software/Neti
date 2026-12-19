@@ -1,4 +1,3 @@
-using Neti.Persistence;
 using Wolverine;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -17,10 +16,6 @@ public static partial class ClaimOwnershipHandler {
             audit.Unchanged();
             return false;
         }
-        if (!NetiStorage.IsMemory(db)) {
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('neti.access.setup', 0))", cancellationToken)
-            .ConfigureAwait(false);
-        }
         var setup = await db.Setup.FirstOrDefaultAsync(s => s.Id == 1, cancellationToken).ConfigureAwait(false);
         if (await db.Owners.AnyAsync(cancellationToken).ConfigureAwait(false)
             || setup is not { CodeHash: not null } || setup.ExpiresAt < store.Time.GetUtcNow()
@@ -31,6 +26,7 @@ public static partial class ClaimOwnershipHandler {
         db.Owners.Add(new OwnerRecord { Subject = command.Subject, Name = command.Name, ClaimedAt = store.Time.GetUtcNow() });
         setup.CodeHash = null;
         setup.ExpiresAt = null;
+        setup.OwnersChangedAt = store.Time.GetUtcNow();
         audit.Changed(command.Name ?? command.Subject, "claimed with the setup code during first-time setup");
         await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         policy.Invalidate();

@@ -1,12 +1,12 @@
 using System.Security.Cryptography;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Security;
-using Neti.Abstractions.Web;
+using Neti.Modules.Connections.Pages;
 using Neti.Modules.Registry.Contracts;
+using Neti.Web;
 
 namespace Neti.Modules.Connections;
 
@@ -49,10 +49,10 @@ internal static class ConnectFlow {
             Target = server.Name,
             Reason = reason,
         }, http.RequestAborted).ConfigureAwait(false);
-        return HtmlPage.Render(http, "Connection failed", $"""
-            <h1>Could not connect {HtmlEncoder.Default.Encode(server.DisplayName ?? server.Name)}</h1>
-            <p>{HtmlEncoder.Default.Encode(reason)}</p>
-            <a class="button secondary" href="{ConnectionUrls.Area}">Your connections</a>
-            """, outcome == AuditOutcome.Denied ? StatusCodes.Status400BadRequest : StatusCodes.Status502BadGateway);
+        return ServerPages.Render<ConnectResultPage>(http, new Dictionary<string, object?> {
+            [nameof(ConnectResultPage.Title)] = "Connection failed",
+            [nameof(ConnectResultPage.Heading)] = $"Could not connect {server.DisplayName ?? server.Name}",
+            [nameof(ConnectResultPage.Message)] = reason,
+        }, outcome == AuditOutcome.Denied ? StatusCodes.Status400BadRequest : StatusCodes.Status502BadGateway);
     }
 }

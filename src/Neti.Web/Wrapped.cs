@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Neti.Abstractions.Web;
 
-namespace Neti.Modules.Admin.Components;
+namespace Neti.Web;
 
 /// <summary>Text that wraps after list and path separators, keeping short hyphenated words whole.</summary>
 public sealed class Wrapped : ComponentBase {

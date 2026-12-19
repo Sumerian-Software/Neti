@@ -65,6 +65,31 @@ internal sealed class AuditDestinationRecord {
     public uint Version { get; set; }
 }
 
+/// <summary>One exporter's position in the audit log, and which node holds its lease.</summary>
+internal sealed class ExportCheckpointRecord {
+    public string Exporter { get; set; } = "";
+
+    public long EventId { get; set; }
+
+    public long Exported { get; set; }
+
+    public DateTimeOffset? LastSuccessAt { get; set; }
+
+    public string? LastError { get; set; }
+
+    public DateTimeOffset? LastErrorAt { get; set; }
+
+    public int ConsecutiveFailures { get; set; }
+
+    public string? Node { get; set; }
+
+    public DateTimeOffset? NodeSince { get; set; }
+
+    public string? Destination { get; set; }
+
+    public DateTimeOffset? LeaseUntil { get; set; }
+}
+
 /// <summary>The Audit module's database. Public only so Wolverine's generated handlers can take it.</summary>
 public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : ModuleDbContext(options) {
     public const string Schema = "audit";
@@ -72,6 +97,8 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : M
     internal DbSet<AuditRecord> Events => Set<AuditRecord>();
 
     internal DbSet<AuditDestinationRecord> Destinations => Set<AuditDestinationRecord>();
+
+    internal DbSet<ExportCheckpointRecord> Checkpoints => Set<ExportCheckpointRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) {
         base.OnModelCreating(modelBuilder);
@@ -114,6 +141,21 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : M
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
             e.Property(x => x.Version).IsRowVersion();
+        });
+        modelBuilder.Entity<ExportCheckpointRecord>(e => {
+            e.ToTable("export_checkpoints");
+            e.HasKey(x => x.Exporter);
+            e.Property(x => x.Exporter).HasColumnName("exporter").HasMaxLength(32);
+            e.Property(x => x.EventId).HasColumnName("event_id");
+            e.Property(x => x.Exported).HasColumnName("exported");
+            e.Property(x => x.LastSuccessAt).HasColumnName("last_success_at");
+            e.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(512);
+            e.Property(x => x.LastErrorAt).HasColumnName("last_error_at");
+            e.Property(x => x.ConsecutiveFailures).HasColumnName("consecutive_failures");
+            e.Property(x => x.Node).HasColumnName("node").HasMaxLength(256);
+            e.Property(x => x.NodeSince).HasColumnName("node_since");
+            e.Property(x => x.Destination).HasColumnName("destination").HasMaxLength(512);
+            e.Property(x => x.LeaseUntil).HasColumnName("lease_until");
         });
     }
 }

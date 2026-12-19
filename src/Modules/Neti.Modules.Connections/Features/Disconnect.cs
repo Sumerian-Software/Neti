@@ -1,3 +1,4 @@
+using Neti.Web;
 using Wolverine.EntityFrameworkCore;
 using Neti.Persistence;
 using System.Security.Cryptography;
@@ -25,7 +26,7 @@ internal static class Disconnect {
         UpstreamTokens tokens, ISecretProtector protector, IAntiforgery antiforgery, UserTokenCache cache, IDbContextOutbox outbox, IAuditWriter audit) {
         var ct = http.RequestAborted;
         if (!await AntiforgeryCheck.IsValidAsync(http, antiforgery).ConfigureAwait(false)) {
-            return HtmlPage.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
+            return ServerPages.Message(http, "Request refused", "Reload the page and try again.", StatusCodes.Status400BadRequest);
         }
         var subject = ConnectFlow.Subject(http);
         var info = (await directory.ListAsync(ct).ConfigureAwait(false)).FirstOrDefault(s => s.Name == server);

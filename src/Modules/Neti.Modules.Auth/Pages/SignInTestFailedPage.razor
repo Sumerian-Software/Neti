@@ -1,0 +1,33 @@
+<ServerPage Title="The test sign-in failed" Wide="true">
+    @if (InSetup) {
+        <SetupSteps Now="3" />
+    }
+    <h1>The test sign-in failed</h1>
+    <p>@DisplayName didn't complete the sign-in. @Reason</p>
+    @if (Error is not null) {
+        <details><summary class="hint">What the provider said</summary><code class="copy">@Error</code></details>
+    }
+    <a class="button" href="@Retry.Href">@Retry.Text</a>
+    <div class="links"><a href="@Back.Href">@Back.Text</a></div>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string DisplayName { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Reason { get; set; } = "";
+
+    /// <summary>What the provider said, as it said it.</summary>
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool InSetup { get; set; }
+
+    [Parameter, EditorRequired]
+    public PageLink Retry { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public PageLink Back { get; set; } = default!;
+}

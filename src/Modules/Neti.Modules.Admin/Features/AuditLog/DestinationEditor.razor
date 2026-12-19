@@ -7,7 +7,6 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
-@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 
 <PageTitle>@(Destination is null ? "Add a destination" : Destination.Name) · Audit log · Neti admin</PageTitle>
 
@@ -85,9 +84,6 @@
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }
     </MudPaper>
-    @if (MemoryMode) {
-        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">Memory mode: Neti can't send audit events anywhere without Postgres. Set <code>ConnectionStrings:Postgres</code> to add destinations.</MudAlert>
-    }
     <div class="neti-savebar mt-4" role="region" aria-label="Save the destination">
         @if (_error is not null) {
             <span class="mud-error-text" role="alert">@_error</span>
@@ -96,7 +92,7 @@
         }
         <MudSpacer />
         <MudButton Href="/admin/audit?tab=destinations">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving || MemoryMode" OnClick="SaveAsync">@(Destination is null ? "Add destination" : "Save destination")</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Destination is null ? "Add destination" : "Save destination")</MudButton>
     </div>
 }
 
@@ -217,6 +213,4 @@
             context.PreventNavigation();
         }
     }
-
-    private bool MemoryMode => string.IsNullOrWhiteSpace(Configuration["ConnectionStrings:Postgres"]);
 }

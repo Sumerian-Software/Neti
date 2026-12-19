@@ -2,7 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neti.Abstractions.Audit;
-using Npgsql;
+using Microsoft.EntityFrameworkCore;
 
 namespace Neti.Modules.Audit;
 
@@ -11,7 +11,9 @@ namespace Neti.Modules.Audit;
 /// destination has not delivered yet are kept until it has.
 /// </summary>
 internal sealed partial class AuditRetention(
-    AuditExportDatabase database, IOptions<AuditOptions> options, IAuditWriter audit, ILogger<AuditRetention> logger) : BackgroundService {
+    IDbContextFactory<AuditDbContext> databases, AuditExportStore store, TimeProvider time, IOptions<AuditOptions> options, IAuditWriter audit,
+    ILogger<AuditRetention> logger) : BackgroundService {
+    private readonly string _node = $"{Environment.MachineName}/{Environment.ProcessId}";
     private const int Batch = 5000;
     private static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
@@ -35,35 +37,24 @@ internal sealed partial class AuditRetention(
 
     private async Task PurgeAsync(CancellationToken ct) {
         var days = Math.Max(30, options.Value.RetentionDays);
-        var exporters = options.Value.Exports.Where(e => e.Enabled).Select(e => e.Name).ToArray();
-        var connection = await database.OpenLeaderConnectionAsync(ct).ConfigureAwait(false);
+        if (await store.TryLeadAsync(AuditExportStore.RetentionLease, _node, "", fromStart: true, ct).ConfigureAwait(false) is null) {
+            return;
+        }
+        var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
         long deleted = 0;
-        await using (connection.ConfigureAwait(false)) {
-            if (!await AuditExportDatabase.TryBecomeLeaderAsync(connection, "retention", ct).ConfigureAwait(false)) {
-                return;
-            }
+        await using (db.ConfigureAwait(false)) {
+            var active = options.Value.Exports.Where(e => e.Enabled).Select(e => e.Name).ToList();
+            var destinations = await db.Destinations.Where(d => d.Enabled).Select(d => d.Id).ToListAsync(ct).ConfigureAwait(false);
+            active.AddRange(destinations.Select(DestinationRules.ExporterName));
+            var delivered = await db.Checkpoints.Where(c => active.Contains(c.Exporter)).MinAsync(c => (long?)c.EventId, ct).ConfigureAwait(false)
+                ?? long.MaxValue;
+            var cutoff = time.GetUtcNow().AddDays(-days);
             while (!ct.IsCancellationRequested) {
-                var command = new NpgsqlCommand("""
-                    WITH active AS (
-                        SELECT c.tx_id, c.event_id FROM audit.export_checkpoints c
-                        WHERE c.exporter = ANY(@configured)
-                           OR c.exporter IN (SELECT 'ui:' || translate(rtrim(encode(uuid_send(d.id), 'base64'), '='), '+/', '-_')
-                                             FROM audit.destinations d WHERE d.enabled))
-                    DELETE FROM audit.events WHERE id IN (
-                        SELECT e.id FROM audit.events e
-                        WHERE e.occurred_at < now() - make_interval(days => @days)
-                          AND NOT EXISTS (SELECT 1 FROM active a WHERE (e.tx_id, e.id) > (a.tx_id, a.event_id))
-                        ORDER BY e.id LIMIT @batch)
-                    """, connection);
-                await using (command.ConfigureAwait(false)) {
-                    command.Parameters.AddWithValue("configured", exporters);
-                    command.Parameters.AddWithValue("days", days);
-                    command.Parameters.AddWithValue("batch", Batch);
-                    var rows = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                    deleted += rows;
-                    if (rows < Batch) {
-                        break;
-                    }
+                var rows = await db.Events.Where(e => e.OccurredAt < cutoff && e.Id <= delivered).OrderBy(e => e.Id).Take(Batch)
+                    .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                deleted += rows;
+                if (rows < Batch) {
+                    break;
                 }
             }
         }

@@ -4,6 +4,7 @@ WORKDIR /src
 
 COPY .editorconfig global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Neti.Abstractions/*.csproj src/Neti.Abstractions/packages.lock.json src/Neti.Abstractions/
+COPY src/Neti.Web/*.csproj src/Neti.Web/packages.lock.json src/Neti.Web/
 COPY src/Modules/Neti.Modules.Access/*.csproj src/Modules/Neti.Modules.Access/packages.lock.json src/Modules/Neti.Modules.Access/
 COPY src/Modules/Neti.Modules.Access.Contracts/*.csproj src/Modules/Neti.Modules.Access.Contracts/packages.lock.json src/Modules/Neti.Modules.Access.Contracts/
 COPY src/Modules/Neti.Modules.Approvals/*.csproj src/Modules/Neti.Modules.Approvals/packages.lock.json src/Modules/Neti.Modules.Approvals/

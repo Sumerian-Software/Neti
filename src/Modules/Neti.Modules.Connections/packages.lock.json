@@ -360,8 +360,7 @@
       "neti.modules.connections.contracts": {
         "type": "Project",
         "dependencies": {
-          "Neti.Abstractions": "[0.0.0-dev, )",
-          "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )"
+          "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
       "neti.modules.registry.contracts": {
@@ -378,6 +377,12 @@
           "Neti.Abstractions": "[0.0.0-dev, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[11.0.0, )",
           "WolverineFx.EntityFrameworkCore": "[7.0.2, )"
+        }
+      },
+      "neti.web": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
       "Microsoft.EntityFrameworkCore": {

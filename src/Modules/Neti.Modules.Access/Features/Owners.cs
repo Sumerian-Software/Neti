@@ -1,4 +1,3 @@
-using Neti.Persistence;
 using Neti.Abstractions.Audit;
 using Wolverine;
 using Microsoft.EntityFrameworkCore;
@@ -38,8 +37,10 @@ public static class RemoveOwnerHandler {
         if (!(await policy.ForAsync(command.Actor.Subject, cancellationToken).ConfigureAwait(false)).Owner) {
             return audit.Deny("Only an owner can remove an owner.");
         }
-        if (!NetiStorage.IsMemory(db)) {
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended('neti.access.setup', 0))", cancellationToken).ConfigureAwait(false);
+        var setup = await db.Setup.FirstOrDefaultAsync(s => s.Id == 1, cancellationToken).ConfigureAwait(false);
+        if (setup is null) {
+            setup = new SetupRecord();
+            db.Setup.Add(setup);
         }
         var record = await db.Owners.FirstOrDefaultAsync(o => o.Subject == command.Subject, cancellationToken).ConfigureAwait(false);
         if (record is null) {
@@ -50,6 +51,7 @@ public static class RemoveOwnerHandler {
             return audit.Refuse("Neti needs at least one owner. Make someone else an owner first.");
         }
         db.Owners.Remove(record);
+        setup.OwnersChangedAt = DateTimeOffset.UtcNow;
         audit.Changed(record.Name ?? record.Subject, record.Subject);
         await messaging.PublishAsync(new AccessChanged()).ConfigureAwait(false);
         policy.Invalidate();

@@ -667,7 +667,8 @@
         for (var i = 0; i < pieces.Length; i++) {
             builder.AddContent(seq++, pieces[i]);
             if (i < pieces.Length - 1) {
-                builder.AddMarkupContent(seq++, "<wbr>");
+                builder.OpenElement(seq++, "wbr");
+                builder.CloseElement();
             }
         }
     };

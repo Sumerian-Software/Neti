@@ -1,0 +1,19 @@
+<ServerPage Title="@Title">
+    <h1>@Title</h1>
+    <p>@Message</p>
+    @for (var i = 0; i < Links.Count; i++) {
+        <a class="button@(i > 0 ? " secondary" : "")" href="@Links[i].Href">@Links[i].Text</a>
+    }
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string Message { get; set; } = "";
+
+    /// <summary>Ways onward, each a local link; the first is the main one.</summary>
+    [Parameter]
+    public IReadOnlyList<PageLink> Links { get; set; } = [];
+}

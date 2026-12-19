@@ -1,10 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="WolverineFx" />
+    <ProjectReference Include="../../Neti.Web/Neti.Web.csproj" />
     <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
     <ProjectReference Include="../../Neti.Persistence/Neti.Persistence.csproj" />
     <ProjectReference Include="../Neti.Modules.Approvals.Contracts/Neti.Modules.Approvals.Contracts.csproj" />

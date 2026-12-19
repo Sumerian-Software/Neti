@@ -9,14 +9,10 @@ internal sealed class PostgresHealthCheck(string connectionString) : IHealthChec
             var connection = new NpgsqlConnection(connectionString);
             await using (connection.ConfigureAwait(false)) {
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-                var command = new NpgsqlCommand("SELECT 1", connection);
-                await using (command.ConfigureAwait(false)) {
-                    await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-                }
             }
             return HealthCheckResult.Healthy();
-        } catch (NpgsqlException) {
-            return HealthCheckResult.Unhealthy("postgres unreachable");
+        } catch (Exception ex) when (ex is NpgsqlException or TimeoutException) {
+            return HealthCheckResult.Unhealthy("postgres unreachable", ex);
         }
     }
 }

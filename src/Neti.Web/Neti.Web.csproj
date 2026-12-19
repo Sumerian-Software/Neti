@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Neti.Abstractions/Neti.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -101,7 +101,7 @@ Exporters under `Neti:Audit:Exports` ship it onward:
 - `file`: JSON Lines, rotated by size, fsynced per batch.
 - `stdout`: JSON Lines with `"log_type":"neti.audit"`, for container log pipelines.
 
-Delivery is at least once and in commit order. Each exporter keeps a checkpoint in Postgres and advances it only when a batch is accepted (a 2xx answer for OTLP), so destination outages and restarts lose nothing. With several nodes, one node per exporter does the shipping (a Postgres advisory lock) and another takes over if it stops; a file exporter therefore writes on whichever node leads. The Audit log page lists them next to the destinations added there. Requires Postgres 13 or later.
+Delivery is at least once and in order. Each exporter keeps a checkpoint in the database and advances it only when a batch is accepted (a 2xx answer for OTLP), so destination outages and restarts lose nothing. Events are read in id order; where an id is missing because another node's insert hasn't committed yet, the exporter waits up to a minute for it before treating it as a rolled-back insert. With several nodes, one node per exporter does the shipping: it holds a lease on the checkpoint, renewed as it works, and another node takes over within 30 seconds if it stops; a file exporter therefore writes on whichever node leads. The Audit log page lists them next to the destinations added there.
 
 ## Database
 
@@ -113,9 +113,9 @@ Neti runs at one of three levels, chosen by which connection strings are set:
 | Postgres | `ConnectionStrings:Postgres` | One node, with everything kept. |
 | Postgres and Redis | both | Several nodes behind a load balancer. |
 
-Memory mode keeps its data in a throwaway SQLite database in the temp folder, created empty at every start and removed on shutdown. It has no audit export to destinations, which relies on Postgres to deliver every event once and in order.
+Memory mode keeps its data in a throwaway SQLite database in the temp folder, created empty at every start and removed on shutdown.
 
-If a configured Postgres or Redis becomes unreachable while Neti runs, Neti stays up and does not fall back to memory: calls that need the store fail with an error, `/ready` reports unhealthy, and Neti carries on by itself when the store is back. Falling back would forget revoked sign-ins and lose audit events and approvals.
+At startup Neti waits for Postgres, retrying with backoff for up to `Neti:Database:StartupTimeout` (five minutes by default) before giving up, so a database that is still starting doesn't stop it. If a configured Postgres or Redis becomes unreachable while Neti runs, Neti stays up and does not fall back to memory: calls that need the store fail with an error, `/ready` reports unhealthy, and Neti carries on by itself when the store is back. Falling back would forget revoked sign-ins and lose audit events and approvals.
 
 With Postgres, each module owns a schema (`registry`, `audit`, `connections`) with its own EF Core migrations, kept in the module under `Persistence/Migrations`. Development applies them at startup; deployments run `Neti migrate` as a job first (the Compose file does). Add a migration with:
 
@@ -188,7 +188,7 @@ A server whose authentication is **OAuth, per user** runs every call as the pers
 
 Registering a server is trusting it with the calls it receives. Without the allowlist, a server that is itself hostile could still bounce a user to another authorization server they use, unless that one returns `iss`; set the allowlist to rule that out. Connects, refusals, registrations, failed refreshes and disconnects are all audited. Clients that support URL elicitation (MCP 2025-11-25) receive the link as an elicitation; others get it in the tool result.
 
-Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, which includes Claude Desktop) keep a session with the gateway, and when the user connects or disconnects a server, or an administrator changes the server list, the gateway sends their sessions `notifications/tools/list_changed` so the new tools appear without restarting the client. Clients on the stateless 2026-07-28 revision are served without a session. With Redis configured, a session can continue on another node, but only for the user who opened it.
+Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, which includes Claude Desktop) keep a session with the gateway, and when the user connects or disconnects a server, or an administrator changes the server list, the gateway sends their sessions `notifications/tools/list_changed`. Clients that act on it show the new tools straight away; Claude Desktop through `mcp-remote` doesn't yet, so its users restart the app or start a new chat after connecting a server or after an administrator adds one. Clients on the stateless 2026-07-28 revision are served without a session. With Redis configured, a session can continue on another node, but only for the user who opened it.
 
 ## Approvals
 
@@ -203,7 +203,7 @@ High-impact tool calls, such as mass changes, bulk deletions or scripts across m
 
   Each request records the reasons in plain words. Per-tool rules can always ask, always need a second person, or never ask.
 - **Who agrees.** By default medium risk is confirmed by the requester and high risk needs a second person with `approvals.decide`; nobody can approve their own request.
-  - **Requester confirms:** the requester's AI client shows a confirm button through MCP form elicitation. A client that can't show a form gets a link to `/account/approvals/<id>`, through URL elicitation or in the tool's answer. Claude Desktop doesn't offer forms yet (through `mcp-remote` it declares no elicitation support), so its users always get the link, and the optional "why you need it" prompt for second-person requests doesn't appear there; approvers are notified straight away.
+  - **Requester confirms:** the requester's AI client shows a confirm button through MCP form elicitation. A client that can't show a form gets a link to `/account/approvals/<id>`, through URL elicitation or in the tool's answer. Claude Desktop doesn't offer forms yet (through `mcp-remote` it declares no elicitation support), so its users always get the link, and the optional "why you need it" prompt for second-person requests doesn't appear there; approvers are notified straight away. With a link, the person opens it, confirms (Neti asks them to sign in again if their last sign-in is over 10 minutes old), then asks the AI to run the call again; the retry uses the confirmation.
   - **Second person approves:** the call is held for a few minutes (180 seconds by default), with progress notifications. If nobody decides in that time, the AI is told to run exactly the same call again once it's approved.
 - **Approvals are exact and single-use.** An approval is bound to the person, server, tool and exact arguments. It runs the call once and must be used within an hour of being granted (configurable); a request waits up to 24 hours for a decision. The tool-call audit entry names the approval it used.
 - **Once or always.** Approvers choose Approve once (this call, with exactly these arguments), Always allow for this person, or Always allow for everyone (which needs Manage approvals). A standing approval covers the tool on that server whatever its arguments, lasts until revoked under Policy → Standing approvals, and every call it covers is still assessed, recorded in History as covered, and audited. Requesters' own confirmations are always once.
@@ -268,6 +268,8 @@ docker compose up --build
 
 `Neti:Auth:Issuer` is required and must be https unless it is a loopback address; startup fails otherwise.
 
+Neti also reads a `.env` file at startup, from its working directory or the nearest parent folder that has one, for any setting not already in the environment. Running Neti from inside a checkout therefore picks up the checkout's `.env`; to test a clean install, start it from a folder outside the checkout or set every setting explicitly.
+
 ## Build
 
 ```bash
@@ -275,6 +277,8 @@ dotnet build Neti.slnx
 ```
 
 Analyzers run at `All` with warnings as errors, and package versions are central (`Directory.Packages.props`) with lock files.
+
+Restart a running Neti after rebuilding: the build replaces the compressed copies of the admin's stylesheets and scripts that the running process indexed at startup, so browsers get a 404 for them and the admin looks unstyled until it restarts.
 
 ## License
 

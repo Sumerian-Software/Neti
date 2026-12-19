@@ -1,9 +1,10 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Neti.Modules.Approvals.Contracts;
+using Neti.Modules.Approvals.Notifications;
+using Neti.Web;
 
 namespace Neti.Modules.Approvals;
 
@@ -74,27 +75,15 @@ internal sealed record ApprovalNotice(
         return text.ToString();
     }
 
-    public string Html() {
-        static string E(string value) => WebUtility.HtmlEncode(value);
-        var html = new StringBuilder("<!DOCTYPE html><html><body style=\"font-family:Segoe UI,Arial,sans-serif;font-size:14px\">");
-        if (IsTest) {
-            html.Append("<p><strong>This is a test notification from Neti. No call is waiting for approval.</strong></p>");
-        }
-        html.Append("<p>");
-        if (ApproveUrl is not null && DenyUrl is not null) {
-            html.Append("<a href=\"").Append(E(ApproveUrl.ToString())).Append("\">Approve</a> &middot; <a href=\"").Append(E(DenyUrl.ToString()))
-                .Append("\">Deny</a> &middot; ");
-        }
-        html.Append("<a href=\"").Append(E(ReviewUrl.ToString())).Append("\">Review in Neti</a></p>")
-            .Append("<p style=\"color:#555\">Approve and Deny open Neti, which checks it's you and asks you to confirm.</p>");
-        html.Append("<p>").Append(E(Summary)).Append("</p><table cellpadding=\"4\">");
-        foreach (var (label, value) in Facts) {
-            html.Append("<tr><td><strong>").Append(E(label)).Append("</strong></td><td>").Append(E(value)).Append("</td></tr>");
-        }
-        html.Append("</table><p><strong>Arguments</strong></p><pre style=\"background:#f4f4f4;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all\">")
-            .Append(E(ShortArguments)).Append("</pre></body></html>");
-        return html.ToString();
-    }
+    public Task<string> HtmlAsync(IServiceProvider services) => ComponentHtml.RenderAsync<ApprovalEmail>(services, new Dictionary<string, object?> {
+        [nameof(ApprovalEmail.IsTest)] = IsTest,
+        [nameof(ApprovalEmail.ApproveUrl)] = ApproveUrl is not null && DenyUrl is not null ? ApproveUrl.ToString() : null,
+        [nameof(ApprovalEmail.DenyUrl)] = ApproveUrl is not null && DenyUrl is not null ? DenyUrl.ToString() : null,
+        [nameof(ApprovalEmail.ReviewUrl)] = ReviewUrl.ToString(),
+        [nameof(ApprovalEmail.Summary)] = Summary,
+        [nameof(ApprovalEmail.Facts)] = Facts,
+        [nameof(ApprovalEmail.Arguments)] = ShortArguments,
+    });
 
     public byte[] WebhookJson() {
         using var stream = new MemoryStream();

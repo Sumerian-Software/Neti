@@ -28,7 +28,7 @@ public static class ConfirmApprovalHandler {
             if (command.Confirm && CheckToolCallHandler.TierFor(settings, rules.GetValueOrDefault((record.ServerId, record.Tool)), record.Risk) > ApprovalTier.Requester) {
                 return ApprovalResult.Fail("This call now needs someone else's approval. Run it again to ask for one.");
             }
-            var state = command.Confirm ? ApprovalState.Approved : ApprovalState.Denied;
+            var state = command.Confirm ? ApprovalState.Approved : ApprovalState.Withdrawn;
             var expires = command.Confirm ? now.AddHours(settings.UseHours) : record.ExpiresAt;
             var changed = await db.Approvals.Where(a => a.Id == record.Id && a.State == ApprovalState.Pending && a.ExpiresAt > now)
                 .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, state).SetProperty(a => a.ExpiresAt, expires).SetProperty(a => a.DecidedBy, command.Subject)

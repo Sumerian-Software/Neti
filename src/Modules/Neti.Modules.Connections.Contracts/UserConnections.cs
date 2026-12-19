@@ -1,7 +1,6 @@
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 using Neti.Abstractions.Security;
-using Neti.Modules.Registry.Contracts;
 
 namespace Neti.Modules.Connections.Contracts;
 
@@ -33,10 +32,10 @@ public sealed record UserConnectionChanged(string Subject, Guid ServerId) : IBro
 /// The access token to send a server on a person's behalf. <c>Rejected</c> is a token the server just refused, so a fresh
 /// one is fetched. Replies <see cref="UpstreamAccess"/>.
 /// </summary>
-public sealed record GetUpstreamAccess(string Subject, McpServerInfo Server, string? Rejected);
+public sealed record GetUpstreamAccess(string Subject, Guid ServerId, string? Rejected);
 
 /// <summary>Where a person connects their own account to a server. Replies <see cref="ConnectLink"/>.</summary>
-public sealed record GetConnectLink(McpServerInfo Server);
+public sealed record GetConnectLink(Guid ServerId);
 
 /// <summary>Where a person connects their account to a server.</summary>
 public sealed record ConnectLink(Uri Url);

@@ -37,13 +37,15 @@ public sealed class NotificationSender {
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     private readonly IHttpClientFactory _http;
+    private readonly IServiceProvider _services;
     private readonly ISecretProtector _protector;
     private readonly TimeProvider _time;
     private readonly bool _allowPrivateSmtpHost;
     private readonly ConcurrentDictionary<Guid, GraphToken> _graphTokens = new();
 
-    internal NotificationSender(IHttpClientFactory http, ISecretProtector protector, TimeProvider time, bool allowPrivateSmtpHost) {
+    internal NotificationSender(IHttpClientFactory http, IServiceProvider services, ISecretProtector protector, TimeProvider time, bool allowPrivateSmtpHost) {
         _http = http;
+        _services = services;
         _protector = protector;
         _time = time;
         _allowPrivateSmtpHost = allowPrivateSmtpHost;
@@ -94,7 +96,7 @@ public sealed class NotificationSender {
             message.To.Add(MailboxAddress.Parse(to));
         }
         message.Subject = notice.Title;
-        message.Body = new BodyBuilder { TextBody = notice.PlainText(), HtmlBody = notice.Html() }.ToMessageBody();
+        message.Body = new BodyBuilder { TextBody = notice.PlainText(), HtmlBody = await notice.HtmlAsync(_services).ConfigureAwait(false) }.ToMessageBody();
 
         using var smtp = new SmtpClient { Timeout = (int)Timeout.TotalMilliseconds };
         var security = s[ChannelRules.Security] switch {
@@ -144,7 +146,7 @@ public sealed class NotificationSender {
         using var request = new HttpRequestMessage(HttpMethod.Post,
             new Uri($"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(s[ChannelRules.Sender])}/sendMail"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Content = new ByteArrayContent(GraphMessage(s, notice));
+        request.Content = new ByteArrayContent(GraphMessage(s, notice, await notice.HtmlAsync(_services).ConfigureAwait(false)));
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
         using var sent = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!sent.IsSuccessStatusCode) {
@@ -193,7 +195,7 @@ public sealed class NotificationSender {
         return (token, false);
     }
 
-    private static byte[] GraphMessage(Dictionary<string, string> s, ApprovalNotice notice) {
+    private static byte[] GraphMessage(Dictionary<string, string> s, ApprovalNotice notice, string html) {
         using var stream = new MemoryStream();
         using (var w = new Utf8JsonWriter(stream)) {
             w.WriteStartObject();
@@ -201,7 +203,7 @@ public sealed class NotificationSender {
             w.WriteString("subject", notice.Title);
             w.WriteStartObject("body");
             w.WriteString("contentType", "HTML");
-            w.WriteString("content", notice.Html());
+            w.WriteString("content", html);
             w.WriteEndObject();
             w.WriteStartArray("toRecipients");
             foreach (var to in ChannelRules.Addresses(s[ChannelRules.To])) {

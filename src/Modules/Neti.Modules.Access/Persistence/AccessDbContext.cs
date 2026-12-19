@@ -95,6 +95,11 @@ internal sealed class SetupRecord {
     public List<string> Acknowledged { get; set; } = [];
 
     public DateTimeOffset? DismissedAt { get; set; }
+
+    /// <summary>When owners last changed; written so changes to owners conflict with each other and with claiming.</summary>
+    public DateTimeOffset? OwnersChangedAt { get; set; }
+
+    public uint Version { get; set; }
 }
 
 internal sealed class ServerAccessRecord {
@@ -205,6 +210,8 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             e.Property(x => x.LastFailedAt).HasColumnName("last_failed_at");
             e.PrimitiveCollection(x => x.Acknowledged).HasColumnName("acknowledged");
             e.Property(x => x.DismissedAt).HasColumnName("dismissed_at");
+            e.Property(x => x.OwnersChangedAt).HasColumnName("owners_changed_at");
+            e.Property(x => x.Version).IsRowVersion();
         });
         modelBuilder.Entity<OwnerRecord>(e => {
             e.ToTable("owners");
