@@ -104,9 +104,7 @@ internal static class NetiTools {
         var subject = user?.FindFirst(NetiClaims.Subject)?.Value;
         var held = subject is null ? null : await services.GetRequiredService<AccessClient>().ForAsync(subject, ct).ConfigureAwait(false);
         if (tool is null || held is null || !held.Has(tool.Permission)) {
-            if (tool is not null) {
-                ToolCallAudit.Deny("permission_missing");
-            }
+            ToolCallAudit.Deny(tool is null ? ToolCallAudit.UnknownTool : "permission_missing");
             return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
         }
         try {

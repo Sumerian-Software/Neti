@@ -36,7 +36,7 @@
             @if (_groups is null) {
                 <MudProgressLinear Indeterminate="true" />
             } else if (_groups.Count == 0) {
-                <MudText Typo="Typo.body2" Class="pa-4">No groups yet. Every server is open to everyone who can sign in until you add one and limit a server to it.</MudText>
+                <MudText Typo="Typo.body2" Class="pa-4">No groups yet. A server is open to nobody until you choose who can use it: everyone who can sign in, or the groups you add here.</MudText>
             } else {
                 <MudTable Class="neti-stack-cards" Items="_groups" Dense="true" Elevation="0" Hover="true">
                     <HeaderContent>

@@ -21,6 +21,17 @@ public static class AccessQueryHandler {
         new(await directory.ListToolsAsync(query.ServerId, cancellationToken).ConfigureAwait(false));
 
     /// <summary>Wolverine handler.</summary>
+    public static async Task<UsableServers> Handle(GetUsableServers query, IAccessPolicy policy, CancellationToken cancellationToken) {
+        var usable = new List<Guid>();
+        foreach (var id in query.ServerIds.Distinct()) {
+            if (await policy.CanUseServerAsync(query.Subject, id, cancellationToken).ConfigureAwait(false)) {
+                usable.Add(id);
+            }
+        }
+        return new(usable);
+    }
+
+    /// <summary>Wolverine handler.</summary>
     public static async Task<PersonPermissions> Handle(GetPermissions query, IPermissions permissions, CancellationToken cancellationToken) =>
         await permissions.ForAsync(query.Subject, cancellationToken).ConfigureAwait(false);
 

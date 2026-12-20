@@ -79,6 +79,7 @@ internal static class LeanTools {
         IList<Tool> catalog, CallToolRequestParams request, bool writeAllowed) {
         var name = Text(request.Arguments, "name");
         if (catalog.FirstOrDefault(t => t.Name == name) is not { } tool) {
+            ToolCallAudit.Deny(ToolCallAudit.UnknownTool);
             return (null, ConnectTools.Error($"No tool is named \"{name}\". Use search_tools to find one."));
         }
         if (!writeAllowed && !ReadOnly(tool)) {

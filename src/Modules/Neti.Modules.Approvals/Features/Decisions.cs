@@ -109,6 +109,9 @@ public static class DecideApprovalHandler {
         if (!command.Approve && string.IsNullOrWhiteSpace(command.Comment)) {
             return Refuse(audit, "Say why you're denying it; the requester is shown your reason.", target);
         }
+        if (command.Approve && command.Scope != ApprovalScope.Once && string.IsNullOrWhiteSpace(command.Comment)) {
+            return Refuse(audit, "Say why this can run without asking; it's recorded with the approval.", target);
+        }
         var (settings, _) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var state = command.Approve ? ApprovalState.Approved : ApprovalState.Denied;
         var comment = string.IsNullOrWhiteSpace(command.Comment) ? null : command.Comment.Trim();
@@ -304,7 +307,7 @@ public static class RevokeStandingApprovalHandler {
 
 /// <summary>Takes back a denial its approver made moments ago, so the request waits for a decision again.</summary>
 public static class ReopenApprovalHandler {
-    private static readonly TimeSpan Window = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
 
     /// <summary>Wolverine handler.</summary>
     public static async Task<ApprovalResult> Handle(

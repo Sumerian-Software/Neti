@@ -6,7 +6,7 @@ Neti's defaults favour getting started: run the container, point it at an identi
 
 These hold at every level and can't be switched off:
 
-- **Every call has an identity.** People sign in through your identity provider. A machine client exists only if you configure one under `Neti:Auth:Clients`, and only a hash of its secret is kept.
+- **Every call has an identity.** People sign in through your identity provider; Neti has no machine clients or API keys of its own.
 - **OAuth 2.1 for clients.** PKCE is required, redirect URIs must match exactly, authorization codes are single use, refresh tokens rotate on every use and a replayed one revokes the whole family.
 - **Least access by default.** A new MCP server is open to nobody until an administrator chooses who can use it; individual tools can be switched off or retired.
 - **Approvals and prompt security.** High-impact calls can be held for a second person, and tool arguments, results and descriptions are scanned for prompt injection.
@@ -37,7 +37,7 @@ Hosted connectors need Neti reachable from the vendor's servers, so a gateway th
 | Admin interface | internet | your networks | your networks | your networks |
 | Effort | lowest | configuration | configuration and network rules | network design |
 
-Set `Neti:Security:Level` to `Open`, `Standard`, `Hardened` or `Private` to say which level you're aiming for. At Hardened and Private, it also sets the token and session lifetimes in [Level 3](#level-3-hardened) as defaults; any of those settings made anywhere else still wins. The admin dashboard shows owners a **Security posture** panel that checks every item Neti can see for itself against the chosen level, and the next level up, with a link to fix each. Without a level, it checks Open. Items outside Neti, such as conditional access, your reverse proxy and your container, aren't in the panel; use the checklists below for those.
+Set `Neti:Security:Level` to `Open`, `Standard`, `Hardened` or `Private` to say which level you're aiming for. At Hardened and Private, it also sets the token and session lifetimes in [Level 3](#level-3-hardened) as defaults; any of those settings made anywhere else still wins. The admin dashboard shows owners a **Security posture** panel that checks every item Neti can see for itself against the chosen level, and the next level up. Items you change in the admin link to the page that changes them; the rest name the setting. Without a level, it checks Open. Items outside Neti, such as conditional access, your reverse proxy and your container, aren't in the panel; use the checklists below for those.
 
 ## Level 1: Open
 
@@ -85,7 +85,7 @@ Narrows who can reach Neti and how long access lasts, while keeping hosted conne
 **Network**
 - [ ] Split by surface, at the proxy or with Neti's own allowlists (see [Network allowlists](#network-allowlists) and [Surfaces](#surfaces)):
   - the machine endpoints (`/mcp`, `/token`, `/revoke`, `/register`, `/.well-known/*`) answer only the address ranges your AI vendors publish, plus your networks for local clients;
-  - the browser pages (`/authorize/*`, `/account/*`, `/admin/*`) answer only your networks.
+  - the browser pages (`/authorize/*`, `/account/*`, `/admin/*`, and the admin's `/_blazor`, `/_framework/*` and `/_content/*`) answer only your networks.
 - [ ] Neti's outbound traffic is limited to what it needs: your identity provider, your MCP servers and their authorization servers, notification and audit endpoints, Postgres and Redis.
 
 **Sessions and tokens** (all under `Neti:Auth`)
@@ -97,7 +97,6 @@ Narrows who can reach Neti and how long access lasts, while keeping hosted conne
 - [ ] `ConsentLifetime`: 30 days (default 90 days).
 
 **Clients**
-- [ ] No machine (`client_credentials`) clients unless you need them; give each its own `Subject` so its actions are attributable, and limit it to the servers it needs.
 - [ ] Prefer pinned clients under `Neti:Auth:Clients`, or client metadata documents limited to your vendors' hosts (`ClientMetadataDocuments:AllowedHosts`).
 - [ ] If dynamic registration is on, allow only your vendors' redirect URIs (`Registration:AllowedRedirectUris`), or require `Registration:InitialAccessToken`, and leave `Registration:AllowLoopbackRedirects` off unless people use local clients.
 
@@ -132,8 +131,10 @@ Neti can refuse requests from outside allowed address ranges itself, so the Hard
 | Setting | Surface |
 |---|---|
 | `Neti:Network:Clients:AllowedNetworks` | what AI clients call: `/mcp`, `/token`, `/revoke`, `/register`, `/.well-known/*` |
-| `Neti:Network:Browser:AllowedNetworks` | what browsers open: sign-in and consent, `/account/*`, approval links, identity provider callbacks |
-| `Neti:Network:Admin:AllowedNetworks` | `/admin/*` |
+| `Neti:Network:Browser:AllowedNetworks` | what browsers open: sign-in and consent, `/account/*`, approval links, identity provider callbacks, and the admin's live connection and scripts (`/_blazor`, `/_framework/*`, `/_content/*`) |
+| `Neti:Network:Admin:AllowedNetworks` | `/admin/*` pages |
+
+The admin's pages are under `/admin`, but once loaded they talk to Neti over `/_blazor` and load scripts from `/_framework` and `/_content`, which fall under the Browser list. Keeping the admin to your networks with the Admin list alone therefore still leaves those paths open to whoever the Browser list allows; they're useless without an admin sign-in, but list your networks under Browser too if that matters.
 
 `/health` and `/ready` are always answered. A refused request gets a 403 and is audited as `network.refused`, at most once a minute per address and surface. Neti checks the address after applying `Neti:ForwardedHeaders`, so behind a proxy, list the proxy there or every request appears to come from it. An entry that isn't a valid CIDR range stops Neti at startup.
 
@@ -158,7 +159,7 @@ Each needs the Access: Manage access permission and is audited. If you act on yo
 
 ## Surfaces
 
-Use this to write proxy rules for the Hardened level.
+Use this to write proxy rules for the Hardened level. A proxy that passes only `/admin*` to administrators breaks the admin: its pages load, but nothing on them responds, because the live connection under `/_blazor` is refused.
 
 | Paths | Called by | Purpose |
 |---|---|---|
@@ -167,7 +168,9 @@ Use this to write proxy rules for the Hardened level.
 | `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` | AI clients | OAuth discovery |
 | `/authorize`, `/authorize/*` | the person's browser | sign-in and consent for an AI client |
 | `/account/*` | the person's browser | sign-in, connecting accounts at backend servers, approval status pages |
-| `/admin/*` | administrators' browsers | the admin interface, including its live connection |
+| `/admin/*` | administrators' browsers | the admin interface's pages |
+| `/_blazor`, `/_framework/*`, `/_content/*` | administrators' browsers | the admin interface's live connection and scripts |
+| `/signin/*` | the person's browser | identity provider callbacks |
 | `/health`, `/ready` | your load balancer or orchestrator | health checks |
 
 ## Settings reference
@@ -199,6 +202,7 @@ Durations are written as `hh:mm:ss` or `d.hh:mm:ss`, for example `00:15:00` for 
 | `Neti:Gateway:RequestsPerMinute` | 600 per person | lower if your people make few calls |
 | `Neti:Secrets:Keys` | required for secrets | from a secrets manager, rotated yearly |
 | `Neti:Audit:RetentionDays` | 0 (keep forever) | your retention policy, at least 30 |
+| `Neti:Audit:AllowPrivateDestinations` | off | on only for an internal collector |
 | `Neti:Approvals:AllowPrivateNotificationTargets` | off | off |
 | `Neti:Approvals:AllowPrivateSmtpHost` | off | on only for an internal mail relay |
 | `Neti:Connections:AllowPrivateAuthorizationServers` | off | off |

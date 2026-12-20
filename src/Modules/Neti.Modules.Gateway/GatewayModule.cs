@@ -109,6 +109,7 @@ public sealed class GatewayModule : INetiModule {
                         ToolCallAudit.Target(real.Name);
                         return await RealCallAsync(context, real, ct).ConfigureAwait(false);
                     default:
+                        ToolCallAudit.Deny(ToolCallAudit.UnknownTool);
                         return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
                 }
             })

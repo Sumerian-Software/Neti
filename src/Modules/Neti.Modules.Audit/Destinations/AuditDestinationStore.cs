@@ -7,11 +7,14 @@ namespace Neti.Modules.Audit;
 public sealed class AuditDestinationStore {
     private readonly IDbContextFactory<AuditDbContext> _databases;
 
-    internal AuditDestinationStore(IDbContextFactory<AuditDbContext> databases, ISecretProtector protector, TimeProvider time) {
+    internal AuditDestinationStore(IDbContextFactory<AuditDbContext> databases, ISecretProtector protector, TimeProvider time, bool publicOnly) {
         _databases = databases;
         Protector = protector;
         Time = time;
+        PublicOnly = publicOnly;
     }
+
+    internal bool PublicOnly { get; }
 
     internal ISecretProtector Protector { get; }
 

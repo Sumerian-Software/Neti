@@ -18,6 +18,7 @@ public sealed partial class AuditDestinationSupervisor : BackgroundService {
     private readonly AuditMetrics _metrics;
     private readonly ISecretProtector _protector;
     private readonly TimeProvider _time;
+    private readonly bool _publicOnly;
     private readonly ILogger<AuditExportWorker> _workerLogger;
     private readonly ILogger<AuditDestinationSupervisor> _logger;
     private readonly SemaphoreSlim _changed = new(0);
@@ -25,12 +26,13 @@ public sealed partial class AuditDestinationSupervisor : BackgroundService {
 
     internal AuditDestinationSupervisor(
         IDbContextFactory<AuditDbContext> databases, AuditExportStore exportStore, AuditMetrics metrics, ISecretProtector protector,
-        TimeProvider time, ILogger<AuditExportWorker> workerLogger, ILogger<AuditDestinationSupervisor> logger) {
+        TimeProvider time, bool publicOnly, ILogger<AuditExportWorker> workerLogger, ILogger<AuditDestinationSupervisor> logger) {
         _databases = databases;
         _exportStore = exportStore;
         _metrics = metrics;
         _protector = protector;
         _time = time;
+        _publicOnly = publicOnly;
         _workerLogger = workerLogger;
         _logger = logger;
     }
@@ -85,7 +87,7 @@ public sealed partial class AuditDestinationSupervisor : BackgroundService {
             };
             var snapshot = record;
 #pragma warning disable CA2000 // Owned by _running and disposed in StopWorkerAsync.
-            var worker = new AuditExportWorker(options, () => DestinationRules.CreateExporter(snapshot, _protector, _time), _exportStore, _metrics, _time, _workerLogger);
+            var worker = new AuditExportWorker(options, () => DestinationRules.CreateExporter(snapshot, _protector, _time, _publicOnly), _exportStore, _metrics, _time, _workerLogger);
 #pragma warning restore CA2000
             await worker.StartAsync(ct).ConfigureAwait(false);
             _running[record.Id] = (record.Version, worker);

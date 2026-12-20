@@ -23,7 +23,7 @@ public static class TestAuditDestinationHandler {
         var test = new ExportedAuditEvent(ExportedAuditEvent.Type, 0, store.Time.GetUtcNow(), "audit.destination.test",
             nameof(AuditOutcome.Success), command.Actor.Subject, command.Actor.Name, null, record.Name, "Test event sent from the admin UI", null, null, AuditContext.ClientIp);
         try {
-            var exporter = DestinationRules.CreateExporter(record, store.Protector, store.Time);
+            var exporter = DestinationRules.CreateExporter(record, store.Protector, store.Time, store.PublicOnly);
             await using (exporter.ConfigureAwait(false)) {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(Timeout);

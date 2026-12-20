@@ -12,8 +12,10 @@ services:
       - ALL
     ports:
       - "127.0.0.1:8080:8080"
+    env_file: .env
     environment:
-      Neti__Auth__Issuer: ${NETI_ISSUER:-http://localhost:8080}
+      Neti__Secrets__Keys__0__Id: ${Neti__Secrets__Keys__0__Id:-k1}
+      Neti__Secrets__Keys__0__Key: ${Neti__Secrets__Keys__0__Key:?Set Neti__Secrets__Keys__0__Key in .env, generated with openssl rand -base64 32}
       ConnectionStrings__Redis: redis:6379
       ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
       LOG_FORMAT: ${LOG_FORMAT:-json}
@@ -26,10 +28,11 @@ services:
   migrate:
     image: neti:local
     command: ["migrate"]
+    env_file: .env
     environment:
-      LOG_FORMAT: ${LOG_FORMAT:-json}
-      Neti__Auth__Issuer: ${NETI_ISSUER:-http://localhost:8080}
+      ConnectionStrings__Redis: ""
       ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
     depends_on:
       postgres:
         condition: service_healthy

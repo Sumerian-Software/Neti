@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Neti.Abstractions.Web;
 
 namespace Neti.Modules.Audit;
 
@@ -23,7 +24,7 @@ internal sealed class OtlpExporter : IAuditExporter {
     private readonly bool _compress;
     private readonly X509Certificate2? _clientCertificate;
 
-    public OtlpExporter(OtlpExportOptions options) {
+    public OtlpExporter(OtlpExportOptions options, bool publicOnly) {
         _logsUri = OtlpEndpoint.Resolve(options) ?? throw new InvalidOperationException("No OTLP endpoint is configured.");
         _headers = OtlpEndpoint.Headers(options);
         _compress = options.Compression;
@@ -31,6 +32,10 @@ internal sealed class OtlpExporter : IAuditExporter {
 #pragma warning disable CA2000 // The HttpClient owns the handler and disposes it.
         var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
 #pragma warning restore CA2000
+        if (publicOnly) {
+            handler.UseProxy = false;
+            handler.ConnectCallback = PublicNetwork.ConnectPublicOnlyAsync;
+        }
         if (!string.IsNullOrEmpty(options.CaCertificatePath)) {
             var roots = new X509Certificate2Collection();
             roots.ImportFromPemFile(options.CaCertificatePath);

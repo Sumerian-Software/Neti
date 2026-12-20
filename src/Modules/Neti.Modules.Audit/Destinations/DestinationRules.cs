@@ -1,6 +1,9 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Neti.Abstractions.Security;
+using Neti.Abstractions.Web;
 using Neti.Modules.Audit.Contracts;
 
 namespace Neti.Modules.Audit;
@@ -61,6 +64,24 @@ internal static class DestinationRules {
         return null;
     }
 
+    /// <summary>Refuses a destination that resolves only to loopback or private addresses, unless those are allowed.</summary>
+    public static async Task<string?> PrivateTargetAsync(Uri url, bool publicOnly, CancellationToken cancellationToken) {
+        if (!publicOnly) {
+            return null;
+        }
+        IPAddress[] addresses;
+        try {
+            addresses = IPAddress.TryParse(url.IdnHost, out var literal)
+                ? [literal]
+                : await Dns.GetHostAddressesAsync(url.IdnHost, cancellationToken).ConfigureAwait(false);
+        } catch (SocketException) {
+            return $"{url.Host} can't be found. Check the address.";
+        }
+        return addresses.Any(PublicNetwork.IsPublic)
+            ? null
+            : "The destination isn't at a public address. Set Neti:Audit:AllowPrivateDestinations to send to an internal collector.";
+    }
+
     public static void Apply(AuditDestinationRecord record, AuditDestinationSettings s, ISecretProtector protector) {
         record.Name = s.Name.Trim();
         record.Type = s.Type;
@@ -81,7 +102,7 @@ internal static class DestinationRules {
     }
 
     /// <summary>The sender for a destination. Throws InvalidOperationException when its secrets can't be read.</summary>
-    public static IAuditExporter CreateExporter(AuditDestinationRecord record, ISecretProtector protector, TimeProvider time) {
+    public static IAuditExporter CreateExporter(AuditDestinationRecord record, ISecretProtector protector, TimeProvider time, bool publicOnly) {
         Dictionary<string, string> headers;
         string? secret;
         try {
@@ -93,8 +114,8 @@ internal static class DestinationRules {
             throw new InvalidOperationException($"The stored secrets of destination {record.Name} can't be read; enter them again.", ex);
         }
         IAuditExporter exporter = record.Type == AuditDestinationType.Webhook
-            ? new WebhookExporter(new Uri(record.Url), secret, headers, time)
-            : new OtlpExporter(Otlp(record.Url, headers));
+            ? new WebhookExporter(new Uri(record.Url), secret, headers, time, publicOnly)
+            : new OtlpExporter(Otlp(record.Url, headers), publicOnly);
         return record.Actions.Count == 0 ? exporter : new FilteringExporter(exporter, record.Actions);
     }
 

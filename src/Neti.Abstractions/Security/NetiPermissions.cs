@@ -42,7 +42,7 @@ public static class NetiPermissions {
         new(AuditDestinationsManage, "Audit", "Manage destinations", "Add, change, test and delete audit destinations."),
         new(SecurityRead, "Prompt security", "See prompt security", "See totals, modes, rules and scanner health."),
         new(SecurityDetectionsRead, "Prompt security", "Read detection excerpts", "Open detections and read their excerpts, which can contain client data."),
-        new(SecurityDetectionsTriage, "Prompt security", "Triage detections", "Mark detections confirmed, false positive or resolved."),
+        new(SecurityDetectionsTriage, "Prompt security", "Triage detections", "Mark detections reviewed or false positive, or reopen them."),
         new(SecuritySettingsManage, "Prompt security", "Change prompt security", "Change modes, rules, custom rules, exceptions and the fail mode."),
         new(ServersRead, "MCP servers", "See servers", "See servers, their health and their tools."),
         new(ServersManage, "MCP servers", "Manage servers", "Add, change, enable, disable and delete servers."),

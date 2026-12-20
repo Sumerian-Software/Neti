@@ -28,6 +28,7 @@ internal static class ConnectTools {
         if (tool == ConnectTool) {
             return Text($"{why} Open this link in a browser to connect, then try again: {url}");
         }
+        ToolCallAudit.Deny("connection_required");
         if (urlElicitation) {
             throw new UrlElicitationRequiredException($"{why} Connect your account, then retry.", [
                 new ElicitRequestParams {

@@ -14,6 +14,9 @@ public static class UpdateAuditDestinationHandler {
         if (DestinationRules.Invalid(command.Settings, store.Protector) is { } error) {
             return audit.Refuse(error);
         }
+        if (await DestinationRules.PrivateTargetAsync(command.Settings.Url, store.PublicOnly, cancellationToken).ConfigureAwait(false) is { } unreachable) {
+            return audit.Refuse(unreachable);
+        }
         var record = await db.Destinations.FirstOrDefaultAsync(d => d.Id == command.Id, cancellationToken).ConfigureAwait(false);
         if (record is null) {
             return audit.Refuse("That destination no longer exists.");

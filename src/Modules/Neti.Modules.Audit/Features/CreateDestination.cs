@@ -16,6 +16,9 @@ public static class CreateAuditDestinationHandler {
         if (DestinationRules.Invalid(command.Settings, store.Protector) is { } error) {
             return audit.Refuse(error);
         }
+        if (await DestinationRules.PrivateTargetAsync(command.Settings.Url, store.PublicOnly, cancellationToken).ConfigureAwait(false) is { } unreachable) {
+            return audit.Refuse(unreachable);
+        }
         var names = await db.Destinations.Select(d => d.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
         if (names.Count >= MaxDestinations) {
             return audit.Refuse($"Neti supports up to {MaxDestinations} destinations.");

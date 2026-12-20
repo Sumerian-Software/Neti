@@ -5,7 +5,7 @@ using Neti.Modules.Access.Contracts;
 
 namespace Neti.Modules.Access;
 
-/// <summary>Sets which groups may use a server; no groups opens it to everyone who can sign in.</summary>
+/// <summary>Sets who may use a server: nobody, everyone who can sign in, or members of the chosen groups.</summary>
 public static class SetServerGroupsHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<AccessResult> Handle(

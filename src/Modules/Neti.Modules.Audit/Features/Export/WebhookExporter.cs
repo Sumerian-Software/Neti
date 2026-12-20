@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Neti.Abstractions.Web;
 
 namespace Neti.Modules.Audit;
 
@@ -18,7 +19,7 @@ internal sealed class WebhookExporter : IAuditExporter {
     private readonly IReadOnlyDictionary<string, string> _headers;
     private readonly TimeProvider _time;
 
-    public WebhookExporter(Uri url, string? secret, IReadOnlyDictionary<string, string> headers, TimeProvider time) {
+    public WebhookExporter(Uri url, string? secret, IReadOnlyDictionary<string, string> headers, TimeProvider time, bool publicOnly) {
         _url = url;
         _secret = string.IsNullOrEmpty(secret) ? null : Encoding.UTF8.GetBytes(secret);
         _headers = headers;
@@ -26,6 +27,10 @@ internal sealed class WebhookExporter : IAuditExporter {
 #pragma warning disable CA2000 // The HttpClient owns the handler and disposes it.
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
 #pragma warning restore CA2000
+        if (publicOnly) {
+            handler.UseProxy = false;
+            handler.ConnectCallback = PublicNetwork.ConnectPublicOnlyAsync;
+        }
         _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         Destination = url.GetLeftPart(UriPartial.Path);
     }

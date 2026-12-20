@@ -24,9 +24,14 @@ internal static class ContentScanning {
             return (arguments, null);
         }
         var verdict = await scanner.ScanAsync(Request(ScanPoint.ToolArguments, server, tool, ToJson(arguments), caller), ct).ConfigureAwait(false);
+        if (verdict.Outcome == ScanAction.Redact && TryParseObject(verdict.Content) is { } redacted) {
+            return (redacted, null);
+        }
+        if (verdict.Outcome is ScanAction.Block or ScanAction.Redact) {
+            ToolCallAudit.Deny(ToolCallAudit.PromptSecurityBlocked);
+        }
         return verdict.Outcome switch {
             ScanAction.Block => (null, ConnectTools.Error(verdict.Message ?? "Neti prompt security blocked this call.")),
-            ScanAction.Redact when TryParseObject(verdict.Content) is { } redacted => (redacted, null),
             ScanAction.Redact => (null, ConnectTools.Error("Neti prompt security could not redact the arguments, so the call was refused.")),
             _ => (arguments, null),
         };
@@ -38,6 +43,7 @@ internal static class ContentScanning {
         foreach (var block in result.Content.OfType<TextContentBlock>()) {
             var verdict = await scanner.ScanAsync(Request(ScanPoint.ToolResult, server, tool, block.Text, caller), ct).ConfigureAwait(false);
             if (verdict.Outcome == ScanAction.Block) {
+                ToolCallAudit.Deny(ToolCallAudit.PromptSecurityResultBlocked);
                 return ConnectTools.Error(verdict.Message ?? "Neti prompt security blocked this result.");
             }
             block.Text = verdict.Content;
@@ -45,6 +51,7 @@ internal static class ContentScanning {
         if (result.StructuredContent is { } structured) {
             var verdict = await scanner.ScanAsync(Request(ScanPoint.ToolResult, server, tool, structured.GetRawText(), caller), ct).ConfigureAwait(false);
             if (verdict.Outcome == ScanAction.Block) {
+                ToolCallAudit.Deny(ToolCallAudit.PromptSecurityResultBlocked);
                 return ConnectTools.Error(verdict.Message ?? "Neti prompt security blocked this result.");
             }
             if (verdict.Outcome == ScanAction.Redact) {
@@ -52,6 +59,7 @@ internal static class ContentScanning {
                     using var document = JsonDocument.Parse(verdict.Content);
                     result.StructuredContent = document.RootElement.Clone();
                 } catch (JsonException) {
+                    ToolCallAudit.Deny(ToolCallAudit.PromptSecurityResultBlocked);
                     return ConnectTools.Error("Neti prompt security could not redact the result, so it was withheld.");
                 }
             }

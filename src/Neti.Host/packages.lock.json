@@ -749,6 +749,7 @@
         "type": "Project",
         "dependencies": {
           "Neti.Abstractions": "[0.0.0-dev, )",
+          "Neti.Modules.Access.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Connections.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )",
           "Neti.Persistence": "[0.0.0-dev, )",

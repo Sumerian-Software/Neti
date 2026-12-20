@@ -45,7 +45,7 @@ public enum ToolMode {
     Allowlist,
 }
 
-/// <summary>Who may use a server and which of its tools are offered. No groups means everyone who can sign in.</summary>
+/// <summary>Who may use a server and which of its tools are offered. Group ids apply only when the audience is Groups.</summary>
 public sealed record ServerAccessInfo(Guid ServerId, IReadOnlyList<Guid> GroupIds, ToolMode Mode, ServerAudience Audience);
 
 /// <summary>Who may use a server. A server nobody has chosen for yet is open to nobody.</summary>
@@ -122,7 +122,7 @@ public sealed record DeleteAccessGroup(Guid Id, AccessActor Actor) : IAuditedCom
     string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
-/// <summary>Set who may use a server; empty group ids open it to everyone.</summary>
+/// <summary>Set who may use a server: nobody, everyone who can sign in, or members of the given groups.</summary>
 public sealed record SetServerGroups(Guid ServerId, string ServerName, ServerAudience Audience, IReadOnlyList<Guid> GroupIds, AccessActor Actor) : IAuditedCommand {
     string IAuditedCommand.AuditAction => "access.server.groups";
 

@@ -39,12 +39,14 @@ public sealed class AuditModule : INetiModule {
         services.AddSingleton<IAuditExportStatus, AuditExportStatus>();
         services.AddHostedService<AuditRetention>();
         services.AddSingleton<IAuditDestinations, AuditDestinations>();
+        var destinationsPublicOnly = !configuration.GetValue<bool>($"{AuditOptions.Section}:{nameof(AuditOptions.AllowPrivateDestinations)}");
         services.AddSingleton(sp => new AuditDestinationStore(
-            sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(),
+            destinationsPublicOnly));
         services.AddSingleton(sp => new AuditDestinationSupervisor(
             sp.GetRequiredService<IDbContextFactory<AuditDbContext>>(), sp.GetRequiredService<AuditExportStore>(),
             sp.GetRequiredService<AuditMetrics>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<AuditExportWorker>>(), sp.GetRequiredService<ILogger<AuditDestinationSupervisor>>()));
+            destinationsPublicOnly, sp.GetRequiredService<ILogger<AuditExportWorker>>(), sp.GetRequiredService<ILogger<AuditDestinationSupervisor>>()));
         services.AddHostedService(sp => sp.GetRequiredService<AuditDestinationSupervisor>());
         var exports = configuration.GetSection(AuditOptions.Section).Get<AuditOptions>()?.Exports ?? [];
         foreach (var export in exports.Where(e => e.Enabled)) {
@@ -59,7 +61,7 @@ public sealed class AuditModule : INetiModule {
     }
 
     private static IAuditExporter CreateExporter(AuditExportOptions export, TimeProvider time) => export.Type switch {
-        ExportTypes.Otlp => new OtlpExporter(export.Otlp),
+        ExportTypes.Otlp => new OtlpExporter(export.Otlp, publicOnly: false),
         ExportTypes.File => new FileExporter(export.File, time),
         _ => new StdoutExporter(export.Stdout),
     };

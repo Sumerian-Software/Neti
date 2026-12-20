@@ -21,6 +21,7 @@ internal static partial class CallTool {
         var servers = await sessions.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var separator = request.Name.IndexOf(McpServerNames.ToolSeparator, StringComparison.Ordinal);
         if (separator <= 0 || !servers.TryGetValue(request.Name[..separator], out var server)) {
+            ToolCallAudit.Deny(ToolCallAudit.UnknownTool);
             return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
         }
         var forwarded = new CallToolRequestParams {
@@ -45,6 +46,7 @@ internal static partial class CallTool {
         } else {
             subject = user?.FindFirst(NetiClaims.Subject)?.Value;
             if (subject is null) {
+                ToolCallAudit.Deny("user_required");
                 return ConnectTools.Error($"Tools of \"{info.Name}\" act as the signed-in user, and this session has none.");
             }
             UpstreamAccess access;
@@ -168,6 +170,13 @@ internal static class ToolCallAudit {
 
     public const string Rejected = "server_rejected";
 
+    public const string UnknownTool = "unknown_tool";
+
+    public const string PromptSecurityBlocked = "prompt_security_blocked";
+
+    /// <summary>The tool ran, but prompt security withheld its result.</summary>
+    public const string PromptSecurityResultBlocked = "prompt_security_result_blocked";
+
     /// <summary>Records why a failed call failed, when the server rather than the tool was at fault.</summary>
     public static void Failed(string reason) {
         if (Current.Value is { } note) {
@@ -219,6 +228,10 @@ internal static class ToolCallAudit {
                 return result;
             } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                 reason = "cancelled";
+                throw;
+            } catch (UrlElicitationRequiredException) when (denial.Reason is not null) {
+                outcome = AuditOutcome.Denied;
+                reason = denial.Reason;
                 throw;
             } catch (Exception ex) {
                 reason = $"{ex.GetType().Name}{(denial.Approval is null ? "" : $" ({denial.Approval})")}";

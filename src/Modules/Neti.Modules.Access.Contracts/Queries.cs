@@ -18,6 +18,12 @@ public sealed record ListServerAccess;
 /// <summary>Servers' access settings.</summary>
 public sealed record ServerAccessList(IReadOnlyList<ServerAccessInfo> Items);
 
+/// <summary>Which of these servers a person may use. Replies <see cref="UsableServers"/>.</summary>
+public sealed record GetUsableServers(string Subject, IReadOnlyList<Guid> ServerIds);
+
+/// <summary>The servers the person may use.</summary>
+public sealed record UsableServers(IReadOnlyList<Guid> ServerIds);
+
 /// <summary>The tools Neti has seen on a server. Replies <see cref="ServerTools"/>.</summary>
 public sealed record ListServerTools(Guid ServerId);
 
