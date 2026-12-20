@@ -9,11 +9,14 @@ namespace Neti.Web;
 public static class ComponentHtml {
     public static async Task<string> RenderAsync<TComponent>(IServiceProvider services, IReadOnlyDictionary<string, object?> parameters)
         where TComponent : IComponent {
-        var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
-        await using (renderer.ConfigureAwait(false)) {
-            return await renderer.Dispatcher.InvokeAsync(async () =>
-                (await renderer.RenderComponentAsync<TComponent>(ParameterView.FromDictionary(parameters.ToDictionary())).ConfigureAwait(false))
-                    .ToHtmlString()).ConfigureAwait(false);
+        var scope = services.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false)) {
+            var renderer = new HtmlRenderer(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<ILoggerFactory>());
+            await using (renderer.ConfigureAwait(false)) {
+                return await renderer.Dispatcher.InvokeAsync(async () =>
+                    (await renderer.RenderComponentAsync<TComponent>(ParameterView.FromDictionary(parameters.ToDictionary())).ConfigureAwait(false))
+                        .ToHtmlString()).ConfigureAwait(false);
+            }
         }
     }
 }

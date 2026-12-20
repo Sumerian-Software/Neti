@@ -99,6 +99,9 @@ internal static partial class CallTool {
                     + "The outcome is unknown: the tool may have finished, partly run or still be running. "
                     + "If it changes anything, check its effect before calling it again.");
             }
+        } catch (McpProtocolException ex) when (ex.ErrorCode is McpErrorCode.InvalidParams or McpErrorCode.InvalidRequest) {
+            ToolCallAudit.Failed(ToolCallAudit.Rejected);
+            return ConnectTools.Error($"Backend \"{info.Name}\" rejected \"{request.Name}\": {ex.Message}");
         } catch (Exception ex) when (ex is not OperationCanceledException and not McpException) {
             if (subject is not null) {
                 var access = await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false);
@@ -162,6 +165,8 @@ internal static class ToolCallAudit {
     public const string Unavailable = "server_unavailable";
 
     public const string TimedOut = "server_timeout";
+
+    public const string Rejected = "server_rejected";
 
     /// <summary>Records why a failed call failed, when the server rather than the tool was at fault.</summary>
     public static void Failed(string reason) {
