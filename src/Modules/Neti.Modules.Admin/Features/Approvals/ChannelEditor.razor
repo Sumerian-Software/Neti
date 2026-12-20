@@ -1,0 +1,304 @@
+@page "/admin/approvals/channels/new"
+@page "/admin/approvals/channels/{Id:guid}"
+@using System.Security.Cryptography
+@inject AdminSession Admin
+@inject ApprovalsClient Approvals
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>@(Channel is null ? "Add a notification channel" : Channel.Name) · Approvals · Neti admin</PageTitle>
+
+<MudLink Href="/admin/approvals?tab=notifications" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Approvals
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Approvals</MudText>
+    <NoAccess Permission="@NetiPermissions.ApprovalsManage" />
+} else if (Id is not null && Channel is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Channel not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Channel is null ? "Add a notification channel" : $"Edit {Channel.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="100" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Service desk leads." />
+        <MudSelect T="NotificationKind" @bind-Value="_kind" Label="Sends" Variant="Variant.Outlined" Class="mb-3"
+                   HelperText="@(Channel is { HasSecret: true } && _kind != Channel.Kind ? "Changing the kind removes the stored secret." : null)">
+            @foreach (var kind in Enum.GetValues<NotificationKind>()) {
+                <MudSelectItem Value="kind">@ApprovalView.Label(kind)</MudSelectItem>
+            }
+        </MudSelect>
+
+        @switch (_kind) {
+            case NotificationKind.Smtp:
+                <MudStack Row="true" Spacing="3">
+                    <MudTextField @bind-Value="_values[HostKey]" Label="SMTP host" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Placeholder="smtp.example.com" />
+                    <MudTextField @bind-Value="_values[PortKey]" Label="Port" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Style="max-width: 7rem" Placeholder="587" />
+                </MudStack>
+                <MudSelect T="string" @bind-Value="_values[SecurityKey]" Label="Security" Variant="Variant.Outlined" Class="mb-3">
+                    <MudSelectItem Value="@("starttls")">STARTTLS (usually port 587)</MudSelectItem>
+                    <MudSelectItem Value="@("tls")">TLS from the start (usually port 465)</MudSelectItem>
+                    <MudSelectItem Value="@("none")">None: only for a relay on a trusted network</MudSelectItem>
+                </MudSelect>
+                @if (_values[SecurityKey] == "none") {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                        Notices, with the tool's arguments and the approval links, are sent unencrypted. Use this only for a relay on a trusted network.
+                    </MudAlert>
+                }
+                <MudTextField @bind-Value="_values[UsernameKey]" Label="Username" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                              HelperText="Leave empty for a relay that doesn't sign in." />
+                <MudTextField @bind-Value="_secret" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-3"
+                              HelperText="@SecretHelp("A password is stored.")" />
+                <MudTextField @bind-Value="_values[FromKey]" Label="From" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Placeholder="neti@example.com" />
+                <MudTextField @bind-Value="_values[ToKey]" Label="To" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                              HelperText="Approvers' addresses, separated by commas." />
+                break;
+            case NotificationKind.Graph:
+                <MudTextField @bind-Value="_values[TenantKey]" Label="Tenant" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                              HelperText="The tenant ID, or its domain such as contoso.onmicrosoft.com." />
+                <MudTextField @bind-Value="_values[ClientIdKey]" Label="Application (client) ID" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" />
+                <MudTextField @bind-Value="_secret" Label="Client secret" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-3"
+                              HelperText="@SecretHelp("A client secret is stored.")" />
+                <MudTextField @bind-Value="_values[SenderKey]" Label="Sender mailbox" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Placeholder="neti@contoso.com" />
+                <MudTextField @bind-Value="_values[ToKey]" Label="To" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                              HelperText="Approvers' addresses, separated by commas." />
+                <MudText Typo="Typo.caption" Class="d-block mb-3">
+                    The app registration needs the Microsoft Graph <b>Mail.Send</b> application permission, with admin consent.
+                    Scope it to the sender mailbox in Exchange Online.
+                </MudText>
+                break;
+            case NotificationKind.Webhook:
+                <MudTextField @bind-Value="_values[UrlKey]" Label="URL" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Immediate="true"
+                              HelperText="@WebhookHelp" />
+                <MudText Typo="Typo.subtitle2" Class="mt-2">Signing secret</MudText>
+                @if (Channel is { HasSecret: true, Kind: NotificationKind.Webhook } && _secret is null && !_removeSecret) {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                        <MudText Typo="Typo.body2">A secret is stored.</MudText>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" OnClick="Generate">Replace</MudButton>
+                        <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => _removeSecret = true">Remove</MudButton>
+                    </MudStack>
+                    @if (!string.IsNullOrWhiteSpace(_values[UrlKey])) {
+                        <MudText Typo="Typo.caption" Class="d-block mb-2">
+                            The stored secret is only kept for the same address and path. For a different one, generate a new secret or remove it.
+                        </MudText>
+                    }
+                } else if (_secret is not null) {
+                    <MudTextField @bind-Value="_secret" Label="Secret" Variant="Variant.Outlined" Class="mb-1 neti-mono-input"
+                                  HelperText="16 to 256 characters. Copy it into the receiver now: it won't be shown again." />
+                    <MudStack Row="true" Class="mb-2">
+                        <MudButton Size="Size.Small" OnClick="Generate">Generate another</MudButton>
+                        <MudButton Size="Size.Small" OnClick="() => _secret = null">Don't sign</MudButton>
+                    </MudStack>
+                } else {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                        <MudText Typo="Typo.body2">@(_removeSecret ? "The secret will be removed; requests won't be signed." : "Requests won't be signed.")</MudText>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="Generate">Generate a secret</MudButton>
+                    </MudStack>
+                }
+                @if (_secret is null && (_removeSecret || Channel is not { HasSecret: true, Kind: NotificationKind.Webhook })) {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                        Without a signing secret the receiver can't tell a request came from Neti, so anyone who learns the URL can send fake ones.
+                    </MudAlert>
+                }
+                <MudText Typo="Typo.caption" Class="d-block mb-3">
+                    Signed requests carry <code>X-Neti-Timestamp</code> and <code>X-Neti-Signature: sha256=&lt;hex&gt;</code>, the HMAC-SHA256 of
+                    <code>&lt;timestamp&gt;.&lt;raw body&gt;</code> keyed with the secret. Compare it in constant time, reject timestamps more than
+                    5 minutes old, and ignore a notice whose <code>id</code> you've already handled.
+                </MudText>
+                break;
+            default:
+                <MudTextField @bind-Value="_values[UrlKey]" Label="Workflow URL" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                              Immediate="true" HelperText="@TeamsHelp" />
+                <MudText Typo="Typo.caption" Class="d-block mb-3">
+                    In Teams, open the channel's <b>Workflows</b>, create one from the template
+                    <b>“Post to a channel when a webhook request is received”</b> (trigger: <b>When a Teams webhook request is received</b>),
+                    and copy the URL it shows. Neti posts an Adaptive Card for each request.
+                </MudText>
+                break;
+        }
+
+        <MudCheckBox @bind-Value="_enabled" Label="Send notifications (untick to pause)" Color="Color.Primary" />
+
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@_error</MudAlert>
+        }
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the channel">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Channel is null ? "New channel" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/approvals?tab=notifications">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Channel is null ? "Add channel" : "Save channel")</MudButton>
+    </div>
+}
+
+@code {
+    private const string HostKey = "host";
+    private const string PortKey = "port";
+    private const string SecurityKey = "security";
+    private const string UsernameKey = "username";
+    private const string FromKey = "from";
+    private const string ToKey = "to";
+    private const string TenantKey = "tenant";
+    private const string ClientIdKey = "clientId";
+    private const string SenderKey = "sender";
+    private const string UrlKey = "url";
+
+    private static readonly Dictionary<NotificationKind, string[]> Keys = new() {
+        [NotificationKind.Smtp] = [HostKey, PortKey, SecurityKey, UsernameKey, FromKey, ToKey],
+        [NotificationKind.Graph] = [TenantKey, ClientIdKey, SenderKey, ToKey],
+        [NotificationKind.Webhook] = [UrlKey],
+        [NotificationKind.Teams] = [UrlKey],
+    };
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private NotificationChannelInfo? Channel;
+    private ApprovalActor Actor = default!;
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.ApprovalsManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _kind, _enabled, _secret, string.Join(",", _values.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")));
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    private readonly Dictionary<string, string?> _values = new(StringComparer.Ordinal) {
+        [HostKey] = null, [PortKey] = null, [SecurityKey] = "starttls", [UsernameKey] = null, [FromKey] = null, [ToKey] = null,
+        [TenantKey] = null, [ClientIdKey] = null, [SenderKey] = null, [UrlKey] = null,
+    };
+
+    private MudTextField<string>? _nameField;
+    private string _name = "";
+    private NotificationKind _kind = NotificationKind.Smtp;
+    private bool _enabled = true;
+    private string? _secret;
+    private bool _removeSecret;
+    private string? _nameError;
+    private string? _error;
+    private bool _saving;
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        Actor = new ApprovalActor(actor.Subject, actor.Name);
+        Channel = Id is { } id ? (await Approvals.ChannelsAsync(CancellationToken.None)).FirstOrDefault(c => c.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
+        if (Channel is { } c) {
+            _name = c.Name;
+            _kind = c.Kind;
+            _enabled = c.Enabled;
+            foreach (var (key, value) in c.Settings) {
+                if (_values.ContainsKey(key) && !(c.Kind == NotificationKind.Webhook && key == UrlKey)) {
+                    _values[key] = value;
+                }
+            }
+        }
+    }
+
+    private bool StoredSecret => Channel is { HasSecret: true } && Channel.Kind == _kind && SameTarget;
+
+    // Mirrors the server: a stored secret is dropped when it would go to a different server or account.
+    private bool SameTarget => _kind switch {
+        NotificationKind.Smtp => Same(HostKey, ignoreCase: true) && Same(PortKey, "587") && Same(SecurityKey, "starttls") && Same(UsernameKey),
+        NotificationKind.Graph => Same(TenantKey, ignoreCase: true) && Same(ClientIdKey, ignoreCase: true),
+        NotificationKind.Webhook => string.IsNullOrWhiteSpace(_values[UrlKey]),
+        _ => Address(_values[UrlKey]) is { } a && a == Address(StoredValue(UrlKey)),
+    };
+
+    private string? StoredValue(string key) => Channel is not null && Channel.Settings.TryGetValue(key, out var value) ? value : null;
+
+    private bool Same(string key, string fallback = "", bool ignoreCase = false) {
+        var now = _values[key]?.Trim() is { Length: > 0 } v ? v : fallback;
+        var before = StoredValue(key) is { Length: > 0 } s ? s : fallback;
+        return string.Equals(now, before, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private static string? Address(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Path) : null;
+
+    private string SecretHelp(string stored) => StoredSecret
+        ? $"{stored} Leave blank to keep it."
+        : Channel is { HasSecret: true } && Channel.Kind == _kind
+            ? "The server or account changed, so enter it again. Stored encrypted and never shown again."
+            : "Stored encrypted and never shown again.";
+
+    private string WebhookHelp => Channel is { Kind: NotificationKind.Webhook }
+        ? $"Stored: {StoredValue(UrlKey)}/… Only the address shows, since the rest can hold a key. Leave blank to keep it, or enter the full URL to replace it."
+        : "Each request is POSTed here as JSON. Use https.";
+
+    private string TeamsHelp => Channel is { Kind: NotificationKind.Teams, HasSecret: true }
+        ? StoredSecret || _values[UrlKey]?.Contains('?', StringComparison.Ordinal) == true
+            ? "Its sig= key is stored encrypted, so only the address shows here. Paste the full URL again to replace it."
+            : "This is a different workflow URL, so paste it in full, including its sig= parameter."
+        : "Paste the full URL, including its sig= parameter. Neti stores that key encrypted.";
+
+    private void Generate() {
+        _secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        _removeSecret = false;
+    }
+
+    private async Task SaveAsync() {
+        _error = null;
+        _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : null;
+        if (_nameError is not null) {
+            await _nameField!.FocusAsync();
+            return;
+        }
+        var settings = Keys[_kind].ToDictionary(k => k, k => _values[k]?.Trim() ?? "", StringComparer.Ordinal);
+        var secret = _kind switch {
+            NotificationKind.Teams => null,
+            NotificationKind.Webhook => _secret is { Length: > 0 } ? _secret.Trim() : _removeSecret ? "" : null,
+            _ => string.IsNullOrEmpty(_secret) ? null : _secret,
+        };
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(
+                new SaveNotificationChannel(Channel?.Id, new NotificationChannelDraft(_name.Trim(), _kind, _enabled, settings, secret), Actor));
+            if (result.Succeeded) {
+                _saved = Snapshot;
+                Snackbar.Add(Channel is null ? $"Added {_name.Trim()}. Use Test to check it arrives." : $"Saved {_name.Trim()}.", Severity.Success);
+                Nav.NavigateTo("/admin/approvals?tab=notifications");
+            } else {
+                _error = result.Error ?? "The change was refused.";
+            }
+        } catch (UnauthorizedAccessException) {
+            _error = $"Your roles don't include {NetiPermissions.ApprovalsManage}.";
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Channel is null ? "the new channel" : Channel.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
+        }
+    }
+}

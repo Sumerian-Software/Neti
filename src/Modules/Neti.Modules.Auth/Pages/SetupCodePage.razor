@@ -1,0 +1,27 @@
+<ServerPage Title="Set up Neti" Wide="true">
+    <SetupSteps Now="1" />
+    <form method="post" action="@FirstTimeSetup.Path/code">
+        <h1>Set up Neti</h1>
+        @if (MemoryMode) {
+            <MemoryNote />
+        }
+        <p>Neti has no owner yet. These steps connect your identity provider, decide who can sign in, and make you the owner. They take about five minutes.</p>
+        <p>When Neti started it printed a one-time setup code in its log, like <code>K7QM-2XRA-9DPE</code>. It proves you run this server, and lasts 24 hours.</p>
+        <p class="hint">Find it with <code>docker logs &lt;container&gt; | grep "setup code"</code> or <code>kubectl logs deploy/neti | grep "setup code"</code>. With several instances, only one prints it; check each.</p>
+        @if (Error is not null) {
+            <p class="error">@Error</p>
+        }
+        <FormToken />
+        <label for="setup_code">Setup code</label>
+        <input id="setup_code" name="setup_code" type="text" required autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="64" autofocus>
+        <button class="button" type="submit">Continue</button>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool MemoryMode { get; set; }
+}

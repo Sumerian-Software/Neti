@@ -1,0 +1,88 @@
+<ServerPage Title="@Title" Wide="true" RefreshSeconds="@(Waiting ? 20 : null)" Script="@Script">
+    <div data-state="@State" data-state-url="@StateUrl">
+        <p class="state state-@State.ToLowerInvariant()">@Title</p>
+        <h1>@Title: <code>@Tool</code></h1>
+        @if (Client is not null) {
+            <p>Client: <b>@Client</b></p>
+        }
+        <p>@Line</p>
+        @if (Note is not null) {
+            <p>@Note.Label: <b>@Note.Text</b></p>
+        }
+        <p><b>@Risk risk</b>: @(Reasons).</p>
+        @if (Waiting) {
+            <p>When it's approved, this page updates. Then ask your AI to run the same call again.</p>
+        }
+        @if (RequesterReason is not null) {
+            <p>Your reason: <b>@RequesterReason</b></p>
+        }
+        <details><summary>What you asked to run</summary><pre class="copy" tabindex="0"><Wrapped Text="@Arguments" /></pre></details>
+        @if (Waiting) {
+            <p>@(Notified ? "Approvers were notified." : "Nobody was notified automatically. Send an approver this link to review it:")</p>
+            @if (!Notified) {
+                <input id="review-link" class="copy" type="text" readonly aria-label="Review link for an approver" value="@ReviewUrl">
+                <div class="links"><button type="button" class="link tall" data-copy="review-link">Copy the link</button></div>
+            }
+            <p class="hint" id="approval-live" role="status" aria-live="polite">This page checks for a decision every 10 seconds.</p>
+            <details class="withdraw">
+                <summary>Withdraw the request…</summary>
+                <form method="post">
+                    <p>Nobody will be asked to approve it any more, and the call won't run. You can ask your AI to run it again later, which asks again.</p>
+                    <FormToken />
+                    <button class="button danger" type="submit" name="decision" value="withdraw">Withdraw it</button>
+                </form>
+            </details>
+        }
+    </div>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    /// <summary>The request's state as the page script reads it.</summary>
+    [Parameter, EditorRequired]
+    public string State { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string StateUrl { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Tool { get; set; } = "";
+
+    [Parameter]
+    public string? Client { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Line { get; set; } = "";
+
+    /// <summary>What the approver wrote, when they wrote something.</summary>
+    [Parameter]
+    public ApproverNote? Note { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Risk { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Reasons { get; set; } = "";
+
+    /// <summary>Still waiting for a decision: offers withdrawing, and the page keeps checking.</summary>
+    [Parameter]
+    public bool Waiting { get; set; }
+
+    [Parameter]
+    public string? RequesterReason { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Arguments { get; set; } = "";
+
+    /// <summary>Whether a channel told approvers; if not, the page offers the review link to send.</summary>
+    [Parameter]
+    public bool Notified { get; set; }
+
+    [Parameter]
+    public string ReviewUrl { get; set; } = "";
+
+    [Parameter]
+    public string? Script { get; set; }
+}

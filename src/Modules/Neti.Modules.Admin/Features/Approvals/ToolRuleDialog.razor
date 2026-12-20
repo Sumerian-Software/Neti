@@ -1,0 +1,119 @@
+@inject IMessageBus Bus
+@inject AccessDirectoryClient AccessDirectory
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">@(Editing is null ? "Add a tool rule" : $"Change the rule for {Editing.Server}__{Editing.Tool}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">A rule replaces the assessment for one tool: its calls always ask, or never do, whatever their arguments.</MudText>
+        <MudSelect T="McpServerInfo" Value="_server" ValueChanged="ServerChangedAsync" Label="Server" Variant="Variant.Outlined" Class="mb-3"
+                   ToStringFunc="s => s?.Name" Error="_serverError is not null" ErrorText="@_serverError">
+            @foreach (var server in Servers) {
+                <MudSelectItem Value="server"><code>@server.Name</code>@(server.DisplayName is null ? "" : $" · {server.DisplayName}")</MudSelectItem>
+            }
+        </MudSelect>
+        <MudAutocomplete @ref="_toolField" T="string" @bind-Value="_tool" Label="Tool" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                         SearchFunc="SearchAsync" CoerceValue="true" MaxItems="50" Disabled="_server is null"
+                         Error="_toolError is not null" ErrorText="@_toolError"
+                         HelperText="@(_tools.Count > 0 ? "Pick a tool the server lists, or type a name it doesn't list yet." : "The tool's name as the server publishes it, without the server prefix.")" />
+        <MudSelect T="ToolApprovalRule" @bind-Value="_rule" Label="Rule" Variant="Variant.Outlined" HelperText="@RuleHelp">
+            <MudSelectItem Value="ToolApprovalRule.AlwaysConfirm">@ApprovalView.Label(ToolApprovalRule.AlwaysConfirm)</MudSelectItem>
+            <MudSelectItem Value="ToolApprovalRule.AlwaysApprove">@ApprovalView.Label(ToolApprovalRule.AlwaysApprove)</MudSelectItem>
+            <MudSelectItem Value="ToolApprovalRule.Never">@ApprovalView.Label(ToolApprovalRule.Never)</MudSelectItem>
+        </MudSelect>
+        @if (Editing is null && Existing(_server, _tool) is { } existing) {
+            <MudText Typo="Typo.caption" Class="d-block mt-2 mud-warning-text">This tool already has a rule (@ApprovalView.Label(existing.Rule).ToLowerInvariant()); saving replaces it.</MudText>
+        }
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving" OnClick="SaveAsync">@(Editing is null ? "Add rule" : "Save rule")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<McpServerInfo> Servers { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<ToolRuleInfo> Rules { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public ApprovalActor Actor { get; set; } = default!;
+
+    [Parameter]
+    public ToolRuleInfo? Editing { get; set; }
+
+    protected override async Task OnInitializedAsync() {
+        if (Editing is not null && Servers.FirstOrDefault(s => s.Id == Editing.ServerId) is { } server) {
+            await ServerChangedAsync(server);
+            (_tool, _rule) = (Editing.Tool, Editing.Rule);
+        }
+    }
+
+    private McpServerInfo? _server;
+    private string? _tool;
+    private ToolApprovalRule _rule = ToolApprovalRule.AlwaysApprove;
+    private IReadOnlyList<string> _tools = [];
+    private MudAutocomplete<string>? _toolField;
+    private string? _serverError;
+    private string? _toolError;
+    private string? _error;
+    private bool _saving;
+
+    private string RuleHelp => _rule switch {
+        ToolApprovalRule.AlwaysConfirm => "Every call asks the person making it to confirm, with a button in their AI client.",
+        ToolApprovalRule.AlwaysApprove => "Every call waits until someone else with approvals.decide approves it.",
+        _ => "Calls run without asking, even when they look high impact. They're still audited.",
+    };
+
+    private ToolRuleInfo? Existing(McpServerInfo? server, string? tool) =>
+        server is null || string.IsNullOrWhiteSpace(tool) ? null
+            : Rules.FirstOrDefault(r => r.ServerId == server.Id && string.Equals(r.Tool, tool.Trim(), StringComparison.Ordinal));
+
+    private async Task ServerChangedAsync(McpServerInfo server) {
+        _server = server;
+        _serverError = null;
+        _tools = [.. (await AccessDirectory.ListToolsAsync(server.Id, CancellationToken.None)).Select(t => t.Name).Order(StringComparer.Ordinal)];
+    }
+
+    private Task<IEnumerable<string>> SearchAsync(string? text, CancellationToken cancellationToken) =>
+        Task.FromResult(string.IsNullOrWhiteSpace(text) ? _tools : _tools.Where(t => t.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private async Task SaveAsync() {
+        _error = null;
+        _serverError = _server is null ? "Choose a server." : null;
+        _toolError = string.IsNullOrWhiteSpace(_tool) ? "Enter the tool's name." : null;
+        if (_server is null) {
+            return;
+        }
+        if (_toolError is not null) {
+            await _toolField!.FocusAsync();
+            return;
+        }
+        var tool = _tool!.Trim();
+        if (tool.StartsWith(_server.Name + "__", StringComparison.Ordinal)) {
+            tool = tool[(_server.Name.Length + 2)..];
+        }
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(new SetToolApprovalRule(_server.Id, _server.Name, tool, _rule, Actor));
+            if (result.Succeeded) {
+                Dialog.Close(DialogResult.Ok($"{_server.Name}__{tool}"));
+            } else {
+                _error = result.Error ?? "The change was refused.";
+            }
+        } catch (UnauthorizedAccessException) {
+            _error = $"Your roles don't include {NetiPermissions.ApprovalsManage}.";
+        } finally {
+            _saving = false;
+        }
+    }
+}

@@ -1,0 +1,138 @@
+@inject SignInStoreClient Store
+@inject IMessageBus Bus
+@inject IJSRuntime Js
+@inject ISnackbar Snackbar
+@inject FreshSignIn Fresh
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(Provider is null ? $"Add {PresetName}" : $"Edit {Provider.DisplayName}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Row="true" Spacing="3">
+            <MudTextField @bind-Value="_display" Label="Name on the sign-in button" Variant="Variant.Outlined" Class="mb-3" MaxLength="100" Required="true" />
+            <MudTextField @bind-Value="_name" Label="Id" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" ReadOnly="Provider is not null" MaxLength="32"
+                          HelperText="Part of people's ids and the redirect URI; can't change later." />
+        </MudStack>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-3">
+            <MudText Typo="Typo.caption">Redirect URI to register:</MudText>
+            <code class="neti-copyable">@Redirect</code>
+            <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" aria-label="Copy the redirect URI" OnClick="CopyAsync" />
+        </MudStack>
+        @if (Preset != SignInPreset.Google) {
+            <MudTextField @bind-Value="_tenant" Label="@(Preset == SignInPreset.Entra ? "Directory (tenant) ID" : "Issuer URL")" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Required="true" />
+        }
+        <MudTextField @bind-Value="_clientId" Label="Client ID" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Required="true" />
+        <MudTextField @bind-Value="_secret" Label="Client secret" InputType="InputType.Password" Variant="Variant.Outlined" Class="mb-3"
+                      HelperText="@(Provider?.HasSecret == true ? "A secret is stored. Leave blank to keep it." : "Stored encrypted; never shown again.")" />
+        <MudTextField @bind-Value="_domains" Label="Only these email domains" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      HelperText="Comma-separated, e.g. yourmsp.com. Empty lets anyone at the provider in." />
+        <MudTextField @bind-Value="_claims" Label="And only people with these claims" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      Placeholder="groups = 0b6f2d6c-…" HelperText="One per line as claim = value; several values for one claim mean any of them." />
+        <MudCheckBox @bind-Value="_enabled" Label="On: show it on the sign-in page" Color="Color.Primary" />
+        <MudText Typo="Typo.caption" Class="d-block ml-8">To check it first, save it switched off and use <b>Test sign-in</b> on its row, then switch it on.</MudText>
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Provider is null ? "Add provider" : "Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public SignInProviderRecordInfo? Provider { get; set; }
+
+    [Parameter]
+    public SignInPreset Preset { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string> TakenNames { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public string ActorSubject { get; set; } = "";
+
+    [Parameter]
+    public string? ActorName { get; set; }
+
+    private string _display = "";
+    private string _name = "";
+    private string _tenant = "";
+    private string _clientId = "";
+    private string? _secret;
+    private string? _domains;
+    private string? _claims;
+    private bool _enabled = true;
+    private string? _error;
+    private bool _saving;
+
+    private string PresetName => Preset switch { SignInPreset.Entra => "Microsoft Entra ID", SignInPreset.Google => "Google Workspace", _ => "an OpenID Connect provider" };
+
+    private string _redirectBase = "";
+
+    private string Redirect => _redirectBase + (string.IsNullOrWhiteSpace(_name) ? "<id>" : _name);
+
+    protected override async Task OnInitializedAsync() {
+        _redirectBase = (await Store.RedirectUriAsync("", CancellationToken.None)).ToString();
+        if (Provider is { } p) {
+            (_display, _name, _tenant, _clientId, _enabled) = (p.DisplayName, p.Name, p.Tenant, p.ClientId, p.Enabled);
+            _domains = string.Join(", ", p.AllowedEmailDomains);
+            _claims = string.Join('\n', p.RequiredClaims.SelectMany(r => r.Values.Select(v => $"{r.Claim} = {v}")));
+        } else {
+            var stem = Preset switch { SignInPreset.Entra => "entra", SignInPreset.Google => "google", _ => "sso" };
+            _name = stem;
+            for (var i = 2; TakenNames.Contains(_name); i++) {
+                _name = $"{stem}{i}";
+            }
+            _display = Preset switch { SignInPreset.Entra => "Microsoft", SignInPreset.Google => "Google", _ => "Single sign-on" };
+        }
+    }
+
+    private async Task CopyAsync() {
+        try {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", Redirect);
+            Snackbar.Add("Copied the redirect URI.", Severity.Success);
+        } catch (JSException) {
+            Snackbar.Add("The browser didn't allow copying; select the URI and copy it.", Severity.Warning);
+        }
+    }
+
+    private async Task SaveAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing sign-in")) {
+            return;
+        }
+        _error = null;
+        var (rules, claimError) = ClaimLines.Parse(_claims);
+        if (claimError is not null) {
+            _error = claimError;
+            return;
+        }
+        var grouped = rules.GroupBy(r => r.Claim).Select(g => new SignInClaimRule(g.Key, [.. g.Select(r => r.Value)])).ToList();
+        var domains = (_domains ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _saving = true;
+        try {
+            if (await Store.CheckDiscoveryAsync(Preset, Preset == SignInPreset.Google ? "google" : _tenant, CancellationToken.None) is { } problem) {
+                _error = problem;
+                return;
+            }
+            var result = await Bus.InvokeAsync<SignInProviderResult>(new SaveSignInProvider(
+                new SignInProviderDraft(_name, _display, Preset, _tenant, _clientId, string.IsNullOrEmpty(_secret) ? null : _secret, domains, grouped, _enabled),
+                IsNew: Provider is null, ActorSubject, ActorName));
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            MudDialog.Close(DialogResult.Ok(_display.Trim()));
+        } finally {
+            _saving = false;
+        }
+    }
+}

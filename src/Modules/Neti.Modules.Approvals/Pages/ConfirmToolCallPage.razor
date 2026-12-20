@@ -1,0 +1,41 @@
+<ServerPage Title="Confirm a tool call" Wide="true">
+    <h1>Confirm @(Server)__@(Tool)</h1>
+    <p class="warn notice"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 21h20L12 3z" /><path d="M12 10v5" /><path d="M12 18h.01" /></svg><span>@(Reasons).</span></p>
+    @if (Client is not null) {
+        <p>Client: <b>@Client</b></p>
+    }
+    <p>Requested @(RequestedAt)@(ClientName is null ? "" : $" from {ClientName}"). Confirm it before @ExpiresAt; it runs once, with exactly these arguments:</p>
+    <pre class="copy"><Wrapped Text="@Arguments" /></pre>
+    <form method="post">
+        <FormToken />
+        <button class="button" type="submit" name="decision" value="confirm">Confirm and allow this call</button>
+        <div class="links"><button class="link tall" type="submit" name="decision" value="cancel">Cancel the call</button></div>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Server { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Tool { get; set; } = "";
+
+    /// <summary>Why the call needs confirming, as one sentence without its full stop.</summary>
+    [Parameter, EditorRequired]
+    public string Reasons { get; set; } = "";
+
+    [Parameter]
+    public string? Client { get; set; }
+
+    [Parameter]
+    public string? ClientName { get; set; }
+
+    [Parameter, EditorRequired]
+    public string RequestedAt { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string ExpiresAt { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Arguments { get; set; } = "";
+}

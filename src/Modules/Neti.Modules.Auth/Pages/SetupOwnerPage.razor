@@ -1,0 +1,42 @@
+<ServerPage Title="Become the owner" Wide="true">
+    <SetupSteps Now="5" />
+    <h1>Become Neti's owner</h1>
+    @if (MemoryMode) {
+        <MemoryNote />
+    }
+    <dl>
+        <dt>Owner</dt><dd>@OwnerName <span class="hint">(@Subject)</span></dd>
+        <dt>Signs in with</dt><dd>@DisplayName</dd>
+        <dt>Who can sign in</dt><dd>@if (Rules.Count == 0) {
+            <span class="warn">anyone with an account there</span>
+        } else {
+            <text>@(string.Join(" and ", Rules))</text>
+        }</dd>
+    </dl>
+    <form method="post" action="@FirstTimeSetup.Path/rules" class="links">
+        <FormToken /><button type="submit" class="link">Change who can sign in</button>
+        <button type="submit" class="link" formaction="@FirstTimeSetup.Path/change">Change the provider</button>
+    </form>
+    <p class="spaced">The owner holds every permission and can make other people owners later, on the Roles page. If this account is ever lost, naming an owner in Neti's configuration (<code>Neti:Auth:Administrators</code>) and restarting always restores access.</p>
+    <form method="post" action="@FirstTimeSetup.Path/owner">
+        <FormToken />
+        <button class="button" type="submit">Become the owner and open Neti</button>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string OwnerName { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Subject { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string DisplayName { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<string> Rules { get; set; } = [];
+
+    [Parameter]
+    public bool MemoryMode { get; set; }
+}

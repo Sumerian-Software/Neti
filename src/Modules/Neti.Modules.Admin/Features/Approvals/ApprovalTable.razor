@@ -1,0 +1,182 @@
+<ul class="neti-approval-cards" aria-label="@Label">
+    @if (Items.Count == 0) {
+        <li class="neti-approval-card-empty mud-text-secondary">@(Loading ? "Loading…" : Empty)</li>
+    }
+    @foreach (var item in Items) {
+        <li>
+            <button type="button" class="neti-approval-card" data-approval="@item.Id" @onclick="() => OnOpen.InvokeAsync(item)"
+                    aria-label="@($"Open the request from {ApprovalView.Person(item)} for {ApprovalView.Tool(item)}")">
+                <span class="neti-approval-card-line">
+                    <RiskChip Risk="item.Risk" />
+                    <span class="neti-approval-card-person">@ApprovalView.Person(item)@(item.Client is null ? "" : $" · {item.Client}")</span>
+                    @if (Own(item)) {
+                        <span class="neti-yours">Yours@(OwnNote is null ? "" : $" · {OwnNote}")</span>
+                    }
+                </span>
+                @if (!History && ApprovalView.Reasons(item) is { Length: > 0 } why) {
+                    <span class="neti-approval-card-line">@why</span>
+                }
+                <span class="neti-approval-card-line mud-text-secondary">
+                    <code>@ApprovalView.Tool(item)</code>
+                    <span>· @(History ? ApprovalView.Label(item) : $"expires {ApprovalView.Until(item.ExpiresAt)}")</span>
+                </span>
+            </button>
+        </li>
+    }
+</ul>
+@if (Items.Count == 0 && !Loading) {
+    <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 neti-approvals-wide neti-approvals-empty">@Empty</MudText>
+} else {
+<MudTable T="ApprovalInfo" Items="Items" Dense="true" Hover="true" Elevation="0" Loading="Loading" RowStyle="cursor: pointer" Breakpoint="Breakpoint.None"
+          OnRowClick="(TableRowClickEventArgs<ApprovalInfo> e) => OnOpen.InvokeAsync(e.Item!)" RowClass="neti-clickable" Class="@($"neti-left-empty neti-approvals-table neti-approvals-wide {(History ? "neti-history-table" : "neti-pending-table")}")" aria-label="@Label">
+    <HeaderContent>
+        @if (Selectable) {
+            <MudTh Class="neti-col-select">
+                <span @onclick:stopPropagation="true">
+                    <MudCheckBox T="bool" Value="AllSelected" ValueChanged="SelectAllAsync" Dense="true" Disabled="!Choosable.Any()"
+                                 aria-label="Select every request you can decide" />
+                </span>
+            </MudTh>
+        }
+        <MudTh Class="neti-col-when" Style="white-space: nowrap">Requested</MudTh>
+        <MudTh Class="neti-col-person">Person</MudTh>
+        <MudTh Class="neti-col-tool">Tool and risk</MudTh>
+        <MudTh Class="@(History || CanRevoke ? "neti-col-why" : null)">Why</MudTh>
+        @if (History) {
+            <MudTh Class="neti-col-state">State</MudTh>
+            <MudTh Class="neti-col-decided">Decided by</MudTh>
+        } else {
+            <MudTh Class="neti-col-expires">Expires</MudTh>
+        }
+        @if (CanRevoke) {
+            <MudTh Class="neti-col-actions"><span class="d-sr-only">Actions</span></MudTh>
+        }
+    </HeaderContent>
+    <RowTemplate>
+        @if (Selectable) {
+            <MudTd Class="neti-col-select">
+                @if (!Own(context)) {
+                    <span @onclick:stopPropagation="true">
+                        <MudCheckBox T="bool" Value="Selected.Contains(context.Id)" ValueChanged="on => ToggleAsync(context, on)" Dense="true"
+                                     aria-label="@($"Select the request from {ApprovalView.Person(context)} for {ApprovalView.Tool(context)}")" />
+                    </span>
+                }
+            </MudTd>
+        }
+        <MudTd DataLabel="Requested" Style="white-space: nowrap"><span title="@ApprovalView.Exact(context.RequestedAt)">@ApprovalView.Ago(context.RequestedAt)</span></MudTd>
+        <MudTd DataLabel="Person">
+            <button type="button" class="neti-row-open" data-approval="@context.Id" @onclick:stopPropagation="true" @onclick="() => OnOpen.InvokeAsync(context)"
+                    aria-label="@($"Open the request from {ApprovalView.Person(context)} for {ApprovalView.Tool(context)}")">@ApprovalView.Person(context)</button>
+            @if (Own(context)) {
+                <span class="neti-yours">Yours@(OwnNote is null ? "" : $" · {OwnNote}")</span>
+            }
+            @if (context.Client is not null) {
+                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@($"{context.Client}{(context.ClientName is null ? "" : $" · {context.ClientName}")}")"><b>@context.Client</b>@(context.ClientName is null ? "" : $" · {context.ClientName}")</MudText>
+            } else if (context.ClientName is not null) {
+                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@context.ClientName">@context.ClientName</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Tool and risk" Class="neti-col-tool">
+            <code>@context.Server&#95;&#95;<wbr />@context.Tool</code>
+            <span class="d-block mt-1"><RiskChip Risk="context.Risk" /></span>
+        </MudTd>
+        <MudTd DataLabel="Why" Class="@(History || CanRevoke ? "neti-col-why" : null)">
+            <span class="@($"neti-preview neti-reasons{(context.Risk == RiskLevel.High ? " neti-reasons-full" : "")}")" title="@ApprovalView.Reasons(context)">@ApprovalView.Reasons(context)</span>
+            @if (!History) {
+                <MudText Typo="Typo.caption" Class="d-block neti-gist" title="@ApprovalView.Gist(context)">@ApprovalView.Gist(context)</MudText>
+            }
+        </MudTd>
+        @if (History) {
+            <MudTd DataLabel="State">
+                <MudChip T="string" Size="Size.Small" Color="ApprovalView.Color(context.State)" title="@ApprovalView.Label(context)">@ApprovalView.Label(context)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Decided by" Class="neti-col-decided">
+                @if (ApprovalView.Covered(context) && context.DecidedAt is { } granted) {
+                    <span class="neti-ellipsis" title="@($"Standing approval from {context.DecidedByName ?? context.DecidedBy}")">Standing approval from @(context.DecidedByName ?? context.DecidedBy)</span>
+                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(granted)">granted @ApprovalView.Ago(granted)</MudText>
+                } else if (context.DecidedAt is { } at) {
+                    <span class="neti-ellipsis" title="@(context.DecidedByName ?? context.DecidedBy)">@(context.DecidedByName ?? context.DecidedBy ?? "the requester")</span>
+                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(at)">@ApprovalView.Ago(at)</MudText>
+                } else if (context.State == ApprovalState.Expired && context.ExpiresAt <= DateTimeOffset.UtcNow) {
+                    <span class="mud-text-secondary">Nobody decided in time</span>
+                    <MudText Typo="Typo.caption" Class="d-block" title="@ApprovalView.Exact(context.ExpiresAt)">expired @ApprovalView.Ago(context.ExpiresAt)</MudText>
+                } else if (context.State == ApprovalState.Expired) {
+                    <span class="mud-text-secondary">Closed before its deadline</span>
+                }
+            </MudTd>
+        } else {
+            <MudTd DataLabel="Expires" Style="white-space: nowrap"><span title="@ApprovalView.Exact(context.ExpiresAt)">@ApprovalView.Until(context.ExpiresAt)</span></MudTd>
+        }
+        @if (CanRevoke) {
+            <MudTd Class="neti-row-actions">
+                <span @onclick:stopPropagation="true">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" OnClick="() => OnRevoke.InvokeAsync(context)"
+                               aria-label="@($"Revoke the approval for {ApprovalView.Tool(context)} for {ApprovalView.Person(context)}")">Revoke</MudButton>
+                </span>
+            </MudTd>
+        }
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@Empty</MudText>
+    </NoRecordsContent>
+</MudTable>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ApprovalInfo> Items { get; set; } = [];
+
+    [Parameter]
+    public bool History { get; set; }
+
+    [Parameter]
+    public bool Loading { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = "Approval requests";
+
+    [Parameter]
+    public string Empty { get; set; } = "Nothing here.";
+
+    [Parameter]
+    public EventCallback<ApprovalInfo> OnOpen { get; set; }
+
+    [Parameter]
+    public string? Viewer { get; set; }
+
+    [Parameter]
+    public string? OwnNote { get; set; }
+
+    [Parameter]
+    public EventCallback<ApprovalInfo> OnRevoke { get; set; }
+
+    [Parameter]
+    public bool CanRevoke { get; set; }
+
+    [Parameter]
+    public bool Selectable { get; set; }
+
+    [Parameter]
+    public IReadOnlySet<Guid> Selected { get; set; } = new HashSet<Guid>();
+
+    [Parameter]
+    public EventCallback<IReadOnlySet<Guid>> SelectedChanged { get; set; }
+
+    private IEnumerable<ApprovalInfo> Choosable => Items.Where(a => !Own(a));
+
+    private bool AllSelected => Choosable.Any() && Choosable.All(a => Selected.Contains(a.Id));
+
+    private Task SelectAllAsync(bool on) => SelectedChanged.InvokeAsync(on ? Choosable.Select(a => a.Id).ToHashSet() : new HashSet<Guid>());
+
+    private Task ToggleAsync(ApprovalInfo approval, bool on) {
+        var next = Selected.ToHashSet();
+        if (on) {
+            next.Add(approval.Id);
+        } else {
+            next.Remove(approval.Id);
+        }
+        return SelectedChanged.InvokeAsync(next);
+    }
+
+    private bool Own(ApprovalInfo approval) => !History && Viewer is not null && approval.Subject == Viewer;
+}

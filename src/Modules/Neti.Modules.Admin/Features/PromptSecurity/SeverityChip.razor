@@ -1,0 +1,12 @@
+@using Neti.Modules.PromptSecurity.Contracts
+
+@if (Severity == Risk.Critical) {
+    <MudChip T="string" Size="Size.Small" Color="Color.Error" Icon="@PromptSecurityView.Icon(Severity)" Class="neti-critical">@Severity</MudChip>
+} else {
+    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@PromptSecurityView.Icon(Severity)" Class="neti-severity">@Severity</MudChip>
+}
+
+@code {
+    [Parameter]
+    public Risk Severity { get; set; }
+}

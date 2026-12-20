@@ -1,0 +1,216 @@
+@page "/admin/audit/destinations/new"
+@page "/admin/audit/destinations/{Id:guid}"
+@using System.Security.Cryptography
+@inject AdminSession Admin
+@inject AuditDestinationsClient Destinations
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>@(Destination is null ? "Add a destination" : Destination.Name) · Audit log · Neti admin</PageTitle>
+
+<MudLink Href="/admin/audit?tab=destinations" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Audit log
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Audit log</MudText>
+    <NoAccess Permission="@NetiPermissions.AuditDestinationsManage" />
+} else if (Id is not null && Destination is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Destination not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Destination is null ? "Add a destination" : $"Edit {Destination.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      Error="_nameError is not null" ErrorText="@_nameError"
+                      HelperText="For example: SIEM webhook. Renaming keeps its place in the trail." />
+        <MudSelect T="AuditDestinationType" @bind-Value="_type" Label="Sends" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+            <MudSelectItem Value="AuditDestinationType.Webhook">JSON batches to a webhook</MudSelectItem>
+            <MudSelectItem Value="AuditDestinationType.Otlp">OpenTelemetry logs (OTLP/HTTP)</MudSelectItem>
+        </MudSelect>
+        <MudTextField @ref="_urlField" @bind-Value="_url" Label="URL" Required="true" Error="_urlError is not null" ErrorText="@_urlError" Variant="Variant.Outlined" Immediate="true" Class="mb-3 neti-mono-input"
+                      HelperText="@(_type == AuditDestinationType.Webhook ? "Each batch is POSTed here as JSON; any 2xx answer counts as delivered." : "The collector's base URL, e.g. https://otel.example.com:4318; logs go to /v1/logs.")" />
+
+        @if (_type == AuditDestinationType.Webhook) {
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Signing secret</MudText>
+            @if (Destination?.HasSecret == true && _secret is null && !_removeSecret) {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudText Typo="Typo.body2">A secret is stored. Requests carry an X-Neti-Signature header.</MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" OnClick="Generate">Replace</MudButton>
+                    <MudButton Size="Size.Small" Color="Color.Error" OnClick="() => _removeSecret = true">Remove</MudButton>
+                </MudStack>
+            } else if (_secret is not null) {
+                <MudTextField @bind-Value="_secret" Label="Secret" Variant="Variant.Outlined" Class="mb-1 neti-mono-input" ReadOnly="true"
+                              HelperText="Copy this into the receiver now: it won't be shown again." />
+                <MudStack Row="true" Class="mb-2">
+                    <MudButton Size="Size.Small" OnClick="Generate">Generate another</MudButton>
+                    <MudButton Size="Size.Small" OnClick="() => _secret = null">Don't sign</MudButton>
+                </MudStack>
+            } else {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudText Typo="Typo.body2">@(_removeSecret ? "The secret will be removed; requests won't be signed." : "Requests won't be signed.")</MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="Generate">Generate a secret</MudButton>
+                </MudStack>
+            }
+        }
+
+        <MudText Typo="Typo.subtitle2" Class="mt-2">Request headers</MudText>
+        @if (Destination is { HeaderNames.Count: > 0 } && !_replaceHeaders) {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudText Typo="Typo.body2">Stored: <code>@string.Join(", ", Destination.HeaderNames)</code></MudText>
+                <MudSpacer />
+                <MudButton Size="Size.Small" OnClick="() => _replaceHeaders = true">Replace</MudButton>
+            </MudStack>
+        } else {
+            <MudTextField @bind-Value="_headers" Label="Headers, one per line" Lines="3" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                          Placeholder="Authorization: Bearer …" HelperText="Name: value. Stored encrypted and never shown again. Leave empty for none." />
+        }
+
+        <MudTextField @bind-Value="_actions" Label="Only these actions" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      HelperText="Comma-separated prefixes, e.g. promptsecurity, admin. Empty sends every event." />
+        <MudCheckBox @bind-Value="_enabled" Label="Send events (untick to pause)" Color="Color.Primary" />
+        @if (Destination is null) {
+            <MudCheckBox @bind-Value="_sendHistory" Label="Also send every event already recorded" Color="Color.Primary" />
+        }
+
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the destination">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Destination is null ? "New destination" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/audit?tab=destinations">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Destination is null ? "Add destination" : "Save destination")</MudButton>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private AuditDestinationInfo? Destination;
+    private AuditActor Actor = null!;
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.AuditDestinationsManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _type, _url, _secret, _removeSecret, _headers, _replaceHeaders, _actions, _enabled, _sendHistory);
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    private string _name = "";
+    private AuditDestinationType _type;
+    private string _url = "";
+    private string? _secret;
+    private bool _removeSecret;
+    private string? _headers;
+    private bool _replaceHeaders;
+    private string? _actions;
+    private bool _enabled = true;
+    private bool _sendHistory;
+    private string? _error;
+    private bool _saving;
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        Actor = new AuditActor(actor.Subject, actor.Name);
+        Destination = Id is { } id ? (await Destinations.ListAsync(CancellationToken.None)).FirstOrDefault(d => d.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
+        if (Destination is { } d) {
+            _name = d.Name;
+            _type = d.Type;
+            _url = d.Url.OriginalString;
+            _actions = string.Join(", ", d.Actions);
+            _enabled = d.Enabled;
+        }
+    }
+
+    private void Generate() {
+        _secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        _removeSecret = false;
+    }
+
+    private MudTextField<string>? _nameField;
+    private MudTextField<string>? _urlField;
+    private string? _nameError;
+    private string? _urlError;
+
+    private async Task SaveAsync() {
+        _error = null;
+        _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : null;
+        _urlError = !Uri.TryCreate(_url.Trim(), UriKind.Absolute, out var url) ? "Enter the full URL, starting with https://." : null;
+        if (_nameError is not null) {
+            await _nameField!.FocusAsync();
+            return;
+        }
+        if (_urlError is not null || url is null) {
+            await _urlField!.FocusAsync();
+            return;
+        }
+        Dictionary<string, string>? headers = null;
+        if (Destination is not { HeaderNames.Count: > 0 } || _replaceHeaders) {
+            headers = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in (_headers ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                var colon = line.IndexOf(':');
+                if (colon <= 0) {
+                    _error = $"\"{line}\" isn't a header: write it as Name: value.";
+                    return;
+                }
+                headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+            }
+        }
+        var secret = _type != AuditDestinationType.Webhook ? "" : _secret ?? (_removeSecret || Destination is null ? "" : null);
+        var actions = (_actions ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var settings = new AuditDestinationSettings(_name, _type, url, _enabled, secret, headers, actions, _sendHistory);
+
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<AuditDestinationResult>(Destination is null
+                ? new CreateAuditDestination(settings, Actor)
+                : (object)new UpdateAuditDestination(Destination.Id, settings, Actor));
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            _saved = Snapshot;
+            Snackbar.Add(Destination is null ? $"Added {_name.Trim()}. Use Test to check the receiver." : $"Saved {_name.Trim()}.", Severity.Success);
+            Nav.NavigateTo("/admin/audit?tab=destinations");
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Destination is null ? "the new destination" : Destination.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
+        }
+    }
+}

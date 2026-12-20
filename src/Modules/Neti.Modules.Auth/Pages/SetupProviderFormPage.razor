@@ -1,0 +1,97 @@
+<ServerPage Title="@($"Connect {Heading}")" Wide="true">
+    <SetupSteps Now="2" />
+    <form method="post" action="@FirstTimeSetup.Path/provider">
+        <h1>Connect @Heading</h1>
+        @switch (Preset) {
+            case SignInPreset.Entra:
+                <ol class="guide">
+                    <li>In the Entra admin centre, open <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade" target="_blank" rel="noopener">App registrations → New registration</a>. Name it Neti and choose <b>Accounts in this organizational directory only</b>.</li>
+                    <li>Under <b>Redirect URI</b> pick <b>Web</b> and paste the address below.</li>
+                    <li>From <b>Overview</b>, copy the <b>Application (client) ID</b> and the <b>Directory (tenant) ID</b>.</li>
+                    <li>Under <b>Certificates &amp; secrets</b>, add a client secret and copy its <b>Value</b> (not the Secret ID). Note when it expires: sign-in stops working that day until you enter a new one.</li>
+                    <li>Under <b>Token configuration → Add groups claim</b>, choose <b>Groups assigned to the application</b>.</li>
+                    <li>In <b>Enterprise applications → Neti → Properties</b>, set <b>Assignment required</b> to Yes, then under <b>Users and groups</b> assign the group of people who should use Neti. Entra then turns everyone else away before Neti sees them.</li>
+                </ol>
+                break;
+            case SignInPreset.Google:
+                <ol class="guide">
+                    <li>In the Google Cloud console, open <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">OAuth consent screen</a> and choose <b>Internal</b>, so only accounts in your Workspace can sign in. External would let any Google account try.</li>
+                    <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials → Create credentials → OAuth client ID</a>, choose <b>Web application</b>, and add the address below under <b>Authorized redirect URIs</b>.</li>
+                    <li>Copy the <b>Client ID</b> and <b>Client secret</b>.</li>
+                </ol>
+                break;
+            default:
+                <ol class="guide">
+                    <li>Register Neti as a <b>web application</b> (a confidential client using the authorization code flow).</li>
+                    <li>Allow the redirect URI below, and the scopes <code>openid profile email</code>.</li>
+                    <li>Copy the issuer URL, client ID and client secret.</li>
+                </ol>
+                break;
+        }
+        <label for="redirect">Redirect URI</label>
+        <input id="redirect" class="copy" type="text" readonly value="@RedirectUri">
+        @if (RedirectNotHttps) {
+            <p class="warn">This address isn't https, and Entra and Google only accept https here. Set Neti:Auth:Issuer to Neti's public https address and restart Neti.</p>
+        }
+        @if (Error is not null) {
+            <p class="error">@Error</p>
+        }
+        <FormToken />
+        <input type="hidden" name="preset" value="@Preset">
+        <input type="hidden" name="name" value="@Name">
+        <label for="display">Name on the sign-in button</label>
+        <input id="display" name="display" type="text" required maxlength="100" value="@(DisplayName ?? Heading.Replace(" provider", "", StringComparison.Ordinal))">
+        @switch (Preset) {
+            case SignInPreset.Entra:
+                <label for="tenant">Directory (tenant) ID</label><input id="tenant" name="tenant" type="text" required aria-describedby="tenant-hint" value="@(Tenant ?? "")" placeholder="0b6f2d6c-…"><span class="hint" id="tenant-hint">The GUID from Overview, or your tenant's domain such as contoso.onmicrosoft.com.</span>
+                break;
+            case SignInPreset.Google:
+                break;
+            default:
+                <label for="tenant">Issuer URL</label><input id="tenant" name="tenant" type="url" required value="@(Tenant ?? "")" placeholder="https://login.example.com">
+                break;
+        }
+        <label for="client_id">Client ID</label>
+        <input id="client_id" name="client_id" type="text" required value="@(ClientId ?? "")">
+        <label for="client_secret">Client secret</label>
+        <input id="client_secret" name="client_secret" type="password" autocomplete="off" placeholder="@(Exists ? "Leave blank to keep the stored secret" : null)" required="@(!Exists)">
+        <button class="button" type="submit">Save and continue</button>
+    </form>
+    <div class="links"><a href="@FirstTimeSetup.Path">Choose a different provider</a></div>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public SignInPreset Preset { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string RedirectUri { get; set; } = "";
+
+    [Parameter]
+    public bool RedirectNotHttps { get; set; }
+
+    [Parameter]
+    public string? DisplayName { get; set; }
+
+    [Parameter]
+    public string? Tenant { get; set; }
+
+    [Parameter]
+    public string? ClientId { get; set; }
+
+    /// <summary>A secret is already stored, so the field may stay blank.</summary>
+    [Parameter]
+    public bool Exists { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    private string Heading => Preset switch {
+        SignInPreset.Entra => "Microsoft Entra ID",
+        SignInPreset.Google => "Google Workspace",
+        _ => "OpenID Connect provider",
+    };
+}

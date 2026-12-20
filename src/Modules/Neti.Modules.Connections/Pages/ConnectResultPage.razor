@@ -1,0 +1,16 @@
+<ServerPage Title="@Title">
+    <h1>@Heading</h1>
+    <p>@Message</p>
+    <a class="button secondary" href="@ConnectionUrls.Area">Your connections</a>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Heading { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Message { get; set; } = "";
+}

@@ -1,0 +1,148 @@
+@inject ApprovalsClient Approvals
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject AdminSession Admin
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="pa-3" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h6" HtmlTag="h2" id="channels-heading">Notification channels</MudText>
+    <MudSpacer />
+    <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh channel status" OnClick="LoadAsync" />
+    @if (CanManage) {
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Class="neti-nowrap" OnClick="() => EditAsync(null)">Add channel</MudButton>
+    }
+</MudStack>
+<div class="px-3">
+    @if (!CanManage) {
+        <ReadOnlyNote Permission="@NetiPermissions.ApprovalsManage" />
+    }
+    <MudText Typo="Typo.body2" Class="mud-text-secondary neti-measure pb-2">
+        Every enabled channel is told when a request needs a second person, with a link to review it here.
+    </MudText>
+</div>
+@if (_channels is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else {
+    <MudTable Items="_channels" Dense="true" Elevation="0" Class="neti-left-empty neti-stack-cards" aria-labelledby="channels-heading">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Sends</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Last sent</MudTh>
+            <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Name">
+                @context.Name
+                <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@Target(context)">@Target(context)</MudText>
+            </MudTd>
+            <MudTd DataLabel="Sends">@ApprovalView.Label(context.Kind)</MudTd>
+            <MudTd DataLabel="Status">
+                @if (!context.Enabled) {
+                    <MudChip T="string" Size="Size.Small">Paused</MudChip>
+                } else if (context.LastError is not null) {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error">Failing</MudChip>
+                    <MudText Typo="Typo.caption" Class="d-block" Style="max-width:32ch; overflow-wrap:anywhere" title="@context.LastError">@ChannelErrors.Plain(context.LastError)</MudText>
+                } else if (context.LastSentAt is null) {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">Nothing sent yet</MudChip>
+                } else {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Sending</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Last sent" Style="white-space: nowrap">
+                @if (context.LastSentAt is { } at) {
+                    <span title="@ApprovalView.Exact(at)">@ApprovalView.Ago(at)</span>
+                } else {
+                    <span class="mud-text-secondary">never</span>
+                }
+            </MudTd>
+            <MudTd Class="neti-row-actions">
+                @if (CanManage) {
+                    <MudButton Size="Size.Small" Disabled="_testing == context.Id" OnClick="() => TestAsync(context)" aria-label="@($"Send a test notification through {context.Name}")">Test</MudButton>
+                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {context.Name}")" OnClick="() => EditAsync(context)" />
+                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Delete {context.Name}")" OnClick="() => DeleteAsync(context)" />
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                No channels yet. Approvers only find out about requests by opening this page; add email, a webhook or Teams so they're told.
+            </MudText>
+        </NoRecordsContent>
+    </MudTable>
+}
+
+@code {
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<Task<ApprovalActor>> Actor { get; set; } = default!;
+
+    private IReadOnlyList<NotificationChannelInfo>? _channels;
+    private Guid? _testing;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _channels = await Approvals.ChannelsAsync(CancellationToken.None);
+
+    private static string Target(NotificationChannelInfo channel) {
+        string? V(string key) => channel.Settings.TryGetValue(key, out var value) ? value : null;
+        return channel.Kind switch {
+            NotificationKind.Smtp or NotificationKind.Graph => $"to {V("to") ?? "?"}",
+            _ => Uri.TryCreate(V("url"), UriKind.Absolute, out var url) ? url.Host : "",
+        };
+    }
+
+    private async Task<bool> AllowedAsync() {
+        if ((await Admin.CurrentAsync()).Has(NetiPermissions.ApprovalsManage)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {NetiPermissions.ApprovalsManage}.", Severity.Warning);
+        return false;
+    }
+
+    private async Task EditAsync(NotificationChannelInfo? channel) {
+        if (await AllowedAsync()) {
+            Nav.NavigateTo(channel is null ? "/admin/approvals/channels/new" : $"/admin/approvals/channels/{channel.Id}");
+        }
+    }
+
+    private async Task DeleteAsync(NotificationChannelInfo channel) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var ok = await Dialogs.ConfirmAsync($"Delete {channel.Name}?", "This can't be undone.", $"Delete {channel.Name}", [
+            "Approvers are no longer told about new requests through it.",
+            "Its stored secret is deleted. Requests and decisions are kept.",
+        ]);
+        if (!ok) {
+            return;
+        }
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(new DeleteNotificationChannel(channel.Id, await Actor()));
+            Snackbar.Add(result.Succeeded ? $"Deleted {channel.Name}." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+        } catch (UnauthorizedAccessException) {
+            Snackbar.Add($"Your roles don't include {NetiPermissions.ApprovalsManage}.", Severity.Warning);
+        }
+        await LoadAsync();
+    }
+
+    private async Task TestAsync(NotificationChannelInfo channel) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        _testing = channel.Id;
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(new TestNotificationChannel(channel.Id, await Actor()), timeout: TimeSpan.FromSeconds(30));
+            Snackbar.Add(result.Succeeded ? $"Sent a test notification through {channel.Name}." : $"{channel.Name}: {result.Error}",
+                result.Succeeded ? Severity.Success : Severity.Error);
+        } catch (UnauthorizedAccessException) {
+            Snackbar.Add($"Your roles don't include {NetiPermissions.ApprovalsManage}.", Severity.Warning);
+        } finally {
+            _testing = null;
+        }
+        await LoadAsync();
+    }
+}

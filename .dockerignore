@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.git/
+.github/
+.claude/
+.env
+.env.*
+*.md
+docker-compose*.yml

@@ -1,0 +1,221 @@
+@page "/admin/roles/new"
+@page "/admin/roles/{Id:guid}"
+@inject AdminSession Admin
+@inject PermissionsClient Permissions
+@inject AccessDirectoryClient Directory
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject FreshSignIn Fresh
+
+<PageTitle>@(Role is null ? "Add a role" : Role.Name) · Roles · Neti admin</PageTitle>
+
+<MudLink Href="/admin/roles" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Roles
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Roles</MudText>
+    <NoAccess Permission="@NetiPermissions.RolesManage" />
+} else if (Id is not null && Role is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Role not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Role is null ? "Add a role" : $"Edit {Role.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <MudStack Row="true" Spacing="3" Class="mb-3">
+            <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true"
+                          Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Auditor, Security analyst." />
+            <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" />
+        </MudStack>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-2">Permissions</MudText>
+        @if (_permissionsError is not null) {
+            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block mb-1">@_permissionsError</MudText>
+        }
+        <MudGrid Spacing="2" Class="mb-3">
+            @foreach (var category in NetiPermissions.All.GroupBy(p => p.Category)) {
+                <MudItem xs="12" sm="6">
+                    <div class="neti-permission-group">
+                        <MudCheckBox T="bool?" Value="CategoryState(category)" ValueChanged="on => SetCategory(category, on == true)" TriState="true"
+                                     Label="@category.Key" Color="Color.Primary" Dense="true" />
+                        @foreach (var permission in category) {
+                            var risky = permission.Name == NetiPermissions.RolesManage;
+                            <div class="ml-6 @(risky ? "neti-warning-panel mt-1" : "")">
+                                <MudCheckBox T="bool" Value="_permissions.Contains(permission.Name)" ValueChanged="on => Set(permission.Name, on)" Dense="true"
+                                             Color="@(risky ? Color.Warning : Color.Primary)" Label="@permission.Label" />
+                                <MudText Typo="Typo.caption" Class="d-block ml-8 mb-1" Style="margin-top:-8px">
+                                    @if (risky) {
+                                        <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" Color="Color.Warning" Style="vertical-align:-4px" />
+                                    }
+                                    @permission.Description <code>@permission.Name</code>
+                                </MudText>
+                            </div>
+                        }
+                    </div>
+                </MudItem>
+            }
+        </MudGrid>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Holders</MudText>
+        <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-3"
+                   ToStringFunc="Display" Disabled="People.Count == 0" HelperText="People who have signed in.">
+            @foreach (var person in People) {
+                <MudSelectItem T="string" Value="person.Subject">@(person.Name ?? person.Subject)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_extra" Label="Other people, by id" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      Error="_extraError is not null" ErrorText="@_extraError" HelperText="One per line, as provider:id, for someone who hasn't signed in yet." />
+        <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="2" Variant="Variant.Outlined" Class="mb-1 neti-mono-input"
+                      Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
+                      HelperText="One per line as claim = value, e.g. an Entra group. Anyone whose sign-in carries it holds the role." />
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the role">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Role is null ? "New role" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/roles">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Role is null ? "Add role" : "Save role")</MudButton>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private RoleInfo? Role;
+    private IReadOnlyList<PersonInfo> People = [];
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.RolesManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _description, string.Join(",", _permissions.Order()), string.Join(",", _selected.Order()), _extra, _claims);
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    private MudTextField<string>? _nameField;
+    private string _name = "";
+    private string? _description;
+    private readonly HashSet<string> _permissions = new(StringComparer.Ordinal);
+    private IReadOnlyCollection<string> _selected = [];
+    private string? _extra;
+    private string? _claims;
+    private string? _nameError;
+    private string? _permissionsError;
+    private string? _extraError;
+    private string? _claimsError;
+    private string? _error;
+    private bool _saving;
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        People = await Directory.ListPeopleAsync(CancellationToken.None);
+        Role = Id is { } id ? (await Permissions.ListRolesAsync(CancellationToken.None)).FirstOrDefault(r => r.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private void Load() {
+        if (Role is { } r) {
+            _name = r.Name;
+            _description = r.Description;
+            _permissions.UnionWith(r.Permissions);
+            var known = People.Select(p => p.Subject).ToHashSet(StringComparer.Ordinal);
+            _selected = r.Subjects.Where(known.Contains).ToList();
+            _extra = string.Join('\n', r.Subjects.Where(s => !known.Contains(s)));
+            _claims = string.Join('\n', r.Claims.Select(c => $"{c.Claim} = {c.Value}"));
+        }
+    }
+
+    private bool? CategoryState(IEnumerable<PermissionInfo> category) {
+        var held = category.Count(p => _permissions.Contains(p.Name));
+        return held == 0 ? false : held == category.Count() ? true : null;
+    }
+
+    private void SetCategory(IEnumerable<PermissionInfo> category, bool on) {
+        foreach (var permission in category) {
+            Set(permission.Name, on);
+        }
+    }
+
+    private void Set(string permission, bool on) {
+        if (on) {
+            _permissions.Add(permission);
+        } else {
+            _permissions.Remove(permission);
+        }
+    }
+
+    private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
+
+    private async Task SaveAsync() {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing a role")) {
+            return;
+        }
+        _error = null;
+        _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : _name.Trim().Length > 60 ? "Keep the name to 60 characters." : null;
+        _permissionsError = _permissions.Count == 0 ? "Pick at least one permission." : null;
+        var (rules, claimsError) = ClaimLines.Parse(_claims);
+        _claimsError = claimsError;
+        var extra = (_extra ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var badIds = extra.Select((s, i) => (s, i)).Where(x => !x.s.Contains(':')).Select(x => $"line {x.i + 1}").ToList();
+        _extraError = badIds.Count > 0 ? $"Ids look like provider:id ({string.Join(", ", badIds)})." : null;
+        if (_nameError is not null) {
+            await _nameField!.FocusAsync();
+            return;
+        }
+        if (_permissionsError is not null || _claimsError is not null || _extraError is not null) {
+            return;
+        }
+        var grantsRoles = _permissions.Contains(NetiPermissions.RolesManage) && Role?.Permissions.Contains(NetiPermissions.RolesManage) != true;
+        if (grantsRoles && !await Dialogs.ConfirmAsync($"Let {_name.Trim()} manage roles?",
+                "Holders of this role will be able to create roles and change who holds them, including giving themselves every permission.",
+                "Grant manage roles", destructive: true)) {
+            return;
+        }
+
+        var settings = new RoleSettings(_name, _description, [.. _permissions], [.. _selected, .. extra], rules);
+        _saving = true;
+        try {
+            var actor = await AdminActor.FromAsync(AuthenticationState);
+            var who = new AccessActor(actor.Subject, actor.Name);
+            var result = await Bus.InvokeAsync<AccessResult>(Role is null ? new CreateRole(settings, who) : (object)new UpdateRole(Role.Id, settings, who));
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            _saved = Snapshot;
+            Snackbar.Add(Role is null ? $"Added {_name.Trim()}." : $"Saved {_name.Trim()}. Holders' permissions change within seconds.", Severity.Success);
+            Nav.NavigateTo("/admin/roles");
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Role is null ? "the new role" : Role.Name)} aren't saved.",
+                "Leave without saving", ["The role stays as it was."])) {
+            context.PreventNavigation();
+        }
+    }
+}

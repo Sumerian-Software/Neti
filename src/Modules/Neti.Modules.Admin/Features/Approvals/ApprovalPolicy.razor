@@ -1,0 +1,299 @@
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject AdminSession Admin
+@inject ServerDirectoryClient Directory
+@inject FreshSignIn Fresh
+
+<MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Policy</MudText>
+<NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+<div class="pa-3 neti-panel-ruled">
+    @if (!CanManage) {
+        <ReadOnlyNote Permission="@NetiPermissions.ApprovalsManage" />
+    }
+    <MudText Typo="Typo.body2" Class="neti-measure mb-4">@ModeEffect(_mode)</MudText>
+
+    @if (CanManage) {
+    <div class="neti-policy mb-4" role="group" aria-label="Who agrees">
+        <div>
+            <span class="neti-policy-label" id="medium-tier-label">Medium risk</span>
+            <MudSelect T="ApprovalTier" @bind-Value="_medium" Dense="true" Variant="Variant.Outlined" Disabled="!CanManage" Class="neti-policy-select" aria-labelledby="medium-tier-label">
+                @foreach (var tier in Tiers) {
+                    <MudSelectItem Value="tier">@ApprovalView.Label(tier)</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+        <div>
+            <span class="neti-policy-label" id="high-tier-label">High risk</span>
+            <MudSelect T="ApprovalTier" @bind-Value="_high" Dense="true" Variant="Variant.Outlined" Disabled="!CanManage" Class="neti-policy-select" aria-labelledby="high-tier-label">
+                @foreach (var tier in Tiers) {
+                    <MudSelectItem Value="tier">@ApprovalView.Label(tier)</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    </div>
+    <MudText Typo="Typo.caption" Class="d-block neti-measure mb-4">
+        Requester confirms: the person making the call confirms it with a button in their AI client.
+        Second person: someone else with <b>@NetiPermissions.Display(NetiPermissions.ApprovalsDecide)</b> approves it here; nobody can approve their own.
+        Nobody: the call runs.
+        @if (_high < _medium) {
+            <span class="d-block mud-warning-text">High-risk calls ask less than medium-risk ones.</span>
+        }
+    </MudText>
+
+    <MudGrid Spacing="3" Class="neti-measure">
+        <MudItem xs="12" sm="6">
+            <MudNumericField T="int" @bind-Value="_bulkMedium" Label="Medium risk from (items)" Variant="Variant.Outlined" Min="2" Max="10000" Disabled="!CanManage"
+                             HelperText="A call that names at least this many items (users, devices, records) is at least medium risk." />
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudNumericField T="int" @bind-Value="_bulkHigh" Label="High risk from (items)" Variant="Variant.Outlined" Min="2" Max="100000" Disabled="!CanManage"
+                             Error="@(_bulkHigh < _bulkMedium)" HelperText="At least this many items in a call that changes things is high risk." />
+            @if (_bulkHigh < _bulkMedium) {
+                <MudText Typo="Typo.caption" Class="d-block mud-error-text mt-1" role="alert">Set it to at least @_bulkMedium, the medium threshold, to save.</MudText>
+            }
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudNumericField T="int" @bind-Value="_holdSeconds" Label="Hold calls for (seconds)" Variant="Variant.Outlined" Min="0" Max="600" Disabled="!CanManage"
+                             HelperText="How long a held call waits for a second person before the client is told to retry. At most 45 seconds for clients that don't report progress." />
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudNumericField T="int" @bind-Value="_validHours" Label="Decide within (hours)" Variant="Variant.Outlined" Min="1" Max="168" Disabled="!CanManage"
+                             HelperText="How long a request waits for someone to decide before it expires." />
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudNumericField T="int" @bind-Value="_useHours" Label="Use approval within (hours)" Variant="Variant.Outlined" Min="1" Max="24" Disabled="!CanManage"
+                             HelperText="How long an Approve once can be used. Keep it short." />
+        </MudItem>
+    </MudGrid>
+    } else {
+        <dl class="neti-decision-facts neti-measure">
+            <dt>Medium risk</dt><dd>@ApprovalView.Label(Settings.MediumTier)</dd>
+            <dt>High risk</dt><dd>@ApprovalView.Label(Settings.HighTier)</dd>
+            <dt>Medium risk from</dt><dd>@Settings.BulkMedium items</dd>
+            <dt>High risk from</dt><dd>@Settings.BulkHigh items</dd>
+            <dt>Hold calls for</dt><dd>@Settings.HoldSeconds seconds</dd>
+            <dt>Decide within</dt><dd>@Settings.ValidHours hours</dd>
+            <dt>Use approval within</dt><dd>@Settings.UseHours @(Settings.UseHours == 1 ? "hour" : "hours")</dd>
+        </dl>
+    }
+    @if (Settings.ChangedAt is { } changedAt) {
+        <MudText Typo="Typo.caption" Class="d-block mt-3">Last changed @ApprovalView.Ago(changedAt)@(Settings.ChangedBy is null ? "" : $" by {Settings.ChangedBy}").</MudText>
+    }
+</div>
+
+@if (Changed) {
+    <div class="neti-savebar" role="region" aria-label="Unsaved policy changes">
+        <span>Unsaved policy changes</span>
+        @if (_saveError is not null) {
+            <span class="mud-error-text" role="alert">@_saveError</span>
+        }
+        <MudSpacer />
+        <MudButton OnClick="Reset">Discard</MudButton>
+        @if (CanManage) {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || _bulkHigh < _bulkMedium)" OnClick="SaveAsync">Save policy</MudButton>
+        }
+    </div>
+}
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="px-3 pt-6 pb-1" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.h6" HtmlTag="h2" id="tool-rules-heading">Tool rules</MudText>
+    <MudSpacer />
+    @if (CanManage) {
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddRuleAsync">Add rule</MudButton>
+    }
+</MudStack>
+<MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
+    A rule replaces the assessment for one tool, whatever its arguments. Adding, changing or removing a rule applies immediately.
+    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _howRisk = !_howRisk" aria-expanded="@(_howRisk ? "true" : "false")">How risk is assessed</MudButton>
+</MudText>
+<MudCollapse Expanded="_howRisk">
+    <ul class="neti-help neti-measure px-3">
+        <li><b>The server's word first.</b> A tool's <code>_meta</code> can declare <code>"io.neti/risk": "high"</code> or <code>"medium"</code>, and MCP's <code>destructiveHint</code> makes it high, so it is only ever approved once. Override the hint on the server's tools page if a server marks a harmless tool destructive. <code>readOnlyHint</code> stops the name and bulk rules below from treating it as a change, unless the name says delete or similar, or the call runs a script that changes things; approvers then see the mismatch. A read-only or destructive override under MCP servers → Access and tools replaces the server's hint.</li>
+        <li><b>The tool's name.</b> Words like delete, remove, purge, wipe, reset, disable, revoke or offboard make it medium, in any style such as <code>delete_user</code> or <code>bulkDeleteUsers</code>; so do bulk, mass and batch, and tools that run scripts or commands.</li>
+        <li><b>How many things it touches.</b> An argument listing at least <i>Medium risk from</i> items is medium; at least <i>High risk from</i> items is high when the tool changes things, medium when it only reads. Lists can be arrays or text separated by commas, lines or spaces, such as email addresses, IDs, host names or IP addresses.</li>
+        <li><b>Everything at once.</b> A value like <code>*</code>, <code>all</code> or <code>everyone</code>, or a flag such as <code>allDevices: true</code>, is high for a tool that changes things.</li>
+        <li><b>Scripts.</b> A destructive command in a script argument, such as <code>Remove-…</code>, <code>rm -r</code>, <code>DROP TABLE</code> or <code>UPDATE … SET</code>, is medium, and so are encoded commands. In a loop, on remote machines or on everything a query finds it's high, and so is SQL that changes every row (no <code>WHERE</code>) and more script text than Neti can check.</li>
+        <li><b>The client.</b> Neti reads the customer tenant from arguments such as tenant, customer, org or domain, and shows it to approvers. When a server names the argument in <code>"io.neti/clientArgument"</code>, only that one is used; otherwise Neti guesses only when one such argument is present and marks the client as guessed.</li>
+    </ul>
+</MudCollapse>
+<MudTable Items="Settings.ToolRules" Dense="true" Elevation="0" Class="neti-left-empty" aria-labelledby="tool-rules-heading">
+    <HeaderContent>
+        <MudTh>Tool</MudTh>
+        <MudTh>Rule</MudTh>
+        <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Tool"><code>@context.Server&#95;&#95;@context.Tool</code></MudTd>
+        <MudTd DataLabel="Rule">@ApprovalView.Label(context.Rule)</MudTd>
+        <MudTd Class="neti-row-actions">
+            @if (CanManage) {
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Change the rule for {context.Server}__{context.Tool}")" OnClick="() => EditRuleAsync(context)" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Class="neti-delete" aria-label="@($"Remove the rule for {context.Server}__{context.Tool}")"
+                               OnClick="() => RemoveRuleAsync(context)" />
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><MudText Typo="Typo.body2" Class="mud-text-secondary">No tool rules. Every call is assessed from its tool and arguments.</MudText></NoRecordsContent>
+</MudTable>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private static readonly ApprovalTier[] Tiers = [ApprovalTier.Requester, ApprovalTier.SecondPerson, ApprovalTier.None];
+
+    [Parameter, EditorRequired]
+    public ApprovalSettings Settings { get; set; } = default!;
+
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<Task<ApprovalActor>> Actor { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private ApprovalSettings? _base;
+    private ApprovalMode _mode;
+    private ApprovalTier _medium;
+    private ApprovalTier _high;
+    private int _bulkMedium;
+    private int _bulkHigh;
+    private int _holdSeconds;
+    private int _validHours;
+    private int _useHours;
+    private string? _saveError;
+    private bool _saving;
+    private bool _howRisk;
+
+    protected override void OnParametersSet() {
+        if (_base is null || !Changed) {
+            Reset();
+        } else if (_base != Settings) {
+            _base = Settings;
+            _mode = Settings.Mode;
+        }
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving the policy?", "Your changes to the approval policy aren't saved.", "Leave without saving",
+                ["The policy stays as it was; nothing you changed applies."])) {
+            context.PreventNavigation();
+        }
+    }
+
+    private bool Changed => _base is not null
+        && (_mode, _medium, _high, _bulkMedium, _bulkHigh, _holdSeconds, _validHours, _useHours)
+        != (_base.Mode, _base.MediumTier, _base.HighTier, _base.BulkMedium, _base.BulkHigh, _base.HoldSeconds, _base.ValidHours, _base.UseHours);
+
+    private void Reset() {
+        _base = Settings;
+        (_mode, _medium, _high, _bulkMedium, _bulkHigh, _holdSeconds, _validHours, _useHours) =
+            (Settings.Mode, Settings.MediumTier, Settings.HighTier, Settings.BulkMedium, Settings.BulkHigh, Settings.HoldSeconds, Settings.ValidHours,
+                Settings.UseHours);
+        _saveError = null;
+    }
+
+    public static string ModeEffect(ApprovalMode mode) => mode switch {
+        ApprovalMode.Off => "Off: calls aren't assessed. High-impact calls run without anyone being asked.",
+        ApprovalMode.Monitor => "Monitor: calls are assessed and what would have needed approval is recorded in History, but nothing is held and nobody is asked.",
+        _ => "Enforce: calls that need approval are held until the requester confirms them or a second person approves them.",
+    };
+
+    private async Task<bool> AllowedAsync() {
+        if ((await Admin.CurrentAsync()).Has(NetiPermissions.ApprovalsManage)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {NetiPermissions.ApprovalsManage}.", Severity.Warning);
+        return false;
+    }
+
+    private async Task<bool> RunAsync(object command) {
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(command);
+            if (!result.Succeeded) {
+                _saveError = result.Error ?? "The change was refused.";
+                Snackbar.Add(_saveError, Severity.Error);
+            }
+            return result.Succeeded;
+        } catch (UnauthorizedAccessException) {
+            Snackbar.Add($"Your roles don't include {NetiPermissions.ApprovalsManage}.", Severity.Warning);
+            return false;
+        }
+    }
+
+    private async Task SaveAsync() {
+        if (_base is not null && (_mode < _base.Mode || _medium < _base.MediumTier || _high < _base.HighTier) && !await Fresh.EnsureAsync(AuthenticationState, "Weakening the approval policy")) {
+            return;
+        }
+        if (_base is null || !await AllowedAsync()) {
+            return;
+        }
+        _saveError = null;
+        _saving = true;
+        try {
+            if (await RunAsync(new SaveApprovalSettings(_mode, _medium, _high, _bulkMedium, _bulkHigh, _holdSeconds, _validHours, await Actor(), _useHours))) {
+                Snackbar.Add("Saved the approval policy. Every node uses it within seconds.", Severity.Success);
+                _base = null;
+                await OnChanged.InvokeAsync();
+            }
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task AddRuleAsync() {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var servers = await Directory.ListAsync(CancellationToken.None);
+        if (servers.Count == 0) {
+            Snackbar.Add("Register an MCP server first.", Severity.Info);
+            return;
+        }
+        var dialog = await Dialogs.ShowAsync<ToolRuleDialog>("Add a tool rule", new DialogParameters<ToolRuleDialog> {
+            { d => d.Servers, servers }, { d => d.Rules, Settings.ToolRules }, { d => d.Actor, await Actor() },
+        }, NetiDialogs.Options());
+        if (await dialog.Result is { Canceled: false, Data: string tool }) {
+            Snackbar.Add($"Added a rule for {tool}.", Severity.Success);
+            await OnChanged.InvokeAsync();
+        }
+    }
+
+    private async Task EditRuleAsync(ToolRuleInfo rule) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var servers = await Directory.ListAsync(CancellationToken.None);
+        var dialog = await Dialogs.ShowAsync<ToolRuleDialog>("Change a tool rule", new DialogParameters<ToolRuleDialog> {
+            { d => d.Servers, servers }, { d => d.Rules, Settings.ToolRules }, { d => d.Actor, await Actor() }, { d => d.Editing, rule },
+        }, NetiDialogs.Options());
+        if (await dialog.Result is { Canceled: false, Data: string tool }) {
+            Snackbar.Add($"Saved the rule for {tool}.", Severity.Success);
+            await OnChanged.InvokeAsync();
+        }
+    }
+
+    private async Task RemoveRuleAsync(ToolRuleInfo rule) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var actor = await Actor();
+        if (!await RunAsync(new SetToolApprovalRule(rule.ServerId, rule.Server, rule.Tool, ToolApprovalRule.Assess, actor))) {
+            return;
+        }
+        Snackbar.Add($"Removed the rule for {rule.Server}__{rule.Tool}: its calls are assessed again.", Severity.Info, o => {
+            o.Action = "Undo";
+            o.ActionColor = Color.Primary;
+            o.OnClick = _ => InvokeAsync(async () => {
+                if (await RunAsync(new SetToolApprovalRule(rule.ServerId, rule.Server, rule.Tool, rule.Rule, actor))) {
+                    Snackbar.Add("Undone.", Severity.Info);
+                    await OnChanged.InvokeAsync();
+                }
+            });
+        });
+        await OnChanged.InvokeAsync();
+    }
+}

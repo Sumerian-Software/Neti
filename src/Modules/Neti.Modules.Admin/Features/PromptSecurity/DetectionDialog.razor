@@ -1,0 +1,159 @@
+@using Neti.Modules.PromptSecurity.Contracts
+
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <SeverityChip Severity="Detection.Severity" />
+            <MudText Typo="Typo.h6">@Detection.Rule</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                · @PromptSecurityView.Label(Detection.Status)@(Count > 1 ? $" · {Count} identical hits, decided together" : "")
+            </MudText>
+            <MudSpacer />
+            @if (Total > 1) {
+                <MudText Typo="Typo.caption">Detection @Position of @Total</MudText>
+            }
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        <div @onkeydown="KeyAsync" tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"{Detection.Rule} detection details")">
+            <MudSimpleTable Dense="true" Elevation="0" Class="mb-4 neti-facts">
+                <tbody>
+                    <tr><th scope="row">When</th><td>@PromptSecurityView.Exact(Detection.At) <span class="mud-text-secondary">(@PromptSecurityView.Ago(Detection.At))</span></td></tr>
+                    <tr><th scope="row">Tool</th><td><code>@Detection.Server&#95;&#95;@Detection.Tool</code> · @PromptSecurityView.Label(Detection.Point)</td></tr>
+                    <tr>
+                        <th scope="row">@(Detection.Point == ScanPoint.ToolDescription ? "Seen listing tools for" : "User")</th>
+                        <td>
+                            @(Detection.UserName ?? Detection.Subject ?? "No user")
+                            @if (Detection.ClientName is not null || Detection.ClientId is not null) {
+                                <span class="mud-text-secondary"> · @PromptSecurityView.Client(Detection)</span>
+                            }
+                            @if (Detection.ClientName is not null && Detection.ClientId is not null) {
+                                <MudText Typo="Typo.caption" Class="d-block">client id @Detection.ClientId</MudText>
+                            }
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Outcome</th>
+                        <td>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="PromptSecurityView.OutcomeColor(Detection)"
+                                     Class="@(PromptSecurityView.Would(Detection) ? "neti-would" : null)">@PromptSecurityView.OutcomeLabel(Detection)</MudChip>
+                            @if (PromptSecurityView.Would(Detection)) {
+                                <span class="mud-text-secondary">@Detection.Server was in @Detection.Mode mode, so nothing was changed.</span>
+                            }
+                        </td>
+                    </tr>
+                    <tr><th scope="row">@PromptSecurityView.ReceiverLabel(Detection)</th><td>@PromptSecurityView.Received(Detection)</td></tr>
+                </tbody>
+            </MudSimpleTable>
+
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Matched content</MudText>
+            <ExcerptView Excerpt="@Detection.Excerpt" Match="@Detection.Match" />
+            @if (Detection.Secret) {
+                <MudText Typo="Typo.caption" Class="d-block mt-1">The credential is masked and never stored in full. Credentials can't be excepted.</MudText>
+            }
+
+            <MudStack Row="true" Spacing="2" Class="mt-4" Wrap="Wrap.Wrap">
+                <MudButton Href="@AuditHref" Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn">Audit log for this tool</MudButton>
+                <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn" OnClick="() => Dialog.Close(DialogResult.Ok(new ShowRule(Detection.RuleId)))">Rule settings</MudButton>
+                @if (Detection.Point == ScanPoint.ToolDescription) {
+                    <MudButton Href="/admin/servers" Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn">Review @Detection.Server's tool descriptions</MudButton>
+                }
+            </MudStack>
+
+            @if (Detection.History.Count > 0) {
+                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">History</MudText>
+                @foreach (var line in Detection.History) {
+                    <MudText Typo="Typo.caption" Class="d-block">@PromptSecurityView.History(line)</MudText>
+                }
+            }
+            <MudText Typo="Typo.caption" Class="d-block mt-4">
+                Keys: <kbd>j</kbd>/<kbd>k</kbd> next/previous,
+                @if (Detection.Status == DetectionStatus.Open) {
+                    <kbd>r</kbd> <span>reviewed,</span> <kbd>f</kbd> <span>false positive,</span>
+                }
+                <kbd>Esc</kbd> close.
+            </MudText>
+            <div class="neti-dialog-actions">
+                <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.ChevronLeft" Disabled="Position <= 1" OnClick="() => Go(-1)" aria-label="Previous detection">Previous</MudButton>
+                <MudButton Size="Size.Small" EndIcon="@Icons.Material.Filled.ChevronRight" Disabled="Position >= Total" OnClick="() => Go(1)" aria-label="Next detection">Next</MudButton>
+                <MudSpacer />
+                @if (!CanTriage) {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+                } else if (Detection.Status == DetectionStatus.Open) {
+                    <MudTooltip Text="Records that the rule was wrong here. The rule doesn't change; create an exception to stop future matches.">
+                        <MudButton OnClick="() => Decide(DetectionStatus.FalsePositive)">Mark false positive</MudButton>
+                    </MudTooltip>
+                    @if (!Detection.Secret && CanManage) {
+                        <MudButton Variant="Variant.Outlined" OnClick="() => Dialog.Close(DialogResult.Ok(new CreateException()))">Create exception…</MudButton>
+                    }
+                    <MudTooltip Text="Keeps the rule as it is and removes this from the open list.">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Decide(DetectionStatus.Reviewed)">Mark reviewed</MudButton>
+                    </MudTooltip>
+                } else {
+                    @if (Detection.Status != DetectionStatus.Excepted) {
+                        <MudButton OnClick="() => Decide(DetectionStatus.Open)">Reopen</MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Cancel()">Close</MudButton>
+                }
+            </div>
+        </div>
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public DetectionInfo Detection { get; set; } = default!;
+
+    /// <summary>How many identical detections this one stands for.</summary>
+    [Parameter]
+    public int Count { get; set; } = 1;
+
+    [Parameter]
+    public int Position { get; set; } = 1;
+
+    [Parameter]
+    public int Total { get; set; } = 1;
+
+    [Parameter]
+    public bool CanTriage { get; set; }
+
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    private string AuditHref => $"/admin/audit?action=promptsecurity.detection&target={Uri.EscapeDataString(Detection.Server + "__" + Detection.Tool)}";
+
+    private ElementReference _content;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await _content.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+        }
+    }
+
+    private void Go(int delta) => Dialog.Close(DialogResult.Ok(new Navigate(delta)));
+
+    private void Decide(DetectionStatus status) => Dialog.Close(DialogResult.Ok(status));
+
+    private void KeyAsync(KeyboardEventArgs e) {
+        switch (e.Key) {
+            case "j" when Position < Total:
+                Go(1);
+                break;
+            case "k" when Position > 1:
+                Go(-1);
+                break;
+            case "r" when Detection.Status == DetectionStatus.Open:
+                Decide(DetectionStatus.Reviewed);
+                break;
+            case "f" when Detection.Status == DetectionStatus.Open:
+                Decide(DetectionStatus.FalsePositive);
+                break;
+        }
+    }
+}

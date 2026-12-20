@@ -1,0 +1,39 @@
+@page "/admin/welcome"
+@inject AdminSession Admin
+@inject SignInProvidersClient SignIn
+@inject NavigationManager Navigation
+
+<PageTitle>Welcome · Neti admin</PageTitle>
+
+<MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Neti is yours</MudText>
+@if (_can is { Owner: true }) {
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        You're the owner, with every permission. Two last steps get Neti doing its job; you can come back to them from the dashboard.
+    </MudText>
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" HtmlTag="h2" GutterBottom="true">What's set up</MudText>
+        <dl class="neti-facts">
+            @foreach (var provider in _providers) {
+                <dt>Sign-in</dt>
+                <dd>@provider.DisplayName · @(provider.Restrictions.Count == 0 ? "anyone with an account there" : string.Join("; ", provider.Restrictions))</dd>
+            }
+            <dt>Technicians connect at</dt>
+            <dd><code class="neti-copyable">@_mcp</code></dd>
+        </dl>
+        <MudText Typo="Typo.caption">Add that address as a custom connector in Claude; each technician signs in with their own account.</MudText>
+    </MudPaper>
+    <SetupChecklist Heading="Last steps" AlwaysShow="true" />
+}
+<MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/admin">Go to the dashboard</MudButton>
+
+@code {
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+    private IReadOnlyList<SignInProviderInfo> _providers = [];
+    private string _mcp = "";
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        _providers = (await SignIn.AllAsync(CancellationToken.None)).Where(p => !p.IsDev).ToList();
+        _mcp = Navigation.BaseUri.TrimEnd('/') + "/mcp";
+    }
+}

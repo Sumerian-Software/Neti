@@ -1,0 +1,25 @@
+@inject IDialogService Dialogs
+
+<MudTable Items="Entries" Dense="true" Hover="true" Elevation="0" Outlined="true" T="AuditEntry" OnRowClick="@((TableRowClickEventArgs<AuditEntry> e) => OpenAsync(e.Item!))" RowClass="neti-clickable" Class="neti-stack-cards">
+    <HeaderContent>
+        <AuditHeader />
+    </HeaderContent>
+    <RowTemplate>
+        <AuditCells Entry="context" Open="OpenAsync" />
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>No audit events yet.</MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<AuditEntry> Entries { get; set; } = [];
+
+    internal static Color OutcomeColor(AuditOutcome outcome) => outcome switch {
+        AuditOutcome.Success => Color.Success,
+        _ => Color.Error,
+    };
+
+    private Task OpenAsync(AuditEntry entry) => AuditEventDialog.ShowAsync(Dialogs, entry);
+}

@@ -1,0 +1,57 @@
+@using Neti.Modules.PromptSecurity.Contracts
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@Title</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">@Effect</MudText>
+        @if (Impact is not null) {
+            <MudText Typo="Typo.body2" Class="mb-3 mud-warning-text">@Impact</MudText>
+        }
+        @if (Weakens) {
+            <MudTextField @bind-Value="_reason" Label="Reason" Required="true" Immediate="true" Lines="2" Variant="Variant.Outlined"
+                          HelperText="Recorded in the audit log with your name." autofocus />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@(To == ScanMode.Enforce ? Color.Primary : Color.Error)"
+                   Disabled="Weakens && string.IsNullOrWhiteSpace(_reason)" OnClick="() => Dialog.Close(DialogResult.Ok(_reason))">
+            @(To == ScanMode.Enforce ? "Turn on enforcement" : $"Switch to {To}")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string? _reason;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Server name, or null for the whole gateway.</summary>
+    [Parameter]
+    public string? Server { get; set; }
+
+    [Parameter]
+    public ScanMode From { get; set; }
+
+    [Parameter]
+    public ScanMode To { get; set; }
+
+    /// <summary>What the change would have done to recent traffic, if known.</summary>
+    [Parameter]
+    public string? Impact { get; set; }
+
+    private bool Weakens => To < From;
+
+    private string Scope => Server is null ? "every server" : Server;
+
+    private string Title => Server is null ? $"Switch the gateway to {To}?" : $"Switch {Server} to {To}?";
+
+    private string Effect => To switch {
+        ScanMode.Off => $"Nothing sent to or returned by {Scope} will be scanned. No detections are recorded and nothing is redacted or blocked.",
+        ScanMode.Monitor => $"Detections on {Scope} are recorded, but nothing is redacted or blocked: matches reach the model unchanged.",
+        _ => $"Each rule's action applies on {Scope}: matches are logged, redacted or blocked as the rules say.",
+    };
+}

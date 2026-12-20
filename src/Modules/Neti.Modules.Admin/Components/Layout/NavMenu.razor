@@ -1,0 +1,82 @@
+@implements IDisposable
+@inject LiveUpdates Live
+@inject AdminSession Admin
+@inject ApprovalsClient Approvals
+@inject NavigationManager Navigation
+
+<MudNavMenu>
+    <MudNavLink Href="/admin" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
+    @if (Gateway) {
+        <MudDivider Class="neti-nav-rule" />
+    }
+    @if (Can(NetiPermissions.ServersRead)) {
+        <MudNavLink Href="/admin/servers" Icon="@Icons.Material.Filled.Dns">MCP servers</MudNavLink>
+    }
+    @if (Can(NetiPermissions.SecurityRead)) {
+        <MudNavLink Href="/admin/prompt-security" Icon="@Icons.Material.Filled.Shield">Prompt security</MudNavLink>
+    }
+    @if (Can(NetiPermissions.ApprovalsRead)) {
+        <MudNavLink Href="/admin/approvals" Icon="@Icons.Material.Filled.HowToReg">
+            Approvals
+            @if (_awaiting > 0) {
+                <span class="neti-nav-count" title="@($"{_awaiting} waiting for you to decide")">@_awaiting</span>
+                <span class="neti-visually-hidden">waiting for an approver</span>
+            }
+        </MudNavLink>
+    }
+    @if (People) {
+        <MudDivider Class="neti-nav-rule" />
+    }
+    @if (Can(NetiPermissions.SignInManage)) {
+        <MudNavLink Href="/admin/identity" Icon="@Icons.Material.Filled.Login">Sign-in</MudNavLink>
+    }
+    @if (Can(NetiPermissions.AccessRead)) {
+        <MudNavLink Href="/admin/access" Icon="@Icons.Material.Filled.Groups">Access</MudNavLink>
+    }
+    @if (Can(NetiPermissions.RolesRead) || Can(NetiPermissions.RolesManage)) {
+        <MudNavLink Href="/admin/roles" Icon="@Icons.Material.Filled.AdminPanelSettings">Roles</MudNavLink>
+    }
+    @if (Can(NetiPermissions.AuditRead)) {
+        <MudDivider Class="neti-nav-rule" />
+        <MudNavLink Href="/admin/audit" Icon="@Icons.Material.Filled.ReceiptLong">Audit log</MudNavLink>
+    }
+</MudNavMenu>
+
+@code {
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+
+    private int _awaiting;
+
+    private bool Can(string permission) => _can?.Has(permission) == true;
+
+    private bool Gateway => Can(NetiPermissions.ServersRead) || Can(NetiPermissions.SecurityRead) || Can(NetiPermissions.ApprovalsRead);
+
+    private bool People => Can(NetiPermissions.SignInManage) || Can(NetiPermissions.AccessRead) || Can(NetiPermissions.RolesRead) || Can(NetiPermissions.RolesManage);
+
+    private LiveSubscription? _live;
+
+    protected override async Task OnInitializedAsync() {
+        Navigation.LocationChanged += Navigated;
+        await RefreshAsync();
+        _live = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
+            await RefreshAsync();
+            StateHasChanged();
+        }));
+    }
+
+    public void Dispose() {
+        Navigation.LocationChanged -= Navigated;
+        _live?.Dispose();
+    }
+
+    private void Navigated(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () => {
+        await RefreshAsync();
+        StateHasChanged();
+    });
+
+    private async Task RefreshAsync() {
+        _can = await Admin.CurrentAsync();
+        _awaiting = _can.Has(NetiPermissions.ApprovalsDecide)
+            ? (await Approvals.CountsAsync(await Admin.SubjectAsync(), CancellationToken.None)).AwaitingApprover : 0;
+    }
+}

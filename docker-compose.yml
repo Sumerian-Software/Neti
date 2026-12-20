@@ -1,0 +1,85 @@
+services:
+  neti:
+    build: .
+    image: neti:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file: .env
+    environment:
+      Neti__Secrets__Keys__0__Id: ${Neti__Secrets__Keys__0__Id:-k1}
+      Neti__Secrets__Keys__0__Key: ${Neti__Secrets__Keys__0__Key:?Set Neti__Secrets__Keys__0__Key in .env, generated with openssl rand -base64 32}
+      ConnectionStrings__Redis: redis:6379
+      ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  migrate:
+    image: neti:local
+    command: ["migrate"]
+    env_file: .env
+    environment:
+      ConnectionStrings__Redis: ""
+      ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: neti
+      POSTGRES_USER: neti
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-neti-dev}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U neti -d neti"]
+      interval: 2s
+      retries: 30
+    volumes:
+      - neti-postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    read_only: true
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  mock-oauth2:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    profiles: ["mock-auth"]
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      JSON_CONFIG: '{"interactiveLogin": true}'
+
+  stub-mcp:
+    build: dev/stub-mcp
+    image: neti-stub-mcp:local
+    profiles: ["mock-auth"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:3005:8080"
+    environment:
+      PUBLIC_URL: http://localhost:3005
+      ISSUER: http://localhost:8090/stub
+      METADATA_ADDRESS: http://mock-oauth2:8080/stub/.well-known/openid-configuration
+    depends_on:
+      - mock-oauth2
+
+volumes:
+  neti-postgres:

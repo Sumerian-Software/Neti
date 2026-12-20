@@ -1,0 +1,28 @@
+# Build results
+[Bb]in/
+[Oo]bj/
+artifacts/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code local state
+.claude/

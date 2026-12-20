@@ -1,0 +1,15 @@
+<ServerPage Title="Sign in to Neti">
+    <h1>@Heading</h1>
+    <p>Choose how to sign in to Neti.</p>
+    @foreach (var link in Links) {
+        <a class="button" href="@link.Href">@link.Text</a>
+    }
+</ServerPage>
+
+@code {
+    [Parameter]
+    public string Heading { get; set; } = "Sign in";
+
+    [Parameter]
+    public IReadOnlyList<PageLink> Links { get; set; } = [];
+}

@@ -1,0 +1,325 @@
+@page "/admin/audit"
+@implements IDisposable
+@inject AdminSession Admin
+@inject LiveUpdates Live
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject AuditLogClient AuditLog
+@inject AuditExportsClient ExportStatus
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+<PageTitle>Audit log · Neti admin</PageTitle>
+
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.AuditRead)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Audit log</MudText>
+    <NoAccess Permission="@NetiPermissions.AuditRead" />
+} else {
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+    <MudText Typo="Typo.h4" HtmlTag="h1">Audit log</MudText>
+    <MudSpacer />
+    <MudMenu Label="Download" Disabled="!Can(NetiPermissions.AuditDownload)" StartIcon="@Icons.Material.Filled.Download" Variant="Variant.Outlined" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+             aria-label="Download the events matching the filters">
+        <MudMenuItem Href="@AuditDownloadLink.Url("csv", Query()).ToString()" download="">CSV, for spreadsheets</MudMenuItem>
+        <MudMenuItem Href="@AuditDownloadLink.Url("jsonl", Query()).ToString()" download="">JSON Lines, for tools</MudMenuItem>
+    </MudMenu>
+</MudStack>
+
+@if (_storage is { } storage) {
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        @storage.Events.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) events@(storage.Oldest is { } oldest ? $", since {NetiTime.Date(oldest)}" : "").
+        @(MemoryMode ? "Memory mode: events are kept only until Neti stops." : storage.RetentionDays > 0 ? $"Events are deleted after {storage.RetentionDays} days, once every destination has them." : "Events are kept forever; set the retention period in configuration to prune them.")
+        @if (!MemoryMode) {
+            <span>The database refuses to change an event, or delete one younger than 30 days.</span>
+        }
+    </MudText>
+}
+
+@if (_exports is { } exports) {
+    var failing = exports.Where(e => e.Enabled && e.ConsecutiveFailures > 0).ToList();
+    @if (failing.Count > 0) {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+            @(failing.Count == 1 ? $"{failing[0].Name} is failing" : $"{failing.Count} destinations are failing"): events are waiting to be sent.
+            <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">See destinations</MudButton>
+        </MudAlert>
+    }
+    <MudText Typo="Typo.body2" Class="neti-mode-line mb-3">
+        Sent on to:
+        @if (exports.Count == 0) {
+            <b>nowhere yet</b><span>. Every event stays in Neti only. </span>
+        } else {
+            <b>@exports.Count @(exports.Count == 1 ? "destination" : "destinations")</b><span> · @DestinationSummary(exports) </span>
+        }
+        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn neti-inline" OnClick="() => _tab = DestinationsTab">@(exports.Count == 0 ? "Add one" : "Manage")</MudButton>
+    </MudText>
+}
+
+<MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-3" Class="neti-tabs" KeepPanelsAlive="true">
+<MudTabPanel Text="Events">
+<div class="neti-range mb-2" role="group" aria-label="Time range">
+    @foreach (var (days, label) in Ranges) {
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(RangeIs(days) ? Color.Primary : Color.Default)"
+                 Icon="@(RangeIs(days) ? Icons.Material.Filled.Check : null)" OnClick="() => RangeAsync(days)">@label</MudChip>
+    }
+</div>
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="3">
+            <MudTextField @bind-Value="_action" ShrinkLabel="true" Label="Action" Placeholder="e.g. mcp.tool.call" Immediate="false" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField @bind-Value="_actor" ShrinkLabel="true" Label="Who" Placeholder="subject or name" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudTextField @bind-Value="_target" ShrinkLabel="true" Label="Target, client, reason or address" Clearable="true" OnBlur="ReloadAsync" OnClearButtonClick="ReloadAsync" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudSelect T="AuditOutcome?" Value="_outcome" ValueChanged="OutcomeChangedAsync" ShrinkLabel="true" Label="Outcome" Clearable="true">
+                <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Success">Success</MudSelectItem>
+                <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Failure">Failure</MudSelectItem>
+                <MudSelectItem T="AuditOutcome?" Value="AuditOutcome.Denied">Denied</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudDatePicker Date="_from" DateChanged="FromChangedAsync" ShrinkLabel="true" Label="From (UTC)" Clearable="true" MaxDate="_to" DateFormat="yyyy-MM-dd" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudDatePicker Date="_to" DateChanged="ToChangedAsync" ShrinkLabel="true" Label="To (UTC, inclusive)" Clearable="true" MinDate="_from" DateFormat="yyyy-MM-dd" />
+        </MudItem>
+        <MudItem xs="12" sm="6" Class="d-flex align-end flex-wrap gap-2">
+            <MudCheckBox T="bool" Value="_hideHolds" ValueChanged="HideHoldsChangedAsync" Label="Hide approval holds" Dense="true"
+                         title="Calls held while waiting for an approval, or cancelled or withdrawn by the person who made them" />
+            <MudText Typo="Typo.caption">
+                Downloads include every event matching these filters, oldest first@(_hideHolds ? ", without approval holds while that box is ticked" : ""). Each download is itself recorded here.
+            </MudText>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (_newEvents) {
+    <div class="neti-newbar" role="status">
+        <span>New events were recorded since this list loaded.</span>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="ShowNewAsync">Show them</MudButton>
+    </div>
+}
+@if (Filtered) {
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.caption">Filtered. The address bar holds these filters, so you can bookmark or share this view.</MudText>
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.FilterAltOff" OnClick="ClearFiltersAsync">Clear all filters</MudButton>
+    </MudStack>
+}
+<div @ref="_rows">
+<MudTable @ref="_table" T="AuditEntry" ServerData="LoadAsync" Dense="true" Hover="true" Elevation="0" Outlined="true" RowsPerPage="50"
+          OnRowClick="@((TableRowClickEventArgs<AuditEntry> e) => AuditEventDialog.ShowAsync(Dialogs, e.Item!))" RowClass="neti-clickable" Class="neti-stack-cards">
+    <HeaderContent>
+        <AuditHeader />
+    </HeaderContent>
+    <RowTemplate>
+        <AuditCells Entry="context" Open="e => AuditEventDialog.ShowAsync(Dialogs, e)" />
+    </RowTemplate>
+    <NoRecordsContent><MudText>No matching events.</MudText></NoRecordsContent>
+    <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100, 200 }" /></PagerContent>
+</MudTable>
+</div>
+<MudText Typo="Typo.caption" Class="d-block mt-2 neti-keys mud-text-secondary">Keys: <kbd>j</kbd>/<kbd>k</kbd> move between events, <kbd>Enter</kbd> opens one.</MudText>
+</MudTabPanel>
+<MudTabPanel Text="@DestinationsTabText">
+    <AuditExportPanel />
+</MudTabPanel>
+</MudTabs>
+
+}
+
+@code {
+    private Neti.Modules.Access.Contracts.PersonPermissions? _can;
+
+    private bool Can(string permission) => _can?.Has(permission) == true;
+
+    private async Task<bool> AllowedAsync(string permission) {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(permission)) {
+            return true;
+        }
+        Snackbar.Add($"Your roles don't include {permission}.", Severity.Warning);
+        return false;
+    }
+
+    private MudTable<AuditEntry>? _table;
+    private string? _action;
+    private string? _actor;
+    private string? _target;
+    private AuditOutcome? _outcome;
+    private DateTime? _from;
+    private DateTime? _to;
+
+    [SupplyParameterFromQuery(Name = "action")]
+    public string? InitialAction { get; set; }
+
+    [SupplyParameterFromQuery(Name = "target")]
+    public string? InitialTarget { get; set; }
+
+    [SupplyParameterFromQuery(Name = "who")]
+    public string? InitialWho { get; set; }
+
+    [SupplyParameterFromQuery(Name = "outcome")]
+    public string? InitialOutcome { get; set; }
+
+    [SupplyParameterFromQuery(Name = "holds")]
+    public string? InitialHolds { get; set; }
+
+    private bool _hideHolds;
+
+    private async Task HideHoldsChangedAsync(bool hide) {
+        _hideHolds = hide;
+        await ReloadAsync();
+    }
+
+    [SupplyParameterFromQuery(Name = "days")]
+    public int? InitialDays { get; set; }
+
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? InitialTab { get; set; }
+
+    private const int DestinationsTab = 1;
+
+    private bool MemoryMode => string.IsNullOrWhiteSpace(Configuration["ConnectionStrings:Postgres"]);
+    private int _tab;
+    private IReadOnlyList<AuditExportState>? _exports;
+
+    private string DestinationsTabText => _exports is null ? "Destinations"
+        : _exports.Count(e => e.Enabled && e.ConsecutiveFailures > 0) is > 0 and var failing ? $"Destinations · {failing} failing"
+        : $"Destinations · {_exports.Count}";
+
+    private static string DestinationSummary(IReadOnlyList<AuditExportState> exports) {
+        var failing = exports.Count(e => e.Enabled && e.ConsecutiveFailures > 0);
+        var paused = exports.Count(e => !e.Enabled);
+        var waiting = exports.Where(e => e.Enabled).Sum(e => e.Pending);
+        var parts = new List<string>();
+        if (failing > 0) {
+            parts.Add($"{failing} failing");
+        }
+        if (paused > 0) {
+            parts.Add($"{paused} paused");
+        }
+        if (failing == 0 && paused < exports.Count) {
+            parts.Add(waiting > 0 ? $"{waiting.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} events on the way" : "all delivered");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    private AuditStorage? _storage;
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!_can.Has(NetiPermissions.AuditRead)) {
+            return;
+        }
+        _action = InitialAction;
+        _target = InitialTarget;
+        _actor = InitialWho;
+        _outcome = Enum.TryParse<AuditOutcome>(InitialOutcome, ignoreCase: true, out var outcome) ? outcome : null;
+        _hideHolds = InitialHolds != "show";
+        _from = InitialDays is > 0 and <= 3650 ? DateTime.UtcNow.Date.AddDays(-InitialDays.Value + 1) : null;
+        _from = DateTime.TryParseExact(InitialFrom, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from) ? from : _from;
+        _to = DateTime.TryParseExact(InitialTo, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var to) ? to : null;
+        _storage = await AuditLog.StorageAsync(CancellationToken.None);
+        _tab = InitialTab == "destinations" ? DestinationsTab : 0;
+        _exports = await ExportStatus.ListAsync(CancellationToken.None);
+        _updates = Live.Subscribe([LiveTopic.Audit], () => InvokeAsync(async () => {
+            _storage = await AuditLog.StorageAsync(CancellationToken.None);
+            _exports = await ExportStatus.ListAsync(CancellationToken.None);
+            _newEvents = true;
+            StateHasChanged();
+        }), TimeSpan.FromSeconds(2));
+    }
+
+    private async Task<TableData<AuditEntry>> LoadAsync(TableState state, CancellationToken cancellationToken) {
+        var page = await AuditLog.QueryAsync(Query() with { Skip = state.Page * state.PageSize, Take = state.PageSize }, cancellationToken);
+        return new TableData<AuditEntry> { Items = page.Entries, TotalItems = page.Total };
+    }
+
+    private AuditQuery Query() => new(_action, _actor, _target, _outcome,
+        _from is { } from ? new DateTimeOffset(from.Date, TimeSpan.Zero) : null,
+        _to is { } to ? new DateTimeOffset(to.Date.AddDays(1), TimeSpan.Zero) : null,
+        ExcludeReasons: _hideHolds ? AuditView.ApprovalHolds : null);
+
+    private Task FromChangedAsync(DateTime? date) {
+        _from = date;
+        return ReloadAsync();
+    }
+
+    private Task ToChangedAsync(DateTime? date) {
+        _to = date;
+        return ReloadAsync();
+    }
+
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? InitialFrom { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    public string? InitialTo { get; set; }
+
+    private ElementReference _rows;
+    private bool _rowsAttached;
+
+    private bool Filtered => !string.IsNullOrWhiteSpace(_action) || !string.IsNullOrWhiteSpace(_actor) || !string.IsNullOrWhiteSpace(_target)
+        || _outcome is not null || _from is not null || _to is not null || !_hideHolds;
+
+    private LiveSubscription? _updates;
+    private bool _newEvents;
+
+    public void Dispose() => _updates?.Dispose();
+
+    private async Task ShowNewAsync() {
+        _newEvents = false;
+        await (_table?.ReloadServerData() ?? Task.CompletedTask);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!_rowsAttached && _can?.Has(NetiPermissions.AuditRead) == true && !string.IsNullOrEmpty(_rows.Id)) {
+            _rowsAttached = true;
+            try {
+                await Js.InvokeVoidAsync("netiRows.attach", _rows);
+            } catch (JSDisconnectedException) {
+            }
+        }
+    }
+
+    private static readonly (int Days, string Label)[] Ranges = [(1, "Last 24 hours"), (7, "Last 7 days"), (30, "Last 30 days"), (0, "Any time")];
+
+    private bool RangeIs(int days) => _to is null && (days == 0 ? _from is null : _from == DateTime.UtcNow.Date.AddDays(-days + 1));
+
+    private async Task RangeAsync(int days) {
+        (_from, _to) = (days == 0 ? null : DateTime.UtcNow.Date.AddDays(-days + 1), null);
+        await ReloadAsync();
+    }
+
+    private async Task ClearFiltersAsync() {
+        (_action, _actor, _target, _outcome, _from, _to, _hideHolds) = (null, null, null, null, null, null, true);
+        await ReloadAsync();
+    }
+
+    private Task ReloadAsync() {
+        _newEvents = false;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters("/admin/audit", new Dictionary<string, object?> {
+            ["action"] = string.IsNullOrWhiteSpace(_action) ? null : _action,
+            ["who"] = string.IsNullOrWhiteSpace(_actor) ? null : _actor,
+            ["target"] = string.IsNullOrWhiteSpace(_target) ? null : _target,
+            ["outcome"] = _outcome?.ToString(),
+            ["holds"] = _hideHolds ? null : "show",
+            ["from"] = _from?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            ["to"] = _to?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        }), replace: true);
+        return _table?.ReloadServerData() ?? Task.CompletedTask;
+    }
+
+    private Task OutcomeChangedAsync(AuditOutcome? outcome) {
+        _outcome = outcome;
+        return ReloadAsync();
+    }
+}

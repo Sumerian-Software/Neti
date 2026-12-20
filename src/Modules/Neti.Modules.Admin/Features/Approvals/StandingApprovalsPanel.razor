@@ -1,0 +1,113 @@
+@implements IDisposable
+@inject ApprovalsClient Queries
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveUpdates Live
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="px-3 pt-6 pb-1">
+    <MudText Typo="Typo.h6" HtmlTag="h2" id="standing-heading">Standing approvals</MudText>
+</MudStack>
+<MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
+    Tools that run without asking, for one person or for everyone, whatever their arguments. They're granted from a request's
+    Approve menu for 7 days, 30 days or until revoked. They never cover high-risk calls, which always ask. History marks covered calls "Ran · standing approval". Revoking applies immediately.
+</MudText>
+<MudTable Items="_items" Dense="true" Elevation="0" Class="neti-left-empty neti-stack-cards" Loading="_items is null" aria-labelledby="standing-heading">
+    <HeaderContent>
+        <MudTh>Tool</MudTh>
+        <MudTh>For</MudTh>
+        <MudTh>Granted</MudTh>
+        <MudTh>Ends</MudTh>
+        <MudTh>Last used</MudTh>
+        <MudTh><span class="d-sr-only">Actions</span></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Tool"><code>@context.Server&#95;&#95;<wbr />@context.Tool</code></MudTd>
+        <MudTd DataLabel="For">
+            @if (context.Subject is null) {
+                <b>Everyone</b>
+            } else {
+                @(context.PersonName ?? context.Subject)
+            }
+        </MudTd>
+        <MudTd DataLabel="Granted">
+            @(context.GrantedByName ?? context.GrantedBy)
+            <MudText Typo="Typo.caption" Class="d-block" title="@NetiTime.Minutes(context.GrantedAt)">@ApprovalView.Ago(context.GrantedAt)@(context.Comment is null ? "" : $" · {context.Comment}")</MudText>
+        </MudTd>
+        <MudTd DataLabel="Ends">
+            @if (context.ExpiresAt is { } ends) {
+                <span title="@NetiTime.Minutes(ends)">@ApprovalView.Until(ends)</span>
+            } else {
+                <span>When revoked</span>
+            }
+        </MudTd>
+        <MudTd DataLabel="Last used">
+            @if (context.LastUsedAt is { } used) {
+                <span title="@NetiTime.Minutes(used)">@ApprovalView.Ago(used)</span>
+                <MudText Typo="Typo.caption" Class="d-block">@context.Uses @(context.Uses == 1 ? "call" : "calls")</MudText>
+            } else {
+                <span class="mud-text-secondary">Not yet</span>
+            }
+        </MudTd>
+        <MudTd Class="neti-row-actions">
+            @if (context.Subject is null ? CanManage : CanDecide) {
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" OnClick="() => RevokeAsync(context)"
+                           aria-label="@($"Revoke the standing approval for {context.Server}__{context.Tool} for {Whom(context)}")">Revoke</MudButton>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">No standing approvals. Every held call asks each time.</MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    [Parameter]
+    public bool CanDecide { get; set; }
+
+    [Parameter]
+    public bool CanManage { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<Task<ApprovalActor>> Actor { get; set; } = default!;
+
+    private IReadOnlyList<StandingApprovalInfo>? _items;
+    private LiveSubscription? _updates;
+
+    protected override async Task OnInitializedAsync() {
+        await LoadAsync();
+        _updates = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
+            await LoadAsync();
+            StateHasChanged();
+        }));
+    }
+
+    public void Dispose() => _updates?.Dispose();
+
+    private async Task LoadAsync() => _items = await Queries.StandingAsync(CancellationToken.None);
+
+    private static string Whom(StandingApprovalInfo s) => s.Subject is null ? "everyone" : s.PersonName ?? s.Subject;
+
+    private async Task RevokeAsync(StandingApprovalInfo standing) {
+        var tool = $"{standing.Server}__{standing.Tool}";
+        if (!await Dialogs.ConfirmAsync($"Revoke the standing approval for {tool} for {Whom(standing)}?",
+                $"From now on {tool} calls {(standing.Subject is null ? "by anyone" : $"by {Whom(standing)}")} are held for approval again when they need it.",
+                "Revoke standing approval", [
+                    "Calls already run are kept in History.",
+                    "Your name is recorded in the audit log.",
+                ])) {
+            return;
+        }
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(new RevokeStandingApproval(standing.Id, standing.Subject is null, await Actor()));
+            if (!result.Succeeded) {
+                Snackbar.Add(result.Error ?? "The change was refused.", Severity.Error);
+            } else {
+                Snackbar.Add($"Revoked. {tool} asks again for {Whom(standing)}.", Severity.Info);
+            }
+        } catch (UnauthorizedAccessException) {
+            Snackbar.Add($"Your roles don't include {NetiPermissions.Display(standing.Subject is null ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide)}.", Severity.Warning);
+        }
+        await LoadAsync();
+    }
+}

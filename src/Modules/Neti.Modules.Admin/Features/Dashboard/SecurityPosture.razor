@@ -1,0 +1,70 @@
+@using Neti.Abstractions.Security
+@inject PostureChecks Checks
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+@if (_checks is not null) {
+    <section class="neti-checklist mb-5" aria-labelledby="posture-heading">
+        <MudStack Row="true" AlignItems="AlignItems.Baseline" Class="mb-1">
+            <MudText Typo="Typo.h6" HtmlTag="h2" id="posture-heading">Security posture</MudText>
+            <MudText Typo="Typo.caption">@_met of @_required met for @_level</MudText>
+        </MudStack>
+        <MudText Typo="Typo.body2" Class="mb-3 neti-measure">
+            @if (_chosen is null) {
+                <span>No level is chosen, so this checks <b>Open</b>. Set <code>Neti:Security:Level</code> to Standard, Hardened or Private; a level sets its defaults and your own settings still win.</span>
+            } else {
+                <span>Level <b>@_level</b>, from <code>Neti:Security:Level</code>. Items Neti can't see, such as conditional access and your reverse proxy, are in the security guide.</span>
+            }
+        </MudText>
+        <ol class="neti-steps">
+            @foreach (var check in Shown) {
+                var required = check.Level <= _level;
+                <li class="@(check.Met ? "done" : "")">
+                    <div class="neti-step-head">
+                        <MudIcon Icon="@Icon(check, required)" Size="Size.Small" Color="@(check.Met ? Color.Success : required ? Color.Warning : Color.Default)" />
+                        <b>@check.Title</b>
+                        @if (!required) {
+                            <MudText Typo="Typo.caption">for @check.Level</MudText>
+                        }
+                    </div>
+                    <MudText Typo="Typo.body2" Class="ml-7">
+                        @check.Detail
+                        @if (!check.Met && check.Href is { } href) {
+                            <MudLink Href="@href" Underline="Underline.Always" Class="ml-1">Fix</MudLink>
+                        }
+                    </MudText>
+                </li>
+            }
+        </ol>
+    </section>
+}
+
+@code {
+    private IReadOnlyList<PostureCheck>? _checks;
+    private SecurityLevel? _chosen;
+    private SecurityLevel _level;
+    private int _met;
+    private int _required;
+
+    private IEnumerable<PostureCheck> Shown => _checks!
+        .Where(c => c.Level <= _level || c.Level == Next)
+        .OrderBy(c => c.Met)
+        .ThenBy(c => c.Level > _level)
+        .ThenBy(c => c.Level);
+
+    private SecurityLevel? Next => _level < SecurityLevel.Hardened ? _level + 1 : null;
+
+    protected override async Task OnInitializedAsync() {
+        _chosen = SecurityLevels.Configured(Configuration);
+        _level = _chosen ?? SecurityLevel.Open;
+        var checks = await Checks.RunAsync(CancellationToken.None);
+        var required = checks.Where(c => c.Level <= _level).ToList();
+        _required = required.Count;
+        _met = required.Count(c => c.Met);
+        _checks = checks;
+    }
+
+    private static string Icon(PostureCheck check, bool required) =>
+        check.Met ? Icons.Material.Filled.CheckCircle
+        : required ? Icons.Material.Filled.Warning
+        : Icons.Material.Outlined.Circle;
+}

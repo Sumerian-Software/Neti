@@ -1,0 +1,53 @@
+<pre class="neti-excerpt">@foreach (var part in Parts()) {
+    if (part.Hidden) {<span class="neti-hidden-char" title="Invisible character">@part.Text</span>}
+    else if (part.Match) {<mark>@part.Text</mark>}
+    else {@part.Text}
+}</pre>
+@if (HiddenCount > 0) {
+    <MudText Typo="Typo.caption" Class="d-block mt-1">
+        @HiddenCount invisible @(HiddenCount == 1 ? "character is" : "characters are") shown as code points.
+    </MudText>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string Excerpt { get; set; } = "";
+
+    [Parameter]
+    public string? Match { get; set; }
+
+    private int HiddenCount => Split(Excerpt, false).Count(p => p.Hidden);
+
+    private static bool IsHidden(char c) =>
+        c is '\u200b' or '\u200c' or '\u200d' or '\u2060' or '\ufeff' or '\u001b' || c is >= '\u202a' and <= '\u202e' || c is >= '\u2066' and <= '\u2069';
+
+    private static bool IsTag(string text, int i) => text[i] == '\udb40' && i + 1 < text.Length && text[i + 1] is >= '\udc00' and <= '\udc7f';
+
+    private IEnumerable<(string Text, bool Match, bool Hidden)> Parts() {
+        var start = string.IsNullOrEmpty(Match) ? -1 : Excerpt.IndexOf(Match, StringComparison.Ordinal);
+        if (start < 0) {
+            return Split(Excerpt, false);
+        }
+        return Split(Excerpt[..start], false).Concat(Split(Match!, true)).Concat(Split(Excerpt[(start + Match!.Length)..], false));
+    }
+
+    private static IEnumerable<(string Text, bool Match, bool Hidden)> Split(string text, bool match) {
+        var run = new System.Text.StringBuilder();
+        for (var i = 0; i < text.Length; i++) {
+            var tag = IsTag(text, i);
+            if (!tag && !IsHidden(text[i])) {
+                run.Append(text[i]);
+                continue;
+            }
+            if (run.Length > 0) {
+                yield return (run.ToString(), match, false);
+                run.Clear();
+            }
+            var code = tag ? char.ConvertToUtf32(text[i], text[++i]) : text[i];
+            yield return ($"U+{code:X4}", match, true);
+        }
+        if (run.Length > 0) {
+            yield return (run.ToString(), match, false);
+        }
+    }
+}

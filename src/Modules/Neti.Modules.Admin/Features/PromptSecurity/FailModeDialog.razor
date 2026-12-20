@@ -1,0 +1,35 @@
+@using Neti.Modules.PromptSecurity.Contracts
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(To == ScanFailMode.Allow ? "Let calls through when the scanner fails?" : "Refuse calls when the scanner fails?")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            @(To == ScanFailMode.Allow
+                ? "If prompt security can't scan a call under Enforce, the call goes through unscanned: tool results reach the model and arguments reach the server without any check."
+                : "If prompt security can't scan a call under Enforce, the call is refused and the client is told to try again.")
+        </MudText>
+        @if (To == ScanFailMode.Allow) {
+            <MudTextField @bind-Value="_reason" Label="Reason" Required="true" Immediate="true" Lines="2" Variant="Variant.Outlined" MaxLength="500"
+                          HelperText="Recorded in the audit log with your name." />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@(To == ScanFailMode.Allow ? Color.Error : Color.Primary)"
+                   Disabled="To == ScanFailMode.Allow && string.IsNullOrWhiteSpace(_reason)" OnClick="() => Dialog.Close(DialogResult.Ok(_reason))">
+            @(To == ScanFailMode.Allow ? "Let calls through" : "Refuse calls")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string? _reason;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter]
+    public ScanFailMode To { get; set; }
+}

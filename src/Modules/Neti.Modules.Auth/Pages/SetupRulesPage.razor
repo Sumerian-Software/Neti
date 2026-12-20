@@ -1,0 +1,127 @@
+<ServerPage Title="Who can sign in" Wide="true">
+    <SetupSteps Now="4" />
+    <form method="post" action="@FirstTimeSetup.Path/restrict">
+        <h1>Who can sign in</h1>
+        <TestedClaims DisplayName="@DisplayName" AccountName="@AccountName" Subject="@Subject" Claims="@Claims" />
+        @if (Error is not null) {
+            <p class="error">@Error</p>
+        }
+        <FormToken />
+        @if (ConsumerDomain) {
+            <p class="warn">⚠ @Domain is a public email service, so limiting sign-in to it would let anyone with a @Domain address in. Use a group instead.</p>
+        } else if (Domain is not null && !EmailVerified) {
+            <p class="warn">⚠ Your provider didn't say this email address is verified, so Neti can't limit sign-in by email domain. Use a group, or have the provider send <code>email_verified</code>.</p>
+        }
+        @if (Preset == SignInPreset.Google && !WorkspaceChoice && !DomainChoice) {
+            <p class="warn">⚠ That's a personal Google account. Google sign-in has to be limited to your Workspace: test again with an account in your Google Workspace.</p>
+        }
+        <fieldset>
+            <legend>Who may sign in to Neti</legend>
+            @if (WorkspaceChoice) {
+                <label class="choice"><input type="radio" name="mode" value="workspace" checked>
+                    <span>Accounts in the <b>@Workspace</b> Workspace<small>Recommended. Google vouches for this, so outside accounts can't get in even with a lookalike email.</small></span></label>
+                <input type="hidden" name="hd" value="@Workspace">
+            }
+            @if (DomainChoice) {
+                <label class="choice"><input type="radio" name="mode" value="domain" checked="@DomainRecommended">
+                    <span>People with an <b>@("@" + Domain)</b> email<small>@(DomainRecommended ? "Recommended. " : "")Anyone else is turned away by Neti, and so is anyone whose address the provider hasn't verified.</small></span></label>
+                <input type="hidden" name="domain" value="@Domain">
+            }
+            @if (Preset != SignInPreset.Google) {
+                <label class="choice"><input type="radio" name="mode" value="anyone" checked="@(Preset == SignInPreset.Entra || (!WorkspaceChoice && !DomainChoice))">
+                    @if (Preset == SignInPreset.Entra) {
+                        <span>Whoever Entra lets in<small class="">With Assignment required set in Entra, that's only the people you assigned. Tick their group below so Neti checks it too.</small></span>
+                    } else {
+                        <span>Anyone who can sign in to @DisplayName<small class="warn">⚠ Including guests and contractors, and anyone at all if the provider lets people sign themselves up, unless you tick a group below. They can use every server you add later.</small></span>
+                    }</label>
+            }
+        </fieldset>
+        @if (Groups.Count > 0) {
+            <fieldset>
+                <legend>@(Preset == SignInPreset.Entra ? "And only members of any ticked group (recommended: the group you assigned)" : "And only members of any ticked group (optional)")</legend>
+                @if (Preset == SignInPreset.Entra) {
+                    if (!NamesLookedUp && LookupProblem is null) {
+                        <p class="hint">Entra sends group object IDs. Neti shows their names when the provider has a client secret and the app registration has the Microsoft Graph application permission GroupMember.Read.All with admin consent. Until then, find each group's ID under Groups → the group → Overview.</p>
+                    } else if (LookupProblem is not null) {
+                        <p class="hint">Entra sends group object IDs. @LookupProblem Until then, find each group's ID under Groups → the group → Overview. <a href="@FirstTimeSetup.Path">Look up names again</a></p>
+                    } else if (Groups.Any(g => !g.IsRole && g.Name is null)) {
+                        <p class="hint">IDs without a name aren't groups Neti can name: usually directory roles such as Global Administrator, which Entra lists alongside groups.</p>
+                    }
+                    if (Groups.Count > 5) {
+                        <p class="hint">That's a lot of groups. In the app registration's Token configuration, set the groups claim to <b>Groups assigned to the application</b>, assign the group that should use Neti, and test again: only that group will be listed.</p>
+                    }
+                }
+                @foreach (var group in Groups) {
+                    <label class="choice"><input type="checkbox" name="group" value="@group.Id" checked="@group.Ticked"><span>@if (group.Name is not null) {
+                        <text><b>@group.Name</b> <code>@group.Id</code></text>
+                    } else if (group.IsRole) {
+                        <text><code>@group.Id</code> <span class="hint">(role)</span></text>
+                    } else if (Preset == SignInPreset.Entra && NamesLookedUp) {
+                        <text><code>@group.Id</code> <span class="hint">(not a group: probably a directory role)</span></text>
+                    } else {
+                        <code>@group.Id</code>
+                    }</span></label>
+                }
+            </fieldset>
+        } else if (GroupOverage) {
+            <p class="warn">Your account is in too many groups for Entra to list them in the sign-in. In Token configuration, set the groups claim to <b>Groups assigned to the application</b>, then test again.</p>
+        } else {
+            <p class="hint">Your sign-in carried no groups. To limit sign-in to a group, add a groups claim at your provider (in Entra: Token configuration → Add groups claim → Groups assigned to the application) and test again.</p>
+        }
+        <button class="button" type="submit">Save and continue</button>
+    </form>
+</ServerPage>
+
+@code {
+    [Parameter, EditorRequired]
+    public SignInPreset Preset { get; set; }
+
+    [Parameter, EditorRequired]
+    public string DisplayName { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string AccountName { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Subject { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<ClaimRow> Claims { get; set; } = [];
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    /// <summary>The Google Workspace domain the test account belongs to.</summary>
+    [Parameter]
+    public string? Workspace { get; set; }
+
+    /// <summary>The test account's email domain.</summary>
+    [Parameter]
+    public string? Domain { get; set; }
+
+    [Parameter]
+    public bool ConsumerDomain { get; set; }
+
+    [Parameter]
+    public bool EmailVerified { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<GroupChoice> Groups { get; set; } = [];
+
+    /// <summary>The account is in more groups than the provider would list.</summary>
+    [Parameter]
+    public bool GroupOverage { get; set; }
+
+    /// <summary>Group names were looked up without a problem.</summary>
+    [Parameter]
+    public bool NamesLookedUp { get; set; }
+
+    [Parameter]
+    public string? LookupProblem { get; set; }
+
+    private bool WorkspaceChoice => Preset == SignInPreset.Google && Workspace is not null;
+
+    private bool DomainChoice => Domain is not null && !ConsumerDomain && EmailVerified;
+
+    private bool DomainRecommended => Preset != SignInPreset.Entra && !WorkspaceChoice;
+}

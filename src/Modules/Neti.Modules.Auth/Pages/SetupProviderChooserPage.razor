@@ -1,0 +1,28 @@
+<ServerPage Title="Connect your identity provider" Wide="true">
+    <SetupSteps Now="2" />
+    <h1>Connect your identity provider</h1>
+    <p>People sign in to Neti with the accounts your organisation already has. Neti never sees their passwords.</p>
+    @if (Choices.Count > 0) {
+        <form method="post" action="@FirstTimeSetup.Path/use">
+            <FormToken />
+            <fieldset>
+                <legend>Use a provider that's already set up</legend>
+                @foreach (var choice in Choices) {
+                    <label class="choice"><input type="radio" name="provider" value="@choice.Name" required>
+                        <span>@choice.DisplayName<small>@choice.Note</small></span></label>
+                }
+            </fieldset>
+            <button class="button secondary" type="submit">Use this provider</button>
+        </form>
+        <p class="hint or-new">Or connect a new one:</p>
+    }
+    <a class="button@(Choices.Count == 0 ? "" : " secondary")" href="@FirstTimeSetup.Path/provider?preset=entra">Microsoft Entra ID</a>
+    <a class="button secondary" href="@FirstTimeSetup.Path/provider?preset=google">Google Workspace</a>
+    <a class="button secondary" href="@FirstTimeSetup.Path/provider?preset=oidc">Other OpenID Connect provider (Okta, Auth0, Keycloak, JumpCloud…)</a>
+    <form method="post" action="@FirstTimeSetup.Path/restart" class="links"><FormToken /><button type="submit" class="link">Start over</button></form>
+</ServerPage>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<ProviderChoice> Choices { get; set; } = [];
+}

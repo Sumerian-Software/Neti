@@ -1,0 +1,63 @@
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6" HtmlTag="h2">@Title</MudText>
+    </TitleContent>
+    <DialogContent>
+        <div tabindex="-1" @ref="_content" class="neti-dialog-body">
+            <MudText Typo="Typo.body2" Class="mb-2">@Message</MudText>
+            @if (Consequences is { Count: > 0 }) {
+                <ul class="neti-consequences">
+                    @foreach (var line in Consequences) {
+                        <li>@line</li>
+                    }
+                </ul>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@(Destructive ? Color.Error : Color.Primary)" OnClick="() => MudDialog.Close(DialogResult.Ok(true))">@ConfirmText</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private ElementReference _content;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                await Js.InvokeVoidAsync("netiDialogs.remember");
+                await _content.FocusAsync();
+            } catch (InvalidOperationException) {
+            }
+        }
+    }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string Message { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<string>? Consequences { get; set; }
+
+    [Parameter]
+    public string ConfirmText { get; set; } = "Confirm";
+
+    [Parameter]
+    public bool Destructive { get; set; } = true;
+
+    public async ValueTask DisposeAsync() {
+        try {
+            await Js.InvokeVoidAsync("netiDialogs.restore");
+        } catch (JSDisconnectedException) {
+        }
+    }
+}

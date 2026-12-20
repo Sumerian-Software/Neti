@@ -1,0 +1,286 @@
+@page "/admin/access/groups/new"
+@page "/admin/access/groups/{Id:guid}"
+@inject AdminSession Admin
+@inject AccessDirectoryClient Directory
+@inject ServerDirectoryClient ServerDirectory
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>@(Group is null ? "Add a group" : Group.Name) · Access · Neti admin</PageTitle>
+
+<MudLink Href="/admin/access" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Access
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Access</MudText>
+    <NoAccess Permission="@NetiPermissions.AccessManage" />
+} else if (Id is not null && Group is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Group not found</MudText>
+    <MudText Typo="Typo.body1">It may have been deleted.</MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Group is null ? "Add a group" : $"Edit {Group.Name}")</MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true" Class="mb-3"
+                      Error="_nameError is not null" ErrorText="@_nameError" HelperText="For example: Service desk, Engineers, Automation." />
+        <MudTextField @bind-Value="_description" Label="Description" MaxLength="300" Variant="Variant.Outlined" Class="mb-3" />
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Members</MudText>
+        <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-3"
+                   ToStringFunc="Display" Disabled="People.Count == 0"
+                   HelperText="@(People.Count == 0 ? "Nobody has signed in yet; add people by id below, or use a claim rule." : "People who have signed in.")">
+            @foreach (var person in People) {
+                <MudSelectItem T="string" Value="person.Subject">@(person.Name ?? person.Subject)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_extra" Label="Other people, by id" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                      Error="_extraError is not null" ErrorText="@_extraError"
+                      HelperText="One per line, as provider:id, for someone who hasn't signed in yet." />
+        @if (_groupSearch) {
+            <MudAutocomplete T="ProviderGroupMatch" Label="Add an Entra group by name" Variant="Variant.Outlined" Class="mb-3"
+                             SearchFunc="SearchGroupsAsync" ToStringFunc="@(g => g?.Name ?? "")" ValueChanged="AddGroupAsync"
+                             DebounceInterval="300" MinCharacters="1" ResetValueOnEmptyText="true" CoerceText="false" Clearable="true"
+                             HelperText="Members of the group you pick are members of this group from their next sign-in." />
+            @if (_searchProblem is not null) {
+                <MudText Typo="Typo.caption" Class="d-block mb-3 neti-field-help">@_searchProblem</MudText>
+            }
+        }
+        <MudTextField @bind-Value="_claims" Label="@(_groupSearch ? "Claim rules (advanced)" : "Claim rules")" Lines="3" Variant="Variant.Outlined"
+                      Class="neti-mono-input" Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
+                      Immediate="true" DebounceInterval="600" OnDebounceIntervalElapsed="NameGroupsAsync" spellcheck="false" autocapitalize="off" />
+        <div class="neti-claim-names" aria-live="polite">
+            @foreach (var rule in _groupRules) {
+                <span class="d-block">
+                    @if (rule.Name is { } name) {
+                        <b>@name</b> <code>@rule.Id</code>
+                    } else if (_groupNamesProblem is null && _groupSearch) {
+                        <code>@rule.Id</code> <span class="neti-claim-warn">isn't a group in your Entra tenant: check the ID (directory roles aren't looked up).</span>
+                    } else {
+                        <code>@rule.Id</code>
+                    }
+                </span>
+            }
+            @if (_groupNamesProblem is not null) {
+                <MudText Typo="Typo.caption" Class="d-block">
+                    @_groupNamesProblem
+                    <MudLink Typo="Typo.caption" OnClick="NameGroupsAsync">Look up names again</MudLink>
+                </MudText>
+            }
+        </div>
+        <MudText Typo="Typo.caption" Class="d-block mb-3 neti-field-help">
+            One per line as claim = value. Anyone whose sign-in carries a matching claim is a member, from their next sign-in. A claim is a field your identity
+            provider puts in the sign-in, such as groups (Entra group ids) or tid (tenant id). A person's page under People lists the claims they arrive with.
+        </MudText>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Servers limited to this group</MudText>
+        <MudSelect T="Guid" Label="Servers" MultiSelection="true" @bind-SelectedValues="_servers" Variant="Variant.Outlined" Disabled="Servers.Count == 0"
+                   ToStringFunc="@(id => Servers.FirstOrDefault(s => s.Id == id)?.Name ?? "")"
+                   HelperText="Members can use these servers. Adding a server here limits it to the groups chosen for it.">
+            @foreach (var server in Servers) {
+                <MudSelectItem T="Guid" Value="server.Id">@server.Name</MudSelectItem>
+            }
+        </MudSelect>
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+    </MudPaper>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save the group">
+        @if (_error is not null) {
+            <span class="mud-error-text" role="alert">@_error</span>
+        } else {
+            <span>@(Changed ? "Unsaved changes" : Group is null ? "New group" : "No changes")</span>
+        }
+        <MudSpacer />
+        <MudButton Href="/admin/access">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_saving" OnClick="SaveAsync">@(Group is null ? "Add group" : "Save group")</MudButton>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private AccessGroupInfo? Group;
+    private IReadOnlyList<PersonInfo> People = [];
+    private IReadOnlyList<McpServerInfo> Servers = [];
+    private IReadOnlyList<ServerAccessInfo> ServerAccess = [];
+    private AccessActor Actor = null!;
+    private string _saved = "";
+
+    private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
+
+    private string Snapshot => string.Join("\u001f", _name, _description, string.Join(",", _selected.Order()), string.Join(",", _servers.Order()), _extra, _claims);
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    private MudTextField<string>? _nameField;
+    private string _name = "";
+    private string? _description;
+    private IReadOnlyCollection<string> _selected = [];
+    private IReadOnlyCollection<Guid> _servers = [];
+    private string? _extra;
+    private string? _claims;
+    private string? _nameError;
+    private string? _extraError;
+    private string? _claimsError;
+    private string? _error;
+    private bool _saving;
+    private sealed record GroupRule(string Id, string? Name);
+
+    private IReadOnlyList<GroupRule> _groupRules = [];
+    private string? _groupNamesProblem;
+    private bool _groupSearch;
+    private string? _searchProblem;
+
+    private IEnumerable<string> GroupIds => (_claims ?? "").Split('\n').Select(l => l.Split('=', 2)).Where(p => p.Length == 2 && p[0].Trim() == "groups")
+        .Select(p => p[1].Trim()).Where(v => Guid.TryParse(v, out _)).Distinct();
+
+    private async Task NameGroupsAsync() {
+        var ids = GroupIds.ToList();
+        if (ids.Count == 0) {
+            (_groupRules, _groupNamesProblem) = ([], null);
+            return;
+        }
+        try {
+            var found = await Bus.InvokeAsync<ProviderGroupNames>(new DescribeProviderGroups(null, ids));
+            _groupRules = [.. ids.Select(id => new GroupRule(id, found.Names.TryGetValue(id, out var name) ? name : null))];
+            _groupNamesProblem = found.Problem;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            (_groupRules, _groupNamesProblem) = ([.. ids.Select(id => new GroupRule(id, null))], "Group names couldn't be looked up right now.");
+        }
+    }
+
+    private async Task<IEnumerable<ProviderGroupMatch>> SearchGroupsAsync(string? text, CancellationToken cancellationToken) {
+        try {
+            var found = await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(text ?? ""), cancellationToken);
+            _searchProblem = found.Problem;
+            return found.Groups;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _searchProblem = "Group search isn't available right now.";
+            return [];
+        }
+    }
+
+    private async Task AddGroupAsync(ProviderGroupMatch? group) {
+        if (group is null || GroupIds.Contains(group.Id, StringComparer.OrdinalIgnoreCase)) {
+            return;
+        }
+        _claims = string.IsNullOrWhiteSpace(_claims) ? $"groups = {group.Id}" : $"{_claims.TrimEnd()}\ngroups = {group.Id}";
+        await NameGroupsAsync();
+    }
+
+    protected override async Task OnParametersSetAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _loaded = false;
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        Actor = new AccessActor(actor.Subject, actor.Name);
+        People = await Directory.ListPeopleAsync(CancellationToken.None);
+        ServerAccess = await Directory.ListServersAsync(CancellationToken.None);
+        Servers = await ServerDirectory.ListAsync(CancellationToken.None);
+        Group = Id is { } id ? (await Directory.ListGroupsAsync(CancellationToken.None)).FirstOrDefault(g => g.Id == id) : null;
+        Load();
+        _saved = Snapshot;
+        _loaded = true;
+        try {
+            _groupSearch = (await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(""))).Available;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _groupSearch = false;
+        }
+        await NameGroupsAsync();
+    }
+
+    private void Load() {
+        if (Group is { } g) {
+            _name = g.Name;
+            _description = g.Description;
+            var known = People.Select(p => p.Subject).ToHashSet(StringComparer.Ordinal);
+            _selected = g.Subjects.Where(known.Contains).ToList();
+            _extra = string.Join('\n', g.Subjects.Where(s => !known.Contains(s)));
+            _claims = string.Join('\n', g.Claims.Select(c => $"{c.Claim} = {c.Value}"));
+            _servers = ServerAccess.Where(a => a.GroupIds.Contains(g.Id)).Select(a => a.ServerId).ToList();
+        }
+    }
+
+    private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
+
+    private async Task SaveAsync() {
+        _error = null;
+        _nameError = string.IsNullOrWhiteSpace(_name) ? "Name is required." : null;
+        var (rules, claimsError) = ClaimLines.Parse(_claims);
+        _claimsError = claimsError;
+        var extra = Lines(_extra).ToList();
+        var badIds = extra.Select((s, i) => (s, i)).Where(x => !x.s.Contains(':')).Select(x => $"line {x.i + 1}").ToList();
+        _extraError = badIds.Count > 0 ? $"Ids look like provider:id ({string.Join(", ", badIds)})." : null;
+        if (_nameError is not null) {
+            await _nameField!.FocusAsync();
+            return;
+        }
+        if (_claimsError is not null || _extraError is not null) {
+            return;
+        }
+
+        var leaving = ServerAccess.Where(a => Group is not null && a.GroupIds.Contains(Group.Id) && !_servers.Contains(a.ServerId) && a.GroupIds.Count == 1).ToList();
+        if (leaving.Count > 0) {
+            _error = $"{string.Join(", ", leaving.Select(a => Servers.FirstOrDefault(s => s.Id == a.ServerId)?.Name ?? "a server"))} "
+                + "is limited to this group alone. Give it another group, or choose who can use it, from MCP servers first.";
+            return;
+        }
+
+        var settings = new AccessGroupSettings(_name, _description, [.. _selected, .. extra], rules);
+        _saving = true;
+        try {
+            var result = await Bus.InvokeAsync<AccessResult>(Group is null
+                ? new CreateAccessGroup(settings, Actor)
+                : (object)new UpdateAccessGroup(Group.Id, settings, Actor));
+            if (result.Succeeded && await GroupIdAsync() is { } id) {
+                foreach (var server in Servers) {
+                    var current = ServerAccess.FirstOrDefault(a => a.ServerId == server.Id)?.GroupIds ?? [];
+                    var wanted = _servers.Contains(server.Id);
+                    if (wanted == current.Contains(id)) {
+                        continue;
+                    }
+                    var groups = wanted ? [.. current, id] : current.Where(g => g != id).ToList();
+                    result = await Bus.InvokeAsync<AccessResult>(new SetServerGroups(server.Id, server.Name, ServerAudience.Groups, groups, Actor));
+                    if (!result.Succeeded) {
+                        break;
+                    }
+                }
+            }
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            _saved = Snapshot;
+            Snackbar.Add(Group is null ? $"Added {_name.Trim()}." : $"Saved {_name.Trim()}. Members' tool lists update within seconds.", Severity.Success);
+            Nav.NavigateTo("/admin/access");
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task<Guid?> GroupIdAsync() => Group?.Id
+        ?? (await Directory.ListGroupsAsync(CancellationToken.None)).FirstOrDefault(g => string.Equals(g.Name, _name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id;
+
+    private static IEnumerable<string> Lines(string? text) =>
+        (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving?", $"Your changes to {(Group is null ? "the new group" : Group.Name)} aren't saved.",
+                "Leave without saving", ["Nothing you changed here is saved."])) {
+            context.PreventNavigation();
+        }
+    }
+}

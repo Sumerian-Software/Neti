@@ -1,0 +1,135 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject IJSRuntime Js
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+@inject SignInProvidersClient Providers
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+<MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_isDark" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<a class="neti-skip" href="#main-content" onclick="document.getElementById('main-content').focus(); return false;">Skip to content</a>
+<MudLayout>
+    <MudAppBar Elevation="0">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       aria-label="Toggle navigation" OnClick="() => _drawerOpen = !_drawerOpen" />
+        <MudText Typo="Typo.h6" HtmlTag="span" Class="ml-2 neti-brand"><span class="neti-prompt" aria-hidden="true">&gt;_</span><span class="neti-brand-text">neti admin</span></MudText>
+        <MudSpacer />
+        <MudTooltip Text="@(_isDark ? "Switch to light mode" : "Switch to dark mode")">
+            <MudIconButton Icon="@(_isDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit"
+                           aria-label="@(_isDark ? "Switch to light mode" : "Switch to dark mode")" OnClick="ToggleAsync" Class="mr-2" />
+        </MudTooltip>
+        <AuthorizeView>
+            <MudText Typo="Typo.body2" Class="mr-3">@context.User.Identity?.Name</MudText>
+            <form method="post" action="@NetiAuthorization.AdminSignOutPath">
+                <AntiforgeryToken />
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Inherit" Size="Size.Small">
+                    Sign out
+                </MudButton>
+            </form>
+        </AuthorizeView>
+    </MudAppBar>
+    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="0" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Lg">
+        <NavMenu />
+    </MudDrawer>
+    <MudMainContent>
+        @if (_devSignIn || MemoryMode) {
+            <div class="neti-dev-strip @(MemoryMode && !_devSignIn ? "neti-memory-strip" : "")" role="note">
+                <MudIcon Icon="@(_devSignIn ? Icons.Material.Filled.GppBad : Icons.Material.Filled.Memory)" Size="Size.Small" Class="neti-strip-icon" />
+                <span class="neti-strip-text">
+                    @if (_devSignIn) {
+                        <span class="d-block"><b>Dev sign-in is on.</b> <span class="neti-strip-more">Anyone with its shared passphrase can sign in as anyone. </span>Turn it off before real use. <a href="/admin/identity">Sign-in settings</a></span>
+                    }
+                    @if (MemoryMode) {
+                        <span class="d-block"><b>Memory mode.</b> <span class="neti-strip-more">Sign-in, owners, servers, access, approvals and audit last only until Neti stops. Set <code>ConnectionStrings:Postgres</code> to keep them.</span><span class="neti-strip-short">Nothing is kept after Neti stops.</span></span>
+                    }
+                </span>
+            </div>
+        }
+        <main id="main-content" tabindex="-1">
+            <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6">
+                @Body
+            </MudContainer>
+        </main>
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Something went wrong on this page. Reload it to carry on.
+    <a href="." class="reload">Reload</a>
+</div>
+
+@code {
+    private readonly MudTheme _theme = NetiTheme.Create();
+    private MudThemeProvider? _themeProvider;
+    private bool _drawerOpen = true;
+    private bool _isDark;
+    private bool _systemDark;
+    private string? _choice;
+    private bool _devSignIn;
+
+    protected override async Task OnInitializedAsync() {
+        try {
+            _devSignIn = (await Providers.AllAsync(CancellationToken.None)).Any(p => p.IsDev && p.Configured);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _devSignIn = false;
+        }
+    }
+
+    [CascadingParameter]
+    private ThemeMode? Saved { get; set; }
+
+    protected override void OnInitialized() {
+        Authentication.AuthenticationStateChanged += SignedOutAsync;
+        _choice = Saved?.Choice is ThemeMode.Dark or ThemeMode.Light ? Saved.Choice : null;
+        _systemDark = Saved?.System == ThemeMode.Dark;
+        _isDark = _choice is null ? _systemDark : _choice == ThemeMode.Dark;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!firstRender || _themeProvider is null) {
+            return;
+        }
+        await SystemChangedAsync(await _themeProvider.GetSystemDarkModeAsync());
+        await _themeProvider.WatchSystemDarkModeAsync(SystemChangedAsync);
+    }
+
+    private async Task SystemChangedAsync(bool dark) {
+        _systemDark = dark;
+        await SaveAsync(ThemeMode.SystemCookie, dark ? ThemeMode.Dark : ThemeMode.Light);
+        if (_choice is null && _isDark != dark) {
+            _isDark = dark;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ToggleAsync() {
+        _isDark = !_isDark;
+        // Picking the mode the system already uses goes back to following the system.
+        _choice = _isDark == _systemDark ? null : _isDark ? ThemeMode.Dark : ThemeMode.Light;
+        await SaveAsync(ThemeMode.ChoiceCookie, _choice);
+    }
+
+    private async void SignedOutAsync(Task<AuthenticationState> state) {
+        try {
+            if ((await state).User.Identity?.IsAuthenticated != true) {
+                await InvokeAsync(() => Navigation.NavigateTo("/admin/signin", forceLoad: true));
+            }
+        } catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException) {
+        }
+    }
+
+    public void Dispose() => Authentication.AuthenticationStateChanged -= SignedOutAsync;
+
+    private async Task SaveAsync(string cookie, string? value) {
+        try {
+            await Js.InvokeVoidAsync("netiTheme.save", cookie, value);
+        } catch (JSDisconnectedException) {
+        }
+    }
+
+    private bool MemoryMode => string.IsNullOrWhiteSpace(Configuration["ConnectionStrings:Postgres"]);
+}

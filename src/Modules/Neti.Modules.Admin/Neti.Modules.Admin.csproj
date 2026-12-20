@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="MudBlazor" />
+    <PackageReference Include="WolverineFx" />
+    <ProjectReference Include="../../Neti.Web/Neti.Web.csproj" />
+    <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Approvals.Contracts/Neti.Modules.Approvals.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Auth.Contracts/Neti.Modules.Auth.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Connections.Contracts/Neti.Modules.Connections.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Gateway.Contracts/Neti.Modules.Gateway.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Audit.Contracts/Neti.Modules.Audit.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.PromptSecurity.Contracts/Neti.Modules.PromptSecurity.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Registry.Contracts/Neti.Modules.Registry.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

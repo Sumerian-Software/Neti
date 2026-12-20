@@ -1,0 +1,9 @@
+<MudText Typo="Typo.caption" Class="d-block mb-3 neti-readonly">
+    <MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" Class="mr-1" Style="vertical-align:-3px" />
+    Read-only: your roles don't include <b>@NetiPermissions.Display(Permission)</b> (<code>@Permission</code>).
+</MudText>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Permission { get; set; } = "";
+}

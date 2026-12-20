@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="WolverineFx" />
+    <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../../Neti.Persistence/Neti.Persistence.csproj" />
+    <ProjectReference Include="../Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Approvals.Contracts/Neti.Modules.Approvals.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Auth.Contracts/Neti.Modules.Auth.Contracts.csproj" />
+    <ProjectReference Include="../Neti.Modules.Connections.Contracts/Neti.Modules.Connections.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

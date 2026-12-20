@@ -1,0 +1,176 @@
+@page "/admin/identity"
+@inject AdminSession Admin
+@inject SignInProvidersClient Providers
+@inject SignInStoreClient Store
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject IJSRuntime Js
+@inject FreshSignIn Fresh
+
+<PageTitle>Sign-in · Neti admin</PageTitle>
+
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!_can.Has(NetiPermissions.SignInManage)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Sign-in</MudText>
+    <NoAccess Permission="@NetiPermissions.SignInManage" />
+} else {
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h4" HtmlTag="h1">Sign-in</MudText>
+        <MudSpacer />
+        @if (_can.Owner) {
+        <div id="add-provider-menu">
+        <MudMenu Label="Add provider" StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                 OpenChanged="MenuOpenChangedAsync">
+            <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Entra))">Microsoft Entra ID</MudMenuItem>
+            <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Google))">Google Workspace</MudMenuItem>
+            <MudMenuItem OnClick="() => Later(() => EditAsync(null, SignInPreset.Oidc))">Other OpenID Connect</MudMenuItem>
+        </MudMenu>
+        </div>
+        }
+    </MudStack>
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        The identity providers people sign in with, to the admin interface and from MCP clients. Only owners can change them; changes apply on every node within seconds.
+    </MudText>
+    @if (_rows.Any(r => r.Kind == "development sign-in")) {
+        <div class="neti-banner neti-banner-off mb-4" role="status">
+            <MudIcon Icon="@Icons.Material.Filled.GppBad" Size="Size.Small" />
+            <div>
+                <b>Dev sign-in is on.</b> Anyone with its shared passphrase can sign in as any email address.
+                Turn it off in configuration (<code>Neti:Auth:DevSignIn</code>) before real people or clients use this deployment.
+            </div>
+        </div>
+    }
+
+    <MudTable Class="neti-stack-cards" Items="_rows" Dense="true" Hover="true" Elevation="0" Outlined="true">
+        <HeaderContent>
+            <MudTh>Provider</MudTh>
+            <MudTh>Who can sign in</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Provider">
+                @context.Display
+                <MudText Typo="Typo.caption" Class="d-block"><code>@context.Name</code> · @context.Kind</MudText>
+            </MudTd>
+            <MudTd DataLabel="Who can sign in">
+                @if (context.Rules.Count == 0) {
+                    <span class="mud-warning-text">Anyone with an account there</span>
+                } else {
+                    @foreach (var rule in context.Rules) {
+                        <MudText Typo="Typo.body2">@rule</MudText>
+                    }
+                }
+            </MudTd>
+            <MudTd DataLabel="Status">
+                @if (context.Added is { Enabled: false }) {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Off</MudChip>
+                } else {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">On</MudChip>
+                }
+            </MudTd>
+            <MudTd Class="neti-row-actions">
+                @if (context.Kind != "development sign-in") {
+                    <MudTooltip Text="Test sign-in: see what the provider sends and whether the rules let an account in">
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Login" Href="@($"/admin/identity/test/{Uri.EscapeDataString(context.Name)}")" Target="_blank"
+                                       aria-label="@($"Test sign-in with {context.Display}")" />
+                    </MudTooltip>
+                }
+                @if (context.Added is { } added && _can.Owner) {
+                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit" aria-label="@($"Edit {added.DisplayName}")" OnClick="() => EditAsync(added, added.Preset)" />
+                    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Delete {added.DisplayName}")" OnClick="() => DeleteAsync(added)" />
+                } else if (context.Added is null) {
+                    <MudText Typo="Typo.caption">set in configuration</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private sealed record Row(string Name, string Display, string Kind, IReadOnlyList<string> Rules, SignInProviderRecordInfo? Added);
+
+    private PersonPermissions? _can;
+    private List<Row> _rows = [];
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (_can.Has(NetiPermissions.SignInManage)) {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync() {
+        var added = await Store.ListAsync(CancellationToken.None);
+        var rows = (await Providers.AllAsync(CancellationToken.None)).Where(p => p.Configured).Select(p => new Row(p.Name, p.DisplayName, p.IsDev ? "development sign-in" : "OpenID Connect", p.Restrictions, null)).ToList();
+        rows.AddRange(added.Select(a => new Row(a.Name, a.DisplayName, a.Preset switch {
+            SignInPreset.Entra => $"Microsoft Entra ID · tenant {a.Tenant}", SignInPreset.Google => "Google Workspace", _ => a.Tenant,
+        }, [.. a.AllowedEmailDomains.Select(d => $"email ends in @{d}"), .. a.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")], a)));
+        _rows = rows;
+    }
+
+    private void Later(Func<Task> action) => _ = InvokeAsync(action);
+
+    private async Task MenuOpenChangedAsync(bool open) {
+        if (!open) {
+            try {
+                await Js.InvokeVoidAsync("netiDialogs.focusWhenClear", "#add-provider-menu button");
+            } catch (JSDisconnectedException) {
+            }
+        }
+    }
+
+    private async Task<bool> AllowedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (_can.Owner) {
+            return true;
+        }
+        Snackbar.Add("Only owners can change sign-in providers.", Severity.Warning);
+        return false;
+    }
+
+    private async Task EditAsync(SignInProviderRecordInfo? provider, SignInPreset preset) {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        var dialog = await Dialogs.ShowAsync<SignInProviderDialog>(provider is null ? "Add a provider" : $"Edit {provider.DisplayName}",
+            new DialogParameters<SignInProviderDialog> {
+                { d => d.Provider, provider }, { d => d.Preset, preset }, { d => d.ActorSubject, actor.Subject }, { d => d.ActorName, actor.Name },
+                { d => d.TakenNames, [.. _rows.Select(r => r.Name)] },
+            }, NetiDialogs.Options(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false, Data: string name }) {
+            await LoadAsync();
+            var on = _rows.FirstOrDefault(r => r.Name == name)?.Added?.Enabled == true;
+            Snackbar.Add(provider is not null ? $"Saved {name}."
+                : on ? $"Added {name}. It's on the sign-in page now."
+                : $"Added {name}, switched off. Use Test sign-in on its row, then switch it on.", Severity.Success);
+            StateHasChanged();
+        }
+    }
+
+    private async Task DeleteAsync(SignInProviderRecordInfo provider) {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Deleting a sign-in provider")) {
+            return;
+        }
+        if (!await AllowedAsync()) {
+            return;
+        }
+        if (!await Dialogs.ConfirmAsync($"Remove {provider.DisplayName}?", "This can't be undone.", $"Remove {provider.DisplayName}", [
+                "People who sign in with it can't sign in to Neti any more, from the admin interface or MCP clients.",
+                "Their MCP sessions end too: their clients must sign in again with another provider.",
+            ])) {
+            return;
+        }
+        var actor = await AdminActor.FromAsync(AuthenticationState);
+        var result = await Bus.InvokeAsync<SignInProviderResult>(new DeleteSignInProvider(provider.Name, actor.Subject, actor.Name));
+        Snackbar.Add(result.Succeeded ? $"Removed {provider.DisplayName}." : result.Error ?? "The change was refused.", result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
+        StateHasChanged();
+    }
+}
