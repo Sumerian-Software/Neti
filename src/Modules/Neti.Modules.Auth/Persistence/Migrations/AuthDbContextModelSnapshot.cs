@@ -17,7 +17,7 @@ partial class AuthDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217040942_Messaging";
+    public override string LastMigrationId => "20261220064623_SignInStorage";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -29,6 +29,84 @@ partial class AuthDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("WolverineEnabled", "true");
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Neti.Modules.Auth.AccessTokenRecord", b =>
+            {
+                b.Property<string>("Hash")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("hash");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<string>("FamilyId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("family_id");
+
+                b.Property<string>("Grant")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("grant");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("subject");
+
+                b.HasKey("Hash");
+
+                b.HasIndex("ExpiresAt");
+
+                b.HasIndex("FamilyId");
+
+                b.HasIndex("Subject");
+
+                b.ToTable("access_tokens", "auth");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Auth.AuthorizationCodeRecord", b =>
+            {
+                b.Property<string>("Hash")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("hash");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<string>("Grant")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("grant");
+
+                b.HasKey("Hash");
+
+                b.HasIndex("ExpiresAt");
+
+                b.ToTable("authorization_codes", "auth");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Auth.ConsentRecord", b =>
+            {
+                b.Property<string>("Key")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("key");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.HasKey("Key");
+
+                b.HasIndex("ExpiresAt");
+
+                b.ToTable("consents", "auth");
+            });
 
         modelBuilder.Entity("Neti.Modules.Auth.ProviderRecord", b =>
             {
@@ -108,6 +186,94 @@ partial class AuthDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Name");
 
                 b.ToTable("providers", "auth");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Auth.RefreshTokenRecord", b =>
+            {
+                b.Property<string>("Hash")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("hash");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.Property<string>("FamilyId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("family_id");
+
+                b.Property<string>("Grant")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("grant");
+
+                b.Property<DateTimeOffset?>("SpentUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("spent_until");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("subject");
+
+                b.HasKey("Hash");
+
+                b.HasIndex("ExpiresAt");
+
+                b.HasIndex("FamilyId");
+
+                b.HasIndex("Subject");
+
+                b.ToTable("refresh_tokens", "auth");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Auth.RegisteredClientRecord", b =>
+            {
+                b.Property<string>("ClientId")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("client_id");
+
+                b.Property<string>("Client")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("client");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.HasKey("ClientId");
+
+                b.HasIndex("ExpiresAt");
+
+                b.ToTable("registered_clients", "auth");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Auth.SignedOutRecord", b =>
+            {
+                b.Property<string>("Subject")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.HasKey("Subject");
+
+                b.HasIndex("ExpiresAt");
+
+                b.ToTable("signed_out", "auth");
             });
 
         modelBuilder.Entity("Wolverine.EntityFrameworkCore.Internals.IncomingMessage", b =>

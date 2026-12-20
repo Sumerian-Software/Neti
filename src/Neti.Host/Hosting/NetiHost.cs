@@ -19,6 +19,7 @@ internal static partial class NetiHost {
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddHealthChecks();
         builder.Services.AddNetiRedis(builder.Configuration);
+        builder.Services.AddNetiDataProtection(builder.Configuration);
         builder.Services.AddNetiCaching(builder.Configuration);
         builder.Services.AddNetiSecrets(builder.Configuration);
         builder.Services.AddProblemDetails();

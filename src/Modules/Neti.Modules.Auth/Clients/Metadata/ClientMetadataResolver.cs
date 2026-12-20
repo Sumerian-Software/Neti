@@ -39,7 +39,6 @@ internal sealed partial class ClientMetadataResolver(
         return new OAuthClient(
             clientId,
             null,
-            $"client:{clientId}",
             OAuthClient.InteractiveGrants,
             OAuthClient.DefaultScopes,
             resolved.RedirectUris!.ToFrozenSet(StringComparer.Ordinal),

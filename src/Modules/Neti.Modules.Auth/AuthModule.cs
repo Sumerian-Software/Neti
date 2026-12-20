@@ -34,7 +34,7 @@ public sealed class AuthModule : INetiModule {
         services.AddOptions<AuthOptions>()
             .Bind(configuration.GetSection(AuthOptions.Section))
             .ValidateOnStart();
-        services.AddSingleton<IValidateOptions<AuthOptions>, AuthOptionsValidator>();
+        services.AddSingleton<IValidateOptions<AuthOptions>>(new AuthOptionsValidator(configuration));
         services.AddOptions<DevSignInOptions>()
             .Bind(configuration.GetSection(DevSignInOptions.Section))
             .Validate(o => !o.Enabled || o.Password.Length >= DevSignInOptions.MinPasswordLength,
@@ -44,16 +44,21 @@ public sealed class AuthModule : INetiModule {
         _devSignIn = configuration.GetValue<bool>($"{DevSignInOptions.Section}:Enabled");
 
         services.TryAddSingleton(TimeProvider.System);
+        var memory = NetiStorage.IsMemory(configuration);
         services.TryAddSingleton<ITokenStore>(sp => {
             var time = sp.GetRequiredService<TimeProvider>();
-            return sp.GetService<IConnectionMultiplexer>() is { } redis
-                ? new RedisTokenStore(redis, time, sp.GetRequiredService<IOptions<AuthOptions>>().Value)
-                : new InMemoryTokenStore(time);
+            var settings = sp.GetRequiredService<IOptions<AuthOptions>>().Value;
+            return sp.GetService<IConnectionMultiplexer>() is { } redis ? new RedisTokenStore(redis, time, settings)
+                : memory ? new InMemoryTokenStore(time)
+                : new PostgresTokenStore(sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), time, settings);
         });
         services.TryAddSingleton<IClientStore>(sp =>
-            sp.GetService<IConnectionMultiplexer>() is { } redis
-                ? new RedisClientStore(redis)
-                : new InMemoryClientStore(sp.GetRequiredService<TimeProvider>()));
+            sp.GetService<IConnectionMultiplexer>() is { } redis ? new RedisClientStore(redis)
+                : memory ? new InMemoryClientStore(sp.GetRequiredService<TimeProvider>())
+                : new PostgresClientStore(sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), sp.GetRequiredService<TimeProvider>()));
+        if (!memory && string.IsNullOrWhiteSpace(configuration.GetConnectionString("Redis"))) {
+            services.AddHostedService<ExpiredSignInCleanup>();
+        }
         services.AddSingleton<AccessQueries>();
         services.AddSingleton(sp => new SignInPostureSource(sp.GetRequiredService<IOptions<AuthOptions>>()));
         services.AddSingleton<AccessTokenValidator>();

@@ -7,7 +7,7 @@ using Wolverine;
 
 namespace Neti.Modules.Auth;
 
-/// <summary>OAuth 2.1 token endpoint: authorization_code with PKCE, rotating refresh_token, client_credentials.</summary>
+/// <summary>OAuth 2.1 token endpoint: authorization_code with PKCE, rotating refresh_token.</summary>
 internal static class IssueToken {
     public static void Map(IEndpointRouteBuilder endpoints) => AuthModule.FormPost(endpoints.MapPost(Path, HandleAsync));
 
@@ -37,7 +37,7 @@ internal static class IssueToken {
         }
         if (grantType is null || !client.GrantTypes.Contains(grantType)) {
             await Denied(audit, grantType, client.ClientId, "unauthorized_client", ct).ConfigureAwait(false);
-            return grantType is GrantTypes.AuthorizationCode or GrantTypes.RefreshToken or GrantTypes.ClientCredentials
+            return grantType is GrantTypes.AuthorizationCode or GrantTypes.RefreshToken
                 ? OAuthResponses.Error(http, "unauthorized_client", $"client may not use {grantType}")
                 : OAuthResponses.Error(http, "unsupported_grant_type", "grant_type is missing or not supported");
         }
@@ -48,7 +48,6 @@ internal static class IssueToken {
         }
 
         var result = grantType switch {
-            GrantTypes.ClientCredentials => await ClientCredentialsAsync(client, form, issuer, ct).ConfigureAwait(false),
             GrantTypes.AuthorizationCode => await AuthorizationCodeAsync(client, form, issuer, store, time, SignInDevice.From(http), ct).ConfigureAwait(false),
             _ => await RefreshAsync(client, form, issuer, store, sessions, bus, SignInDevice.From(http), ct).ConfigureAwait(false),
         };
@@ -75,15 +74,6 @@ internal static class IssueToken {
 
         public static GrantResult Fail(string error, string description, string? reason = null) =>
             new(null, null, null, new OAuthError(error, description), reason);
-    }
-
-    private static async ValueTask<GrantResult> ClientCredentialsAsync(
-        OAuthClient client, IFormCollection form, TokenIssuer issuer, CancellationToken ct) {
-        if (!Scopes.TryNarrow(form["scope"], client.Scopes, out var scopes)) {
-            return GrantResult.Fail("invalid_scope", "requested scope is not allowed for this client");
-        }
-        var tokens = await issuer.IssueAccessAsync(client.Subject, client.ClientId, scopes, ct).ConfigureAwait(false);
-        return GrantResult.Ok(tokens, client.Subject);
     }
 
     private static async ValueTask<GrantResult> AuthorizationCodeAsync(

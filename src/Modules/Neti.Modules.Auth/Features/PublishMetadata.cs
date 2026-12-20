@@ -49,7 +49,7 @@ internal sealed record AuthorizationServerMetadata(
             new Uri(o.IssuerUri, global::Neti.Modules.Auth.IssueToken.Path.TrimStart('/')),
             new Uri(o.IssuerUri, global::Neti.Modules.Auth.RevokeToken.Path.TrimStart('/')),
             ["code"],
-            [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.ClientCredentials],
+            [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
             ["S256"],
             authMethods,
             authMethods,

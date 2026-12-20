@@ -18,7 +18,6 @@ public sealed record RegisteredClient(
     internal OAuthClient ToClient() => new(
         ClientId,
         SecretHash is null ? null : Base64Url.DecodeFromChars(SecretHash),
-        $"client:{ClientId}",
         OAuthClient.InteractiveGrants,
         OAuthClient.DefaultScopes,
         RedirectUris.ToFrozenSet(StringComparer.Ordinal),

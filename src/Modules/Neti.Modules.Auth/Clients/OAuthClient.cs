@@ -1,4 +1,3 @@
-using System.Buffers.Text;
 using System.Collections.Frozen;
 
 namespace Neti.Modules.Auth;
@@ -18,7 +17,6 @@ internal enum ClientSource {
 internal sealed record OAuthClient(
     string ClientId,
     byte[]? SecretHash,
-    string Subject,
     FrozenSet<string> GrantTypes,
     FrozenSet<string> Scopes,
     FrozenSet<string> RedirectUris,
@@ -36,8 +34,7 @@ internal sealed record OAuthClient(
 
     public static OAuthClient From(OAuthClientOptions o) => new(
         o.ClientId,
-        string.IsNullOrEmpty(o.SecretHash) ? null : Base64Url.DecodeFromChars(o.SecretHash),
-        string.IsNullOrWhiteSpace(o.Subject) ? $"client:{o.ClientId}" : o.Subject,
+        null,
         o.GrantTypes.ToFrozenSet(StringComparer.Ordinal),
         o.Scopes.Count == 0 ? DefaultScopes : o.Scopes.ToFrozenSet(StringComparer.Ordinal),
         o.RedirectUris.ToFrozenSet(StringComparer.Ordinal),

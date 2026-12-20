@@ -63,19 +63,13 @@ internal sealed class AuthOptions {
 internal sealed class OAuthClientOptions {
     public string ClientId { get; set; } = "";
 
-    /// <summary>Base64url SHA-256 of the client secret. Empty for a public client, which must use PKCE.</summary>
-    public string? SecretHash { get; set; }
-
     /// <summary>Shown to people on the consent screen.</summary>
     public string? Name { get; set; }
 
     /// <summary>Ask people to approve this client before it gets a code. Registered and metadata clients always do.</summary>
     public bool RequireConsent { get; set; }
 
-    /// <summary>For client_credentials: the identity tokens act as. Defaults to <c>client:&lt;ClientId&gt;</c>.</summary>
-    public string? Subject { get; set; }
-
-    /// <summary>authorization_code, refresh_token and/or client_credentials.</summary>
+    /// <summary>authorization_code and optionally refresh_token. Pinned clients are public and use PKCE.</summary>
     public IList<string> GrantTypes { get; } = [];
 
     /// <summary>Scopes the client may request. Defaults to <c>mcp</c>.</summary>

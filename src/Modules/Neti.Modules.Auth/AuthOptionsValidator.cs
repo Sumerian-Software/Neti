@@ -1,11 +1,14 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace Neti.Modules.Auth;
 
-internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
+internal sealed class AuthOptionsValidator(IConfiguration configuration) : IValidateOptions<AuthOptions> {
     private static readonly HashSet<string> KnownGrants = new(StringComparer.Ordinal) {
-        GrantTypes.AuthorizationCode, GrantTypes.RefreshToken, GrantTypes.ClientCredentials,
+        GrantTypes.AuthorizationCode, GrantTypes.RefreshToken,
     };
+
+    private static readonly string[] MachineClientSettings = ["SecretHash", "Subject"];
 
     private const string ClientSubjectPrefix = "client";
 
@@ -31,18 +34,13 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
             if (string.IsNullOrWhiteSpace(c.ClientId) || !ids.Add(c.ClientId)) {
                 errors.Add($"{at}:ClientId must be set and unique");
             }
+            if (c.GrantTypes.Contains(GrantTypes.ClientCredentials)) {
+                continue;
+            }
             if (c.GrantTypes.Count == 0 || c.GrantTypes.Any(g => !KnownGrants.Contains(g))) {
                 errors.Add($"{at}:GrantTypes must list one or more of {string.Join(", ", KnownGrants)}");
-            }
-            var confidential = !string.IsNullOrEmpty(c.SecretHash);
-            if (confidential && !ClientSecret.IsValidHash(c.SecretHash!)) {
-                errors.Add($"{at}:SecretHash must be the base64url SHA-256 of the secret");
-            }
-            if (c.GrantTypes.Contains(GrantTypes.ClientCredentials) && !confidential) {
-                errors.Add($"{at}: client_credentials needs a SecretHash");
-            }
-            if (!string.IsNullOrWhiteSpace(c.Subject) && !c.Subject.StartsWith(ClientSubjectPrefix + ":", StringComparison.Ordinal)) {
-                errors.Add($"{at}:Subject must start with 'client:' so a client can never act as a person");
+            } else if (!c.GrantTypes.Contains(GrantTypes.AuthorizationCode)) {
+                errors.Add($"{at}:GrantTypes must include {GrantTypes.AuthorizationCode}");
             }
             if (c.GrantTypes.Contains(GrantTypes.AuthorizationCode)) {
                 if (c.RedirectUris.Count == 0) {
@@ -55,6 +53,13 @@ internal sealed class AuthOptionsValidator : IValidateOptions<AuthOptions> {
                         errors.Add($"{at}:RedirectUris '{uri}' must be an absolute https URL without a fragment (http only for localhost)");
                     }
                 }
+            }
+        }
+        foreach (var client in configuration.GetSection($"{s}:Clients").GetChildren()) {
+            if (MachineClientSettings.Any(k => !string.IsNullOrEmpty(client[k]))
+                || client.GetSection("GrantTypes").GetChildren().Any(g => g.Value == GrantTypes.ClientCredentials)) {
+                errors.Add($"{client.Path}: machine clients aren't supported; every caller is a person who signs in. Remove "
+                    + $"{GrantTypes.ClientCredentials}, SecretHash and Subject: a pinned client is public and uses {GrantTypes.AuthorizationCode} with PKCE.");
             }
         }
         ValidateProviders(options, errors);

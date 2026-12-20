@@ -11,16 +11,6 @@ internal sealed class TokenIssuer(ITokenStore store, TimeProvider time, IOptions
     private const string RefreshPrefix = "neti_rt_";
     private readonly AuthOptions _options = options.Value;
 
-    /// <summary>An access token alone, for client_credentials.</summary>
-    public async ValueTask<IssuedTokens> IssueAccessAsync(
-        string subject, string clientId, IReadOnlyList<string> scopes, CancellationToken cancellationToken) {
-        var access = NewToken(AccessPrefix);
-        var grant = new AccessTokenGrant(subject, clientId, scopes, _options.McpResource,
-            time.GetUtcNow() + _options.AccessTokenLifetime);
-        await store.StoreAccessAsync(TokenHash.Compute(access), grant, null, cancellationToken).ConfigureAwait(false);
-        return new IssuedTokens(access, _options.AccessTokenLifetime, null, scopes);
-    }
-
     /// <summary>Access and refresh tokens. Starts a family unless <paramref name="previous"/> continues one.</summary>
     public async ValueTask<IssuedTokens> IssuePairAsync(
         string subject, string? name, string clientId, IReadOnlyList<string> scopes, RefreshGrant? previous, SignInDevice device,
