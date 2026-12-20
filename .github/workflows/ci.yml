@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [master, dev]
     tags: ['v*']
   pull_request:
 
@@ -81,7 +81,8 @@ jobs:
           set -euo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker build --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+          docker build --build-arg VERSION="${TAG#v}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.version=${TAG#v}" -t "$IMAGE:${TAG#v}" -t "$IMAGE:latest" .
           docker push "$IMAGE:${TAG#v}"
           docker push "$IMAGE:latest"

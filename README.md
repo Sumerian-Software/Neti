@@ -34,6 +34,8 @@ Open http://localhost:8080/admin/setup and enter the setup code Neti printed in 
 
 For a real installation with Postgres, Redis and a public HTTPS address, follow [Getting started](docs/getting-started.md).
 
+Released images are published as `ghcr.io/redanthrax/neti:<version>`; see the [changelog](CHANGELOG.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+
 ## Documentation
 
 | Page | What it covers |
