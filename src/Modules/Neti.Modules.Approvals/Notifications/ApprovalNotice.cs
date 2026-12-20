@@ -41,7 +41,7 @@ internal sealed record ApprovalNotice(
 
     public IReadOnlyList<(string Label, string Value)> Facts => [
         .. Inert(Tenant) is { Length: > 0 } tenant ? [("Client", tenant)] : Array.Empty<(string, string)>(),
-        ("Risk", Risk.ToString()),
+        ("Risk", Risk.Label()),
         ("Why", Reasons.Count == 0 ? "-" : string.Join("; ", Reasons)),
         .. Inert(RequesterReason) is { Length: > 0 } said ? [("Their reason (written by the requester)", said)] : Array.Empty<(string, string)>(),
         ("Requested", Time(RequestedAt)),
@@ -101,7 +101,7 @@ internal sealed record ApprovalNotice(
             w.WriteString("app", Inert(ClientName));
             w.WriteString("server", Server);
             w.WriteString("tool", Tool);
-            w.WriteString("risk", Risk.ToString());
+            w.WriteString("risk", Risk.Label());
             w.WriteStartArray("reasons");
             foreach (var reason in Reasons) {
                 w.WriteStringValue(reason);

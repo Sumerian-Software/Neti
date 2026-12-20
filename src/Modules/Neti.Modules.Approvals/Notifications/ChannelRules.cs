@@ -9,6 +9,16 @@ namespace Neti.Modules.Approvals;
 /// <summary>A validated channel ready to store. A null secret keeps the stored one; an empty one clears it.</summary>
 internal sealed record ChannelPlan(string Name, NotificationKind Kind, bool Enabled, SortedDictionary<string, string> Settings, string? Secret);
 
+/// <summary>What saving a plan would change about a stored channel.</summary>
+[Flags]
+internal enum ChannelChange {
+    None = 0,
+    Display = 1,
+    Delivery = 2,
+    Secret = 4,
+    HiddenUrl = 8,
+}
+
 /// <summary>Validation, storage and display of notification channels.</summary>
 internal static class ChannelRules {
     public const string Host = "host";
@@ -225,6 +235,36 @@ internal static class ChannelRules {
         }
     }
 
+    public static ChannelChange Compare(ChannelRecord record, ChannelPlan plan, Neti.Abstractions.Security.ISecretProtector protector) {
+        var change = ChannelChange.None;
+        if (record.Name != plan.Name || record.Enabled != plan.Enabled) {
+            change |= ChannelChange.Display;
+        }
+        var stored = Settings(record, protector);
+        if (record.Kind != plan.Kind || stored.Count != plan.Settings.Count
+            || plan.Settings.Any(p => !stored.TryGetValue(p.Key, out var v) || v != p.Value)) {
+            change |= ChannelChange.Delivery;
+            if (plan.Kind == NotificationKind.Webhook && record.Kind == NotificationKind.Webhook && stored.GetValueOrDefault(Url) != plan.Settings.GetValueOrDefault(Url)) {
+                change |= ChannelChange.HiddenUrl;
+            }
+        }
+        if (plan.Secret is not null && !SameSecret(record, plan.Secret, protector)) {
+            change |= ChannelChange.Delivery | ChannelChange.Secret;
+        }
+        return change;
+    }
+
+    private static bool SameSecret(ChannelRecord record, string secret, Neti.Abstractions.Security.ISecretProtector protector) {
+        if (record.Secret is null) {
+            return secret.Length == 0;
+        }
+        try {
+            return protector.Unprotect(record.Secret, SecretContext(record.Id)) == secret;
+        } catch (System.Security.Cryptography.CryptographicException) {
+            return false;
+        }
+    }
+
     public static Dictionary<string, string> Settings(ChannelRecord record) =>
         JsonSerializer.Deserialize(record.Settings, ChannelJsonContext.Default.DictionaryStringString) ?? [];
 
@@ -252,6 +292,7 @@ internal static class ChannelRules {
         var target = r.Kind switch {
             NotificationKind.Smtp => $"{V(Host)}:{V(Port)} {V(Security)}, {V(From)} -> {V(To)}",
             NotificationKind.Graph => $"tenant {V(Tenant)}, app {V(ClientId)}, {V(Sender)} -> {V(To)}",
+            NotificationKind.Teams => Uri.TryCreate(V(Url), UriKind.Absolute, out var u) ? u.Host + u.AbsolutePath : "?",
             _ => Uri.TryCreate(V(Url), UriKind.Absolute, out var u) ? u.Host : "?",
         };
         return $"{r.Kind}, {(r.Enabled ? "enabled" : "disabled")}, {target}, {(r.Secret is null ? "no secret" : "secret stored")}";

@@ -152,8 +152,10 @@ internal static class ApprovalGate {
                 return await UseAsync(approvals, id, requested, ct).ConfigureAwait(false);
             case ApprovalState.Denied:
                 ToolCallAudit.Deny("approval_denied");
-                var comment = (await approvals.GetAsync(id, ct).ConfigureAwait(false))?.Comment;
-                return ConnectTools.Error($"An approver denied \"{requested}\", so it was not run." + (comment is null ? "" : $" Their note: {comment}"));
+                var denied = await approvals.GetAsync(id, ct).ConfigureAwait(false);
+                return ConnectTools.Error($"{denied?.DecidedByName ?? "An approver"} denied \"{requested}\""
+                    + (denied?.DecidedAt is { } at ? $" at {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : "") + ", so it was not run."
+                    + (denied?.Comment is { } comment ? $" Their note: {comment}" : ""));
             case ApprovalState.Pending:
                 ToolCallAudit.Deny("approval_pending");
                 return ConnectTools.Error($"\"{requested}\" needs an approver's OK because {why}, and nobody has decided yet. "

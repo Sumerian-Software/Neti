@@ -71,7 +71,7 @@ internal static class ApprovalView {
         _ => Icons.Material.Outlined.Info,
     };
 
-    public static string Label(RiskLevel risk) => risk == RiskLevel.None ? "Low" : risk.ToString();
+    public static string Label(RiskLevel risk) => risk.Label();
 
     public static string Label(ApprovalTier tier) => tier switch {
         ApprovalTier.Requester => "Requester confirms",

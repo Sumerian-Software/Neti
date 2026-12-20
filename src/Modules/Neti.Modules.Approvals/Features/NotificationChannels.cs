@@ -43,26 +43,37 @@ public static class SaveNotificationChannelHandler {
             return SaveApprovalSettingsHandler.Refuse(audit, "Another channel already has that name.");
         }
         var now = store.Time.GetUtcNow();
-        var before = record is null ? null : ChannelRules.Describe(record);
-        var snapshot = record is null ? default : (record.Name, record.Kind, record.Enabled, record.Settings);
-        var urlBefore = record is null ? null : ChannelRules.Settings(record, protector).GetValueOrDefault(ChannelRules.Url);
-        var secretChanged = plan.Secret is { Length: > 0 } || (plan.Secret is not null && record?.Secret is not null);
         if (record is null) {
             record = new ChannelRecord { Id = Guid.CreateVersion7(), CreatedAt = now };
             db.Channels.Add(record);
+            ChannelRules.Apply(record, plan, protector);
+            Stamp(record, command, now);
+            audit.Changed(record.Name, ChannelRules.Describe(record) + (plan.Secret is { Length: > 0 } ? " (secret changed)" : ""));
+            return ApprovalResult.Ok();
         }
-        ChannelRules.Apply(record, plan, protector);
-        var after = ChannelRules.Describe(record);
-        var urlChanged = urlBefore != plan.Settings.GetValueOrDefault(ChannelRules.Url);
-        if (before is not null && snapshot == (record.Name, record.Kind, record.Enabled, record.Settings) && !secretChanged && !urlChanged) {
+        var change = ChannelRules.Compare(record, plan, protector);
+        if (change == ChannelChange.None) {
             audit.Unchanged();
             return ApprovalResult.Ok();
         }
+        var before = ChannelRules.Describe(record);
+        ChannelRules.Apply(record, plan, protector);
+        if (change.HasFlag(ChannelChange.Delivery)) {
+            record.LastSentAt = null;
+            record.LastError = null;
+        }
+        Stamp(record, command, now);
+        var after = ChannelRules.Describe(record);
+        var reason = $"{before} -> {after}"
+            + (change.HasFlag(ChannelChange.HiddenUrl) ? " (URL changed)" : "")
+            + (change.HasFlag(ChannelChange.Secret) ? " (secret changed)" : "");
+        audit.Changed(record.Name, reason);
+        return ApprovalResult.Ok();
+    }
+
+    private static void Stamp(ChannelRecord record, SaveNotificationChannel command, DateTimeOffset now) {
         record.UpdatedAt = now;
         record.UpdatedBy = command.Actor.Name ?? command.Actor.Subject;
-        var reason = before is null ? after : $"{before} -> {after}";
-        audit.Changed(record.Name, secretChanged ? reason + " (secret changed)" : reason);
-        return ApprovalResult.Ok();
     }
 }
 

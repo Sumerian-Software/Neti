@@ -57,10 +57,12 @@
     High-impact tool calls, such as mass changes or scripts across many targets, wait for a confirmation or an approval before they run.
 </MudText>
 
-@if (_counts is { DeliveringChannels: 0 } counts && (counts.FailingChannels is { Count: > 0 } || _settings?.Mode == ApprovalMode.Enforce)) {
+@if (_counts is { } counts && (counts.FailingChannels is { Count: > 0 } || (counts.DeliveringChannels == 0 && _settings?.Mode == ApprovalMode.Enforce))) {
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" role="status">
-        @if (counts.FailingChannels is { Count: > 0 } failing) {
+        @if (counts.FailingChannels is { Count: > 0 } failing && counts.DeliveringChannels == 0) {
             <span>Approvers aren't being notified: @string.Join(", ", failing) @(failing.Count == 1 ? "is" : "are") failing.</span>
+        } else if (counts.FailingChannels is { Count: > 0 } someFailing) {
+            <span>@someFailing.Count notification @(someFailing.Count == 1 ? "channel is" : "channels are") failing: @string.Join(", ", someFailing). Approvers are still notified through the others.</span>
         } else {
             <span>No notification channel is set up, so approvers only see requests here.</span>
         }

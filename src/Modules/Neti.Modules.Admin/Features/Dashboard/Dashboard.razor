@@ -114,8 +114,11 @@
             if (_can.Has(NetiPermissions.ApprovalsDecide)) {
                 items.Add(new(approvals.AwaitingApprover, "waiting for your approval", "/admin/approvals", "warning"));
             }
-            if (approvals.DeliveringChannels == 0 && approvals.FailingChannels is { Count: > 0 }) {
-                items.Add(new(approvals.FailingChannels.Count, "approval notifications failing", "/admin/approvals", "warning"));
+            if (approvals.FailingChannels is { Count: > 0 } failing) {
+                var label = failing.Count == 1 ? "notification channel failing" : "notification channels failing";
+                items.Add(approvals.DeliveringChannels == 0
+                    ? new(failing.Count, $"{label}: approvers aren't being notified", "/admin/approvals?tab=notifications", "error")
+                    : new(failing.Count, label, "/admin/approvals?tab=notifications", "warning"));
             }
         }
         if (_can.Has(NetiPermissions.ServersRead)) {

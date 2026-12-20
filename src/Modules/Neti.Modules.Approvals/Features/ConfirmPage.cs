@@ -160,7 +160,7 @@ internal static class ConfirmPage {
             [nameof(ApprovalStatusPage.Client)] = approval.Client,
             [nameof(ApprovalStatusPage.Line)] = line,
             [nameof(ApprovalStatusPage.Note)] = note,
-            [nameof(ApprovalStatusPage.Risk)] = approval.Risk == RiskLevel.None ? "Low" : approval.Risk.ToString(),
+            [nameof(ApprovalStatusPage.Risk)] = approval.Risk.Label(),
             [nameof(ApprovalStatusPage.Reasons)] = string.Join("; ", approval.Reasons),
             [nameof(ApprovalStatusPage.Waiting)] = waiting,
             [nameof(ApprovalStatusPage.RequesterReason)] = approval.RequesterReason,

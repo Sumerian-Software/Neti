@@ -30,11 +30,31 @@ internal sealed class PermanentNotificationException : InvalidOperationException
     }
 }
 
+/// <summary>The receiver asked Neti to slow down; <see cref="RetryAfter"/> is how long it asked to wait, capped.</summary>
+[SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Never leaves the module.")]
+internal sealed class ThrottledNotificationException : InvalidOperationException {
+    public ThrottledNotificationException() {
+    }
+
+    public ThrottledNotificationException(string message) : base(message) {
+    }
+
+    public ThrottledNotificationException(string message, Exception? innerException) : base(message, innerException) {
+    }
+
+    public ThrottledNotificationException(string message, TimeSpan retryAfter) : base(message) {
+        RetryAfter = retryAfter;
+    }
+
+    public TimeSpan? RetryAfter { get; }
+}
+
 /// <summary>Delivers approval notices through a channel. Public only so Wolverine's generated handlers can take it.</summary>
 public sealed class NotificationSender {
     internal const string HttpClientName = "approvals.notifications";
     internal const int MaxResponseBytes = 64 * 1024;
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(60);
 
     private readonly IHttpClientFactory _http;
     private readonly IServiceProvider _services;
@@ -162,7 +182,7 @@ public sealed class NotificationSender {
             };
             throw IsPermanent(sent.StatusCode) && !(cached && sent.StatusCode == HttpStatusCode.Unauthorized)
                 ? new PermanentNotificationException(message)
-                : new InvalidOperationException(message);
+                : Retryable(sent, message);
         }
     }
 
@@ -250,8 +270,21 @@ public sealed class NotificationSender {
         using var response = await _http.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) {
             var message = $"{what} answered HTTP {(int)response.StatusCode}.";
-            throw IsPermanent(response.StatusCode) ? new PermanentNotificationException(message) : new InvalidOperationException(message);
+            throw IsPermanent(response.StatusCode) ? new PermanentNotificationException(message) : Retryable(response, message);
         }
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc9110#field.retry-after
+    private InvalidOperationException Retryable(HttpResponseMessage response, string message) {
+        if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable) || response.Headers.RetryAfter is not { } after) {
+            return new InvalidOperationException(message);
+        }
+        var wait = after.Delta ?? (after.Date is { } at ? at - _time.GetUtcNow() : TimeSpan.Zero);
+        if (wait <= TimeSpan.Zero) {
+            return new InvalidOperationException(message);
+        }
+        wait = wait > MaxRetryAfter ? MaxRetryAfter : wait;
+        return new ThrottledNotificationException($"{message} It asked to wait {Math.Ceiling(wait.TotalSeconds):0} s before trying again.", wait);
     }
 
     private static bool IsPermanent(HttpStatusCode status) =>

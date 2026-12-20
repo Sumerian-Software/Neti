@@ -141,7 +141,7 @@
                 } else if (!CanDecide) {
                     <div class="mt-4"><ReadOnlyNote Permission="@NetiPermissions.ApprovalsDecide" /></div>
                 } else {
-                    <MudTextField @ref="_reason" @bind-Value="_comment" Label="@(Intent == "deny" ? "Reason (required to deny)" : "Comment")" Lines="2" MaxLength="1000"
+                    <MudTextField @ref="_reason" @bind-Value="_comment" Label="@(Denying ? "Reason (required to deny)" : "Comment (required to deny)")" Lines="2" MaxLength="1000"
                                   Variant="Variant.Outlined" Class="mt-4" Error="_needReason" ErrorText="Say why you're denying it; the requester is shown your reason."
                                   HelperText="Required to deny: it's shown to the requester, and the same call is then refused for an hour. Optional when approving." />
                 }
@@ -204,6 +204,9 @@
     private ElementReference _content;
     private string? _comment;
     private bool _needReason;
+    private bool _denyAsked;
+
+    private bool Denying => Intent == "deny" || _denyAsked;
     private MudTextField<string?> _reason = default!;
 
     [Parameter]
@@ -270,17 +273,26 @@
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (firstRender) {
             try {
-                await _content.FocusAsync();
+                if (Deciding && !Own && CanDecide && Intent == "deny") {
+                    await _reason.FocusAsync();
+                } else {
+                    await _content.FocusAsync();
+                }
             } catch (InvalidOperationException) {
             }
-
+            if (Deciding && !Own && CanDecide && Intent == "approve") {
+                await ConfirmApproveAsync(confirm: true);
+            }
         }
     }
 
-    private async Task ApproveAsync() {
+    private Task ApproveAsync() => ConfirmApproveAsync(confirm: Approval.Risk == RiskLevel.High);
+
+    private async Task ConfirmApproveAsync(bool confirm) {
         _needReason = false;
+        _denyAsked = false;
         var who = ApprovalView.Person(Approval);
-        if (Approval.Risk == RiskLevel.High && !await Dialogs.ConfirmAsync(
+        if (confirm && !await Dialogs.ConfirmAsync(
                 $"Approve {ApprovalView.Tool(Approval)} for {who}{(Approval.Client is null ? "" : $" on {Approval.Client}")}?",
                 $"{ApprovalView.Label(Approval.Risk)} risk: {ApprovalView.Reasons(Approval)}. It runs: {ApprovalView.Gist(Approval)}", "Approve once", [
                     $"{who} can run it once, with exactly the arguments shown, before the approval expires.",
@@ -323,6 +335,7 @@
     private async Task Deny() {
         if (Trimmed() is not { } reason) {
             _needReason = true;
+            _denyAsked = true;
             await _reason.FocusAsync();
             return;
         }

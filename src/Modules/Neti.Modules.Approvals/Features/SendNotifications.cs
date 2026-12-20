@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Neti.Abstractions.Audit;
 using Neti.Modules.Approvals.Contracts;
+using Neti.Persistence;
 using Wolverine;
+using Wolverine.EntityFrameworkCore;
 using Wolverine.ErrorHandling;
 using Wolverine.Runtime.Handlers;
 
@@ -33,22 +36,26 @@ public static class ApprovalRequestedHandler {
 
 /// <summary>Sends one approval notice through one channel, while the request is still waiting.</summary>
 public static class SendApprovalNotificationHandler {
+    private static readonly TimeSpan[] Cooldowns = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+
     /// <summary>Retries quickly, then on a schedule, then gives up to the dead-letter queue.</summary>
     public static void Configure(HandlerChain chain) {
         ArgumentNullException.ThrowIfNull(chain);
         chain.OnException<PermanentNotificationException>().MoveToErrorQueue();
         chain.OnException<Exception>()
-            .RetryWithCooldown(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30))
+            .RetryWithCooldown(Cooldowns)
             .Then.ScheduleRetry(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30))
             .Then.MoveToErrorQueue();
     }
 
     /// <summary>Wolverine handler.</summary>
     public static async Task Handle(
-        SendApprovalNotification message, ApprovalsStore store, NotificationSender sender, ApprovalLinks links, CancellationToken cancellationToken) {
+        SendApprovalNotification message, ApprovalsStore store, NotificationSender sender, ApprovalLinks links, IDbContextOutbox outbox, Envelope envelope,
+        CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(sender);
+        ArgumentNullException.ThrowIfNull(envelope);
         var now = store.Time.GetUtcNow();
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
@@ -57,15 +64,31 @@ public static class SendApprovalNotificationHandler {
             if (channel is not { Enabled: true } || approval is not { State: ApprovalState.Pending } || approval.ExpiresAt <= now) {
                 return;
             }
+            var about = $"request {approval.Id}" + (envelope.Attempts > 1 ? $", attempt {envelope.Attempts}" : "");
             try {
                 await sender.SendAsync(channel, ApprovalNotice.From(approval, links), cancellationToken).ConfigureAwait(false);
             } catch (InvalidOperationException ex) {
-                await NotificationResults.RecordAsync(db, channel.Id, now, ChannelRules.Truncate(ex.Message), CancellationToken.None).ConfigureAwait(false);
+                var error = ChannelRules.Truncate(ex.Message);
+                await NotificationResults.RecordAsync(db, channel.Id, now, error, CancellationToken.None).ConfigureAwait(false);
+                await ModuleOutbox.SaveAsync(outbox, db, CancellationToken.None, Sent(channel, AuditOutcome.Failure, $"{about}: {error}")).ConfigureAwait(false);
+                // The quick retries' cooldowns can be shorter than the receiver asked for; the scheduled ones are longer than the cap.
+                var wait = (ex as ThrottledNotificationException)?.RetryAfter ?? TimeSpan.Zero;
+                if (envelope.Attempts is > 0 and var attempt && attempt <= Cooldowns.Length && wait > Cooldowns[attempt - 1]) {
+                    await Task.Delay(wait - Cooldowns[attempt - 1], cancellationToken).ConfigureAwait(false);
+                }
                 throw;
             }
             await NotificationResults.RecordAsync(db, channel.Id, now, null, cancellationToken).ConfigureAwait(false);
+            await ModuleOutbox.SaveAsync(outbox, db, CancellationToken.None, Sent(channel, AuditOutcome.Success, about)).ConfigureAwait(false);
         }
     }
+
+    private static AuditRecorded Sent(ChannelRecord channel, AuditOutcome outcome, string reason) => new(new AuditEvent {
+        Action = "approval.notification.sent",
+        Outcome = outcome,
+        Target = channel.Name,
+        Reason = reason,
+    });
 }
 
 internal static class NotificationResults {

@@ -28,6 +28,12 @@ public enum RiskLevel {
     High,
 }
 
+/// <summary>How risk levels are named to people.</summary>
+public static class RiskLevels {
+    /// <summary>The name shown in the admin UI, pages and notices.</summary>
+    public static string Label(this RiskLevel risk) => risk == RiskLevel.None ? "Low" : risk.ToString();
+}
+
 /// <summary>Who must agree before a call runs.</summary>
 public enum ApprovalTier {
     /// <summary>Nobody: the call runs.</summary>
