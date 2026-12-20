@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Neti.Modules.Auth;
 
-/// <summary>Deletes expired tokens, codes, consents, sign-out markers and registered clients from the Auth schema.</summary>
+/// <summary>Deletes expired tokens, revoked-family markers, codes, consents, sign-out markers and registered clients from the Auth schema.</summary>
 internal sealed partial class ExpiredSignInCleanup(IDbContextFactory<AuthDbContext> databases, TimeProvider time, ILogger<ExpiredSignInCleanup> logger)
     : BackgroundService {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
@@ -28,6 +28,7 @@ internal sealed partial class ExpiredSignInCleanup(IDbContextFactory<AuthDbConte
             var removed = await db.AccessTokens.Where(a => a.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false)
                 + await db.RefreshTokens.Where(r => r.SpentUntil == null ? r.ExpiresAt <= now : r.SpentUntil <= now)
                     .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false)
+                + await db.RevokedFamilies.Where(f => f.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false)
                 + await db.AuthorizationCodes.Where(c => c.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false)
                 + await db.Consents.Where(c => c.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false)
                 + await db.SignedOut.Where(s => s.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false)

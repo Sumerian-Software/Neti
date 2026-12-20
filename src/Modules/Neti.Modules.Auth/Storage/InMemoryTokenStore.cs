@@ -1,7 +1,7 @@
 namespace Neti.Modules.Auth;
 
 /// <summary>Single-node store. Configure Redis for anything beyond one instance.</summary>
-internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
+internal sealed class InMemoryTokenStore(TimeProvider time, AuthOptions options) : ITokenStore {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, AccessTokenGrant> _access = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RefreshGrant> _refresh = new(StringComparer.Ordinal);
@@ -12,13 +12,14 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
     private readonly Dictionary<string, (DateTimeOffset At, DateTimeOffset Until)> _signedOut = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _subjects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _familySubjects = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _revokedFamilies = new(StringComparer.Ordinal);
     private int _writesSincePrune;
 
     private DateTimeOffset Now => time.GetUtcNow();
 
     public ValueTask<AccessTokenGrant?> FindAccessAsync(string tokenHash, CancellationToken cancellationToken) {
         lock (_gate) {
-            return ValueTask.FromResult(Live(_access, tokenHash, g => g.ExpiresAt));
+            return ValueTask.FromResult(Live(_access, tokenHash, g => g.ExpiresAt) is { } grant && !IsRevoked(grant.FamilyId) ? grant : null);
         }
     }
 
@@ -42,7 +43,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
 
     public ValueTask<RefreshGrant?> FindRefreshAsync(string tokenHash, CancellationToken cancellationToken) {
         lock (_gate) {
-            return ValueTask.FromResult(Live(_refresh, tokenHash, g => g.ExpiresAt));
+            return ValueTask.FromResult(Live(_refresh, tokenHash, g => g.ExpiresAt) is { } grant && !IsRevoked(grant.FamilyId) ? grant : null);
         }
     }
 
@@ -61,7 +62,9 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
             if (Live(_refresh, tokenHash, g => g.ExpiresAt) is { } grant) {
                 _refresh.Remove(tokenHash);
                 _spent[tokenHash] = grant;
-                return ValueTask.FromResult(new RefreshRedemption(RefreshRedemptionStatus.Redeemed, grant));
+                return ValueTask.FromResult(IsRevoked(grant.FamilyId)
+                    ? new RefreshRedemption(RefreshRedemptionStatus.Unknown, null)
+                    : new RefreshRedemption(RefreshRedemptionStatus.Redeemed, grant));
             }
             if (Live(_spent, tokenHash, g => g.FamilyExpiresAt) is { } spent) {
                 return ValueTask.FromResult(new RefreshRedemption(RefreshRedemptionStatus.Reused, spent));
@@ -72,6 +75,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
 
     public ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken) {
         lock (_gate) {
+            _revokedFamilies[familyId] = Now + options.SessionMaxLifetime;
             UnindexFamily(familyId);
             if (!_families.Remove(familyId, out var members)) {
                 return ValueTask.FromResult<IReadOnlyList<string>>([]);
@@ -97,7 +101,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
                 return ValueTask.FromResult<IReadOnlyList<string>>([]);
             }
             var now = Now;
-            return ValueTask.FromResult<IReadOnlyList<string>>([.. families.Where(f => f.Value > now).Select(f => f.Key)]);
+            return ValueTask.FromResult<IReadOnlyList<string>>([.. families.Where(f => f.Value > now && !IsRevoked(f.Key)).Select(f => f.Key)]);
         }
     }
 
@@ -151,7 +155,7 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
 
     public ValueTask<RefreshGrant?> CurrentRefreshAsync(string familyId, CancellationToken cancellationToken) {
         lock (_gate) {
-            if (!_families.TryGetValue(familyId, out var members)) {
+            if (IsRevoked(familyId) || !_families.TryGetValue(familyId, out var members)) {
                 return ValueTask.FromResult<RefreshGrant?>(null);
             }
             return ValueTask.FromResult(members.Where(m => m.StartsWith("r:", StringComparison.Ordinal))
@@ -175,6 +179,11 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
         Prune(_refresh, g => g.ExpiresAt, now);
         Prune(_spent, g => g.FamilyExpiresAt, now);
         Prune(_codes, g => g.ExpiresAt, now);
+        foreach (var (familyId, until) in _revokedFamilies) {
+            if (until <= now) {
+                _revokedFamilies.Remove(familyId);
+            }
+        }
         foreach (var (subject, families) in _subjects) {
             foreach (var (familyId, until) in families) {
                 if (until <= now) {
@@ -187,6 +196,9 @@ internal sealed class InMemoryTokenStore(TimeProvider time) : ITokenStore {
             }
         }
     }
+
+    private bool IsRevoked(string? familyId) =>
+        familyId is not null && _revokedFamilies.TryGetValue(familyId, out var until) && until > Now;
 
     private void IndexFamily(string subject, string familyId, DateTimeOffset until) {
         if (!_subjects.TryGetValue(subject, out var families)) {

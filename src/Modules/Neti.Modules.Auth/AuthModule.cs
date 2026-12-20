@@ -49,7 +49,7 @@ public sealed class AuthModule : INetiModule {
             var time = sp.GetRequiredService<TimeProvider>();
             var settings = sp.GetRequiredService<IOptions<AuthOptions>>().Value;
             return sp.GetService<IConnectionMultiplexer>() is { } redis ? new RedisTokenStore(redis, time, settings)
-                : memory ? new InMemoryTokenStore(time)
+                : memory ? new InMemoryTokenStore(time, settings)
                 : new PostgresTokenStore(sp.GetRequiredService<IDbContextFactory<AuthDbContext>>(), time, settings);
         });
         services.TryAddSingleton<IClientStore>(sp =>

@@ -17,7 +17,7 @@ partial class AuthDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220064623_SignInStorage";
+    public override string LastMigrationId => "20261220065259_RevokedFamilies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -252,6 +252,24 @@ partial class AuthDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExpiresAt");
 
                 b.ToTable("registered_clients", "auth");
+            });
+
+        modelBuilder.Entity("Neti.Modules.Auth.RevokedFamilyRecord", b =>
+            {
+                b.Property<string>("FamilyId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("family_id");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("expires_at");
+
+                b.HasKey("FamilyId");
+
+                b.HasIndex("ExpiresAt");
+
+                b.ToTable("revoked_families", "auth");
             });
 
         modelBuilder.Entity("Neti.Modules.Auth.SignedOutRecord", b =>

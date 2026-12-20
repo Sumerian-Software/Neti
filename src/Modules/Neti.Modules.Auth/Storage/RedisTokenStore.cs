@@ -14,6 +14,7 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     private const string SignedOutPrefix = "neti:auth:signedout:";
     private const string SubjectPrefix = "neti:auth:subject:";
     private const string SubjectsKey = "neti:auth:subjects";
+    private const string RevokedFamilyPrefix = "neti:auth:revokedfamily:";
     private const string SubjectMember = "s:";
 
     // Spending and replay detection must be one step, or two concurrent redemptions could both
@@ -33,8 +34,11 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
 
     private IDatabase Db => redis.GetDatabase();
 
-    public ValueTask<AccessTokenGrant?> FindAccessAsync(string tokenHash, CancellationToken cancellationToken) =>
-        GetAsync(AccessPrefix + tokenHash, AuthJsonContext.Default.AccessTokenGrant, cancellationToken);
+    public async ValueTask<AccessTokenGrant?> FindAccessAsync(string tokenHash, CancellationToken cancellationToken) =>
+        await GetAsync(AccessPrefix + tokenHash, AuthJsonContext.Default.AccessTokenGrant, cancellationToken).ConfigureAwait(false) is { } grant
+        && !await IsRevokedAsync(grant.FamilyId, cancellationToken).ConfigureAwait(false)
+            ? grant
+            : null;
 
     public async ValueTask StoreAccessAsync(string tokenHash, AccessTokenGrant grant, RefreshGrant? family, CancellationToken cancellationToken) {
         if (TimeToLive(grant.ExpiresAt) is not { } ttl) {
@@ -53,8 +57,11 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     public async ValueTask RemoveAccessAsync(string tokenHash, CancellationToken cancellationToken) =>
         await Db.KeyDeleteAsync(AccessPrefix + tokenHash).WaitAsync(cancellationToken).ConfigureAwait(false);
 
-    public ValueTask<RefreshGrant?> FindRefreshAsync(string tokenHash, CancellationToken cancellationToken) =>
-        GetAsync(RefreshPrefix + tokenHash, AuthJsonContext.Default.RefreshGrant, cancellationToken);
+    public async ValueTask<RefreshGrant?> FindRefreshAsync(string tokenHash, CancellationToken cancellationToken) =>
+        await GetAsync(RefreshPrefix + tokenHash, AuthJsonContext.Default.RefreshGrant, cancellationToken).ConfigureAwait(false) is { } grant
+        && !await IsRevokedAsync(grant.FamilyId, cancellationToken).ConfigureAwait(false)
+            ? grant
+            : null;
 
     public async ValueTask StoreRefreshAsync(string tokenHash, RefreshGrant grant, CancellationToken cancellationToken) {
         if (TimeToLive(grant.ExpiresAt) is not { } ttl) {
@@ -81,7 +88,8 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         }
         var grant = JsonSerializer.Deserialize((byte[])parts[1]!, AuthJsonContext.Default.RefreshGrant);
         var status = (int)parts[0] == 1 ? RefreshRedemptionStatus.Redeemed : RefreshRedemptionStatus.Reused;
-        if (status == RefreshRedemptionStatus.Redeemed && grant is not null && grant.ExpiresAt <= time.GetUtcNow()) {
+        if (status == RefreshRedemptionStatus.Redeemed && grant is not null
+            && (grant.ExpiresAt <= time.GetUtcNow() || await IsRevokedAsync(grant.FamilyId, cancellationToken).ConfigureAwait(false))) {
             return new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
         }
         return new RefreshRedemption(status, grant);
@@ -89,6 +97,7 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
 
     public async ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken) {
         var familyKey = (RedisKey)(FamilyPrefix + familyId);
+        await Db.StringSetAsync(RevokedFamilyPrefix + familyId, "1", options.SessionMaxLifetime).WaitAsync(cancellationToken).ConfigureAwait(false);
         var members = await Db.SetMembersAsync(familyKey).WaitAsync(cancellationToken).ConfigureAwait(false);
         var keys = new List<RedisKey>(members.Length + 1) { familyKey };
         var accessHashes = new List<string>();
@@ -113,6 +122,9 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     }
 
     public async ValueTask<RefreshGrant?> CurrentRefreshAsync(string familyId, CancellationToken cancellationToken) {
+        if (await IsRevokedAsync(familyId, cancellationToken).ConfigureAwait(false)) {
+            return null;
+        }
         var members = await Db.SetMembersAsync(FamilyPrefix + familyId).WaitAsync(cancellationToken).ConfigureAwait(false);
         RefreshGrant? newest = null;
         foreach (var member in members.Select(m => m.ToString()).Where(m => m.StartsWith("r:", StringComparison.Ordinal))) {
@@ -127,7 +139,13 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
     public async ValueTask<IReadOnlyList<string>> FamiliesOfAsync(string subject, CancellationToken cancellationToken) {
         var families = await Db.SortedSetRangeByScoreAsync(SubjectPrefix + subject, time.GetUtcNow().ToUnixTimeMilliseconds(), double.PositiveInfinity,
             Exclude.Start).WaitAsync(cancellationToken).ConfigureAwait(false);
-        return [.. families.Select(f => f.ToString())];
+        var live = new List<string>(families.Length);
+        foreach (var family in families.Select(f => f.ToString())) {
+            if (!await IsRevokedAsync(family, cancellationToken).ConfigureAwait(false)) {
+                live.Add(family);
+            }
+        }
+        return live;
     }
 
     public async ValueTask<IReadOnlyList<string>> SubjectsAsync(CancellationToken cancellationToken) {
@@ -179,6 +197,10 @@ internal sealed class RedisTokenStore(IConnectionMultiplexer redis, TimeProvider
         writes.Add(batch.KeyExpireAsync(subjectKey, memberExpiresAt.UtcDateTime, ExpireWhen.GreaterThanCurrentExpiry));
         writes.Add(batch.SortedSetAddAsync(SubjectsKey, family.Subject, until, SortedSetWhen.GreaterThan));
     }
+
+    private async ValueTask<bool> IsRevokedAsync(string? familyId, CancellationToken cancellationToken) =>
+        familyId is not null
+        && await Db.KeyExistsAsync(RevokedFamilyPrefix + familyId).WaitAsync(cancellationToken).ConfigureAwait(false);
 
     private TimeSpan? TimeToLive(DateTimeOffset expiresAt) {
         var ttl = expiresAt - time.GetUtcNow();

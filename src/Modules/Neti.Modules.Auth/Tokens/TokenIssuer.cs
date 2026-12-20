@@ -24,7 +24,8 @@ internal sealed class TokenIssuer(ITokenStore store, TimeProvider time, IOptions
 
         var access = NewToken(AccessPrefix);
         var accessExpiresAt = Min(now + _options.AccessTokenLifetime, familyExpiresAt);
-        var accessGrant = new AccessTokenGrant(subject, clientId, scopes, _options.McpResource, accessExpiresAt, name);
+        var accessGrant = new AccessTokenGrant(subject, clientId, scopes, _options.McpResource, accessExpiresAt, name,
+            refreshGrant.FamilyId);
         var refresh = NewToken(RefreshPrefix);
 
         await store.StoreRefreshAsync(TokenHash.Compute(refresh), refreshGrant, cancellationToken).ConfigureAwait(false);

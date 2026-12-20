@@ -23,7 +23,10 @@ public interface ITokenStore {
     /// <summary>Spends a refresh token atomically: of two concurrent redemptions only one succeeds.</summary>
     ValueTask<RefreshRedemption> RedeemRefreshAsync(string tokenHash, CancellationToken cancellationToken);
 
-    /// <summary>Removes every token of a family and returns the access token hashes removed.</summary>
+    /// <summary>
+    /// Removes every token of a family and returns the access token hashes removed. The family stays revoked, so a token
+    /// saved for it afterwards, such as by a refresh that won a race with a replay, is refused too.
+    /// </summary>
     ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken);
 
     /// <summary>The newest unspent refresh grant of a family, or null.</summary>

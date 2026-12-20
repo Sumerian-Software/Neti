@@ -64,6 +64,12 @@ internal sealed class RefreshTokenRecord {
     public DateTimeOffset? SpentUntil { get; set; }
 }
 
+internal sealed class RevokedFamilyRecord {
+    public string FamilyId { get; set; } = "";
+
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
 internal sealed class AuthorizationCodeRecord {
     public string Hash { get; set; } = "";
 
@@ -103,6 +109,8 @@ public sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : Mod
     internal DbSet<AccessTokenRecord> AccessTokens => Set<AccessTokenRecord>();
 
     internal DbSet<RefreshTokenRecord> RefreshTokens => Set<RefreshTokenRecord>();
+
+    internal DbSet<RevokedFamilyRecord> RevokedFamilies => Set<RevokedFamilyRecord>();
 
     internal DbSet<AuthorizationCodeRecord> AuthorizationCodes => Set<AuthorizationCodeRecord>();
 
@@ -156,6 +164,13 @@ public sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : Mod
             e.Property(x => x.SpentUntil).HasColumnName("spent_until");
             e.HasIndex(x => x.FamilyId);
             e.HasIndex(x => x.Subject);
+            e.HasIndex(x => x.ExpiresAt);
+        });
+        modelBuilder.Entity<RevokedFamilyRecord>(e => {
+            e.ToTable("revoked_families");
+            e.HasKey(x => x.FamilyId);
+            e.Property(x => x.FamilyId).HasColumnName("family_id").HasMaxLength(64);
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             e.HasIndex(x => x.ExpiresAt);
         });
         modelBuilder.Entity<AuthorizationCodeRecord>(e => {

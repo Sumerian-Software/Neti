@@ -17,7 +17,10 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
         var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             var now = Now;
-            var json = await db.AccessTokens.AsNoTracking().Where(a => a.Hash == tokenHash && a.ExpiresAt > now).Select(a => a.Grant)
+            var json = await db.AccessTokens.AsNoTracking()
+                .Where(a => a.Hash == tokenHash && a.ExpiresAt > now
+                    && !db.RevokedFamilies.Any(f => f.FamilyId == a.FamilyId && f.ExpiresAt > now))
+                .Select(a => a.Grant)
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             return json is null ? null : JsonSerializer.Deserialize(json, AuthJsonContext.Default.AccessTokenGrant);
         }
@@ -52,6 +55,7 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
         await using (db.ConfigureAwait(false)) {
             var now = Now;
             var json = await db.RefreshTokens.AsNoTracking().Where(r => r.Hash == tokenHash && r.SpentUntil == null && r.ExpiresAt > now)
+                .Where(r => !db.RevokedFamilies.Any(f => f.FamilyId == r.FamilyId && f.ExpiresAt > now))
                 .Select(r => r.Grant).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             return json is null ? null : JsonSerializer.Deserialize(json, AuthJsonContext.Default.RefreshGrant);
         }
@@ -79,7 +83,8 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
         await using (db.ConfigureAwait(false)) {
             var now = Now;
             var row = await db.RefreshTokens.AsNoTracking().Where(r => r.Hash == tokenHash)
-                .Select(r => new { r.Grant, r.ExpiresAt, r.SpentUntil }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                .Select(r => new { r.Grant, r.ExpiresAt, r.SpentUntil, Revoked = db.RevokedFamilies.Any(f => f.FamilyId == r.FamilyId && f.ExpiresAt > now) })
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (row is null) {
                 return new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
             }
@@ -89,11 +94,13 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
                     ? new RefreshRedemption(RefreshRedemptionStatus.Reused, grant)
                     : new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
             }
-            if (row.ExpiresAt <= now) {
+            if (row.ExpiresAt <= now || row.Revoked) {
                 return new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
             }
             var until = now + options.SessionMaxLifetime;
-            var spent = await db.RefreshTokens.Where(r => r.Hash == tokenHash && r.SpentUntil == null && r.ExpiresAt > now)
+            var spent = await db.RefreshTokens
+                .Where(r => r.Hash == tokenHash && r.SpentUntil == null && r.ExpiresAt > now
+                    && !db.RevokedFamilies.Any(f => f.FamilyId == r.FamilyId && f.ExpiresAt > now))
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.SpentUntil, until), cancellationToken).ConfigureAwait(false);
             return spent == 1
                 ? new RefreshRedemption(RefreshRedemptionStatus.Redeemed, grant)
@@ -109,6 +116,11 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
             : new RefreshRedemption(RefreshRedemptionStatus.Unknown, null);
 
     public async ValueTask<IReadOnlyList<string>> RemoveFamilyAsync(string familyId, CancellationToken cancellationToken) {
+        var until = Now + options.SessionMaxLifetime;
+        await UpsertAsync(
+            db => db.RevokedFamilies.Where(f => f.FamilyId == familyId).ExecuteUpdateAsync(u => u.SetProperty(f => f.ExpiresAt, until), cancellationToken),
+            db => db.RevokedFamilies.Add(new RevokedFamilyRecord { FamilyId = familyId, ExpiresAt = until }),
+            cancellationToken).ConfigureAwait(false);
         var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             var removed = new List<string>();
@@ -132,6 +144,7 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
         await using (db.ConfigureAwait(false)) {
             var now = Now;
             var json = await db.RefreshTokens.AsNoTracking().Where(r => r.FamilyId == familyId && r.SpentUntil == null && r.ExpiresAt > now)
+                .Where(r => !db.RevokedFamilies.Any(f => f.FamilyId == familyId && f.ExpiresAt > now))
                 .OrderByDescending(r => r.ExpiresAt).Select(r => r.Grant).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             return json is null ? null : JsonSerializer.Deserialize(json, AuthJsonContext.Default.RefreshGrant);
         }
@@ -143,6 +156,7 @@ internal sealed class PostgresTokenStore(IDbContextFactory<AuthDbContext> databa
             var now = Now;
             return await db.RefreshTokens.Where(r => r.Subject == subject && r.SpentUntil == null && r.ExpiresAt > now).Select(r => r.FamilyId)
                 .Union(db.AccessTokens.Where(a => a.Subject == subject && a.FamilyId != null && a.ExpiresAt > now).Select(a => a.FamilyId!))
+                .Where(id => !db.RevokedFamilies.Any(f => f.FamilyId == id && f.ExpiresAt > now))
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
         }
     }

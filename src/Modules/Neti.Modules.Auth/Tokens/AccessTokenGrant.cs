@@ -11,4 +11,5 @@ public sealed record AccessTokenGrant(
     IReadOnlyList<string> Scopes,
     Uri Resource,
     DateTimeOffset ExpiresAt,
-    string? Name = null);
+    string? Name = null,
+    string? FamilyId = null);
