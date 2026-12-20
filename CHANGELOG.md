@@ -2,6 +2,11 @@
 
 Notable changes to Neti. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a minor version may include breaking changes, which are called out here. Container images are published as `ghcr.io/redanthrax/neti:<version>`.
 
+## [0.1.1] - 2026-12-20
+
+### Added
+- Container images for arm64 as well as amd64, published as one multi-platform image.
+
 ## [0.1.0] - 2026-12-20
 
 The first release.

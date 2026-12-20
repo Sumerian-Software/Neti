@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS builder
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS builder
 
 WORKDIR /src
 
@@ -28,6 +28,7 @@ RUN dotnet restore src/Neti.Host/Neti.Host.csproj --locked-mode
 
 COPY src/ src/
 
+# The output has no runtime identifier, so one build serves every target platform.
 ARG VERSION=0.0.0-dev
 RUN v="$VERSION"; case "$v" in [0-9]*.[0-9]*.[0-9]*) ;; *) v=0.0.0-dev ;; esac; \
     dotnet publish src/Neti.Host/Neti.Host.csproj -c Release -o /app --no-restore -p:Version="$v"
