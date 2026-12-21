@@ -75,7 +75,7 @@ dotnet user-secrets set "Neti:Secrets:Keys:0:Key" "$(openssl rand -base64 32)" -
 dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Database=neti;Username=neti;Password=<password>" --project src/Neti.Host
 dotnet user-secrets list --project src/Neti.Host
 
-ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://localhost:8080 dotnet run --project src/Neti.Host
+dotnet run --project src/Neti.Host
 ```
 
-User secrets use `:` in setting names where environment variables use `__`. Environment variables still override user secrets, and `ASPNETCORE_ENVIRONMENT` itself must come from the environment. Without `ConnectionStrings:Postgres`, Neti runs in memory mode; `Development` applies migrations at startup. Every setting is listed in [configuration.md](configuration.md).
+User secrets use `:` in setting names where environment variables use `__`. Environment variables still override user secrets. `dotnet run` uses the `Neti` launch profile in `src/Neti.Host/Properties/launchSettings.json`, which sets `Development` and port 8080; `ASPNETCORE_ENVIRONMENT` can't come from user secrets, because it decides whether they load. Without `ConnectionStrings:Postgres`, Neti runs in memory mode; `Development` applies migrations at startup. Every setting is listed in [configuration.md](configuration.md).

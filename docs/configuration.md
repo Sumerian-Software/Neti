@@ -57,7 +57,7 @@ The container runs as the `neti` user, so the files must be readable by it.
 
 ### `dotnet user-secrets` (development)
 
-When you run Neti from source with `ASPNETCORE_ENVIRONMENT=Development`, it reads the user secrets of the `src/Neti.Host` project. They are kept in your user profile, outside the checkout:
+When you run Neti from source in `Development` (`dotnet run --project src/Neti.Host` uses a launch profile that sets it), it reads the user secrets of the `src/Neti.Host` project. They are kept in your user profile, outside the checkout:
 
 ```bash
 dotnet user-secrets set "Neti:Auth:Issuer" "http://localhost:8080" --project src/Neti.Host
