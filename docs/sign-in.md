@@ -68,7 +68,7 @@ Who may use each MCP server is a separate decision, made on access groups in the
 
 ### Identity providers in configuration
 
-Configure providers under `Neti:Auth:Providers`, one per index. `.env.example` has worked examples for Entra, Google, a plain OAuth2 provider and a local mock.
+Configure providers under `Neti:Auth:Providers`, one per index. [configuration.md](configuration.md#sign-in) has worked examples for Entra, Google, a plain OAuth2 provider and a local mock. Give each `ClientSecret` as a secret file rather than an environment variable.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -120,7 +120,7 @@ For local development only, `Neti:Auth:DevSignIn` adds a sign-in where anyone wh
 
 Neti refuses to start with it enabled unless `ASPNETCORE_ENVIRONMENT` is `Development`. Don't configure it in production at all.
 
-For local testing against a real OIDC flow instead, `docker compose --profile mock-auth up mock-oauth2` starts a mock provider on `http://localhost:8090`; see `.env.example`.
+For local testing against a real OIDC flow instead, `docker compose --profile mock-auth up mock-oauth2` starts a mock provider on `http://localhost:8090`; see [configuration.md](configuration.md#sign-in) for the provider settings.
 
 ## The authorization server for AI clients
 

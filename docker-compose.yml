@@ -12,13 +12,17 @@ services:
       - ALL
     ports:
       - "127.0.0.1:8080:8080"
-    env_file: .env
     environment:
-      Neti__Secrets__Keys__0__Id: ${Neti__Secrets__Keys__0__Id:-k1}
-      Neti__Secrets__Keys__0__Key: ${Neti__Secrets__Keys__0__Key:?Set Neti__Secrets__Keys__0__Key in .env, generated with openssl rand -base64 32}
+      ASPNETCORE_ENVIRONMENT: Production
+      Neti__Auth__Issuer: http://localhost:8080
+      Neti__Secrets__Keys__0__Id: k1
       ConnectionStrings__Redis: redis:6379
-      ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
-      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_FORMAT: json
+    secrets:
+      - ConnectionStrings__Postgres
+      - Neti__Secrets__Keys__0__Key
+      # Identity provider client secrets set in configuration rather than the admin, one file each:
+      # - Neti__Auth__Providers__0__ClientSecret
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -28,11 +32,12 @@ services:
   migrate:
     image: neti:local
     command: ["migrate"]
-    env_file: .env
     environment:
+      ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Redis: ""
-      ConnectionStrings__Postgres: Host=postgres;Database=neti;Username=neti;Password=${POSTGRES_PASSWORD:-neti-dev}
-      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_FORMAT: json
+    secrets:
+      - ConnectionStrings__Postgres
     depends_on:
       postgres:
         condition: service_healthy
@@ -43,7 +48,9 @@ services:
     environment:
       POSTGRES_DB: neti
       POSTGRES_USER: neti
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-neti-dev}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U neti -d neti"]
       interval: 2s
@@ -83,3 +90,14 @@ services:
 
 volumes:
   neti-postgres:
+
+# Files created by scripts/compose-secrets.sh. Each file name is a setting, with __ for each level.
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  ConnectionStrings__Postgres:
+    file: ./secrets/ConnectionStrings__Postgres
+  Neti__Secrets__Keys__0__Key:
+    file: ./secrets/Neti__Secrets__Keys__0__Key
+  # Neti__Auth__Providers__0__ClientSecret:
+  #   file: ./secrets/Neti__Auth__Providers__0__ClientSecret

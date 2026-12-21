@@ -14,25 +14,14 @@ This page takes you from nothing to a working Neti: what you need, running it wi
 
 ## How settings are given
 
-Neti reads standard .NET configuration. Setting names in these docs use `:` between sections, such as `Neti:Auth:Issuer`. In environment variables, write each `:` as `__` (two underscores), and list items by index:
+Neti reads standard .NET configuration. Setting names in these docs use `:` between sections, such as `Neti:Auth:Issuer`. In environment variables and secret file names, write each `:` as `__` (two underscores), and list items by index:
 
 ```
 Neti__Auth__Issuer=https://neti.example.com
 Neti__Secrets__Keys__0__Id=k1
-Neti__Secrets__Keys__0__Key=<32 random bytes, base64>
-ConnectionStrings__Postgres=Host=postgres;Database=neti;Username=neti;Password=...
 ```
 
-Durations are written as `hh:mm:ss` or `d.hh:mm:ss`, for example `00:15:00` for 15 minutes or `7.00:00:00` for 7 days.
-
-### The `.env` file
-
-At startup Neti also loads a `.env` file from its working directory, or from the nearest parent folder that has one, and uses it for any setting that isn't already in the environment. Real environment variables always win.
-
-Two things follow from this:
-
-- Running Neti from inside a source checkout picks up the checkout's `.env`. To test a clean install, start it from a folder outside the checkout or set every setting explicitly.
-- The container image has no `.env` of its own. With Docker Compose, the `.env` next to `docker-compose.yml` is passed to the Neti containers as environment variables, so every line in it reaches Neti. Compose also uses it to fill in the `${...}` values in the Compose file, and sets the Postgres and Redis connection strings itself to point at its own services, whatever `.env` says.
+Give secrets such as the Postgres connection string and the secrets key as secret files rather than environment variables. Durations are written as `hh:mm:ss` or `d.hh:mm:ss`, for example `00:15:00` for 15 minutes or `7.00:00:00` for 7 days. [configuration.md](configuration.md) explains every way to set them, which source wins, and lists the settings.
 
 ## Required settings
 
@@ -58,16 +47,15 @@ The repository's `docker-compose.yml` runs Neti with Postgres and Redis. A `migr
 
 1. Clone the repository and change into it.
 
-2. Copy `.env.example` to `.env` and fill in:
+2. Create the secret files:
 
-   ```
-   POSTGRES_PASSWORD=<a strong password>
-   Neti__Auth__Issuer=http://localhost:8080
-   Neti__Secrets__Keys__0__Id=k1
-   Neti__Secrets__Keys__0__Key=<output of openssl rand -base64 32>
+   ```bash
+   scripts/compose-secrets.sh
    ```
 
-   For a real deployment, set `Neti__Auth__Issuer` to your public https address, for example `https://neti.example.com`. Compose refuses to start without a secrets key. `.env.example` lists many more settings with comments, including identity providers, OAuth clients and audit exports; uncomment the ones you need. You'll add client settings in [Connect a first AI client](#connect-a-first-ai-client).
+   It creates a `secrets/` folder, readable only by you and ignored by git, with a random Postgres password, the matching `ConnectionStrings__Postgres` and a secrets key in `Neti__Secrets__Keys__0__Key`. It never replaces a file that exists and never prints a secret. Compose mounts these files into the containers as Docker secrets, and Neti reads each as the setting it is named after.
+
+   Settings that aren't secret are in the `environment:` section of the `neti` service in `docker-compose.yml`. For a real deployment, set `Neti__Auth__Issuer` there to your public https address, for example `https://neti.example.com`; `http://localhost:8080` suits a trial on your own machine. Add other settings, such as identity providers, OAuth clients and audit exports, to the same section, and their secrets as files in `secrets/` listed under `secrets:`; see [configuration.md](configuration.md). You'll add client settings in [Connect a first AI client](#connect-a-first-ai-client).
 
 3. Build and start:
 
@@ -83,7 +71,7 @@ The repository's `docker-compose.yml` runs Neti with Postgres and Redis. A `migr
 
    It answers `Healthy` once Postgres and Redis are reachable.
 
-After changing `.env`, run `docker compose up -d` again to recreate the containers with the new settings.
+After changing settings or secret files, run `docker compose up -d --force-recreate neti` to recreate Neti with them.
 
 ## Trying it out in memory mode
 
@@ -153,13 +141,13 @@ AI clients find Neti's OAuth server from the MCP endpoint and sign the person in
 | Claude Code, Claude Desktop through `mcp-remote`, and other local clients | from the person's machine; they register themselves with a loopback redirect URI | dynamic registration with loopback redirects |
 | Hosted connectors in Claude, ChatGPT, Copilot and similar apps | from the vendor's servers | dynamic registration limited to the vendor's redirect URIs, or client metadata documents from the vendor's hosts |
 
-For example, to accept local clients and Claude's hosted connectors, add to `.env`:
+For example, to accept local clients and Claude's hosted connectors, add to the `environment:` section of the `neti` service in `docker-compose.yml`:
 
-```
-Neti__Auth__Registration__Enabled=true
-Neti__Auth__Registration__AllowLoopbackRedirects=true
-Neti__Auth__Registration__AllowedRedirectUris__0=https://claude.ai/api/mcp/auth_callback
-Neti__Auth__Registration__AllowedRedirectUris__1=https://claude.com/api/mcp/auth_callback
+```yaml
+Neti__Auth__Registration__Enabled: "true"
+Neti__Auth__Registration__AllowLoopbackRedirects: "true"
+Neti__Auth__Registration__AllowedRedirectUris__0: https://claude.ai/api/mcp/auth_callback
+Neti__Auth__Registration__AllowedRedirectUris__1: https://claude.com/api/mcp/auth_callback
 ```
 
 Then run `docker compose up -d` again. Neti refuses to start with registration turned on and none of these limits set.

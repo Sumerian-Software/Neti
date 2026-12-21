@@ -97,8 +97,8 @@ Both answer without authentication and are never refused by the [network allowli
 **Back up:**
 
 - **The Postgres database**, all schemas. It is the system of record: servers, access, roles, approvals, prompt security, sign-in providers added in the admin, people's encrypted backend tokens, and the audit trail.
-- **Your configuration**: the environment variables, `.env` file or Compose files that set the issuer, identity providers, owners, clients and other settings.
-- **`Neti:Secrets:Keys`**, separately from the database, in a secrets manager.
+- **Your configuration**: the environment variables, Compose files or Kubernetes manifests that set the issuer, identity providers, owners, clients and other settings.
+- **`Neti:Secrets:Keys`** and the other secrets (with Docker Compose, the files in `secrets/`), separately from the database, in a secrets manager.
 
 **Don't back up the keys with the database.** The keys decrypt the secrets stored in it. Anyone holding a database backup and the keys can read every API key, client secret and backend token in it. Store backups encrypted, and keep the keys in a secrets manager with their own access control.
 

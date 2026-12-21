@@ -64,4 +64,18 @@ dotnet dotnet-ef migrations add <Name> -p $M -s $M -o Persistence/Migrations --n
 
 Restart a running Neti after rebuilding: the build replaces the compressed copies of the admin's stylesheets and scripts that the running process indexed at startup, so browsers get a 404 for them and the admin looks unstyled until it restarts.
 
-Neti reads a `.env` file from its working directory or the nearest parent folder, so running it from inside the checkout picks up the checkout's `.env`.
+## Running locally
+
+Run Neti from source in the `Development` environment. Its settings come from `dotnet user-secrets` on the `src/Neti.Host` project, kept in your user profile outside the checkout, so no settings file sits in the repository. Neti reads user secrets only in `Development`.
+
+```bash
+dotnet user-secrets set "Neti:Auth:Issuer" "http://localhost:8080" --project src/Neti.Host
+dotnet user-secrets set "Neti:Secrets:Keys:0:Id" "k1" --project src/Neti.Host
+dotnet user-secrets set "Neti:Secrets:Keys:0:Key" "$(openssl rand -base64 32)" --project src/Neti.Host
+dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Database=neti;Username=neti;Password=<password>" --project src/Neti.Host
+dotnet user-secrets list --project src/Neti.Host
+
+ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://localhost:8080 dotnet run --project src/Neti.Host
+```
+
+User secrets use `:` in setting names where environment variables use `__`. Environment variables still override user secrets, and `ASPNETCORE_ENVIRONMENT` itself must come from the environment. Without `ConnectionStrings:Postgres`, Neti runs in memory mode; `Development` applies migrations at startup. Every setting is listed in [configuration.md](configuration.md).

@@ -12,6 +12,7 @@ namespace Neti.Host.Hosting;
 internal static partial class NetiHost {
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null) {
         var builder = WebApplication.CreateBuilder(args);
+        builder.Configuration.AddNetiSecretFiles();
         SecurityLevels.AddSecurityLevelDefaults(builder.Configuration, builder.Configuration);
 
         builder.UseNetiLogging();

@@ -41,6 +41,7 @@ Released images are published as `ghcr.io/sumerian-software/neti:<version>`, for
 | Page | What it covers |
 |---|---|
 | [Getting started](docs/getting-started.md) | Requirements, settings, running with Docker Compose, first-time setup, connecting a first AI client |
+| [Configuration](docs/configuration.md) | Setting names, environment variables, secret files and user secrets, which source wins, the settings most installations use |
 | [Operations](docs/operations.md) | Storage, database and migrations, Redis and several nodes, health, backups, upgrades, logging, reverse proxies |
 | [Sign-in](docs/sign-in.md) | Identity providers, the OAuth server AI clients use, consent, lifetimes, account pages |
 | [Admin interface](docs/admin.md) | The pages, owners, roles and permissions, fresh sign-in, the posture panel, Neti's own tools |

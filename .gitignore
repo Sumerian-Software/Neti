@@ -14,7 +14,7 @@ artifacts/
 # Environment / secrets
 .env
 .env.*
-!.env.example
+/secrets/
 *.key
 *.pem
 *.pfx
