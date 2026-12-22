@@ -119,7 +119,7 @@ While Neti has no owner, it prints a one-time setup code in its log at start (or
 
 ## Fresh sign-in for high-impact changes
 
-Some changes need a sign-in from the last `Neti:Admin:FreshSignInWindow` (10 minutes by default), so an admin session left open or borrowed can't make them. If the sign-in is older, Neti offers to sign the person in again. It asks the identity provider to prompt for credentials even when they still have a session there, then brings them back to the same page, where they repeat the change.
+Some changes need a sign-in from the last `Neti:Admin:FreshSignInWindow` (10 minutes by default), so an admin session left open or borrowed can't make them. If the sign-in is older, Neti offers to sign the person in again. It asks the identity provider to prompt for credentials even when they still have a session there, then brings them back to the same page, where they repeat the change. A server, role or approval policy they were filling in is still there when they come back, except API keys and client secrets, which have to be entered again.
 
 | Area | Changes that need a fresh sign-in |
 |---|---|

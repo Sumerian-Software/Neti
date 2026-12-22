@@ -211,7 +211,7 @@
                     <MudText Typo="Typo.body1"><b>@_settings.Mode</b></MudText>
                 }
             </MudPaper>
-            <ApprovalPolicy Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
+            <ApprovalPolicy @ref="_policy" Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
             <StandingApprovalsPanel CanDecide="CanDecide" CanManage="CanManage" Actor="ActorAsync" />
         }
     </MudTabPanel>
@@ -295,7 +295,7 @@
             ], destructive: weaker)) {
             return;
         }
-        if (weaker && !await Fresh.EnsureAsync(AuthenticationState, "Weakening approvals")) {
+        if (weaker && !await Fresh.EnsureAsync(AuthenticationState, "Weakening approvals", _policy is { Changed: true } policy ? policy.KeepAsync : null, "/admin/approvals?tab=policy")) {
             return;
         }
         try {
@@ -318,6 +318,7 @@
     private bool _loadingPending = true;
     private bool _loadingHistory = true;
     private int _tab;
+    private ApprovalPolicy? _policy;
     private Guid? _openOnRender;
     private Guid? _opened;
 

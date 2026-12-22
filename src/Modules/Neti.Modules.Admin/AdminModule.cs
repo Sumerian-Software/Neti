@@ -31,6 +31,7 @@ public sealed class AdminModule : INetiModule {
         services.AddCascadingAuthenticationState();
         services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, AdminAuthenticationState>();
         services.AddScoped<FreshSignIn>();
+        services.AddScoped<FormDrafts>();
         services.AddScoped<PostureChecks>();
         services.AddScoped<AdminSession>();
         services.AddSingleton<AccessDirectoryClient>();

@@ -4,9 +4,10 @@
 @inject AdminSession Admin
 @inject ServerDirectoryClient Directory
 @inject FreshSignIn Fresh
+@inject FormDrafts Drafts
 
 <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Policy</MudText>
-<NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+<LeaveGuard @ref="_guard" Changed="Changed" OnLeave="ConfirmLeaveAsync" />
 <div class="pa-3 neti-panel-ruled">
     @if (!CanManage) {
         <ReadOnlyNote Permission="@NetiPermissions.ApprovalsManage" />
@@ -166,6 +167,7 @@
     private int _useHours;
     private string? _saveError;
     private bool _saving;
+    private LeaveGuard? _guard;
     private bool _howRisk;
 
     protected override void OnParametersSet() {
@@ -177,6 +179,23 @@
         }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender && CanManage && await Drafts.TakeAsync<PolicyDraft>(AuthenticationState, DraftKey) is { } draft) {
+            (_medium, _high, _bulkMedium, _bulkHigh, _holdSeconds, _validHours, _useHours) = draft;
+            StateHasChanged();
+        }
+    }
+
+    private sealed record PolicyDraft(
+        ApprovalTier Medium, ApprovalTier High, int BulkMedium, int BulkHigh, int HoldSeconds, int ValidHours, int UseHours);
+
+    private const string DraftKey = "approval-policy";
+
+    public async Task KeepAsync() {
+        await _guard!.ReleaseAsync();
+        await Drafts.KeepAsync(AuthenticationState, DraftKey, new PolicyDraft(_medium, _high, _bulkMedium, _bulkHigh, _holdSeconds, _validHours, _useHours));
+    }
+
     private async Task ConfirmLeaveAsync(LocationChangingContext context) {
         if (Changed && !await Dialogs.ConfirmAsync("Leave without saving the policy?", "Your changes to the approval policy aren't saved.", "Leave without saving",
                 ["The policy stays as it was; nothing you changed applies."])) {
@@ -184,7 +203,7 @@
         }
     }
 
-    private bool Changed => _base is not null
+    public bool Changed => _base is not null
         && (_mode, _medium, _high, _bulkMedium, _bulkHigh, _holdSeconds, _validHours, _useHours)
         != (_base.Mode, _base.MediumTier, _base.HighTier, _base.BulkMedium, _base.BulkHigh, _base.HoldSeconds, _base.ValidHours, _base.UseHours);
 
@@ -225,7 +244,7 @@
     }
 
     private async Task SaveAsync() {
-        if (_base is not null && (_mode < _base.Mode || _medium < _base.MediumTier || _high < _base.HighTier) && !await Fresh.EnsureAsync(AuthenticationState, "Weakening the approval policy")) {
+        if (_base is not null && (_mode < _base.Mode || _medium < _base.MediumTier || _high < _base.HighTier) && !await Fresh.EnsureAsync(AuthenticationState, "Weakening the approval policy", KeepAsync, "/admin/approvals?tab=policy")) {
             return;
         }
         if (_base is null || !await AllowedAsync()) {

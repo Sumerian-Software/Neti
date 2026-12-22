@@ -1,0 +1,24 @@
+<NavigationLock OnBeforeInternalNavigation="LeavingAsync" ConfirmExternalNavigation="Changed && !_released" />
+
+@code {
+    private bool _released;
+    private TaskCompletionSource? _rendered;
+
+    [Parameter]
+    public bool Changed { get; set; }
+
+    [Parameter, EditorRequired]
+    public Func<LocationChangingContext, Task> OnLeave { get; set; } = default!;
+
+    /// <summary>Stops guarding. Completes once the browser has been told, or a navigation right after it would still be stopped.</summary>
+    public async Task ReleaseAsync() {
+        _released = true;
+        _rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StateHasChanged();
+        await _rendered.Task;
+    }
+
+    protected override void OnAfterRender(bool firstRender) => _rendered?.TrySetResult();
+
+    private Task LeavingAsync(LocationChangingContext context) => _released ? Task.CompletedTask : OnLeave(context);
+}
