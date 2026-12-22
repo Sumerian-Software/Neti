@@ -22,5 +22,6 @@
     <PackageVersion Include="WolverineFx.Postgresql" Version="7.0.2" />
     <PackageVersion Include="WolverineFx.Redis" Version="7.0.2" />
     <PackageVersion Include="WolverineFx.Sqlite" Version="7.0.2" />
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>
 </Project>

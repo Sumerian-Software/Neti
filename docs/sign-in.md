@@ -141,7 +141,7 @@ AI clients follow the MCP authorization flow: they call `/mcp`, are told where t
 ### Rules every client follows
 
 - **Authorization code with PKCE only.** `response_type` must be `code`, and PKCE with `S256` is required.
-- **Exact redirect URIs.** The redirect URI must match one the client registered, character for character.
+- **Exact redirect URIs.** The redirect URI must match one the client registered, character for character. The one exception is the port of a loopback address (RFC 8252): when the registered URI is `http` on `localhost`, `127.0.0.1` or `[::1]`, the client may use any port. The scheme, host, path and query must still match, and `localhost` and `127.0.0.1` are not interchangeable. `/token` requires the same URI as `/authorize`, port included.
 - **Single-use codes** that expire after one minute. The response includes `iss` (RFC 9207).
 - **One scope.** The only scope is `mcp`.
 - **Audience-bound tokens.** If a client sends a `resource` (RFC 8707), it must be Neti's MCP endpoint, `<issuer>/mcp`.
@@ -171,13 +171,13 @@ By default only pinned clients are accepted. Which to turn on depends on the cli
 | `ClientId` | required | Unique client ID. |
 | `Name` | none | Shown on the consent page. |
 | `GrantTypes` | required | `authorization_code`, and optionally `refresh_token`. |
-| `RedirectUris` | required for `authorization_code` | Exact redirect URIs: https, or http only for localhost, with no fragment. |
+| `RedirectUris` | required for `authorization_code` | Exact redirect URIs: https, or http only for localhost, with no fragment. The port of an http loopback URI is ignored. |
 | `Scopes` | `mcp` | Scopes the client may request. |
 | `RequireConsent` | `false` | Ask people to approve this client before it gets a code. |
 
 Neti has no machine clients: every caller is a person who signs in, so a pinned client is public and uses `authorization_code` with PKCE. A pinned client with `client_credentials`, `SecretHash` or `Subject` stops Neti at startup.
 
-For example, a desktop client with a fixed loopback callback:
+For example, a desktop client with a loopback callback:
 
 ```
 Neti__Auth__Clients__0__ClientId=desktop

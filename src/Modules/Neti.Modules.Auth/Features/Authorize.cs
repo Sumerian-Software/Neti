@@ -197,7 +197,7 @@ internal static class Authorize {
             : providers.Find(props.GetString(ProviderItem)) is null ? "unknown identity provider"
             : props.GetString(RedirectUriItem) is null || props.GetString(ChallengeItem) is null || props.GetString(FlowItem) is null ? "sign-in details missing"
             : client is null ? "unknown client"
-            : !client.RedirectUris.Contains(props.GetString(RedirectUriItem)!) ? "redirect URI no longer registered for the client"
+            : !client.AllowsRedirect(props.GetString(RedirectUriItem)!) ? "redirect URI no longer registered for the client"
             : null;
         if (missing is not null) {
             await Denied(audit, null, $"sign_in_incomplete: {missing}", ct).ConfigureAwait(false);
@@ -273,7 +273,7 @@ internal static class Authorize {
             return (null, ServerPages.Message(http, "Unknown application", "This application is not known to Neti.",
                 StatusCodes.Status400BadRequest));
         }
-        if (string.IsNullOrEmpty(redirectUri) || !client.RedirectUris.Contains(redirectUri)) {
+        if (string.IsNullOrEmpty(redirectUri) || !client.AllowsRedirect(redirectUri)) {
             await Denied(audit, clientId, "redirect_uri_not_registered", ct).ConfigureAwait(false);
             return (null, ServerPages.Message(http, "Invalid redirect", "redirect_uri is not registered for this application.",
                 StatusCodes.Status400BadRequest));

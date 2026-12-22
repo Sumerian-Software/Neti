@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text.RegularExpressions;
 
 namespace Neti.Modules.Auth;
 
@@ -14,7 +15,7 @@ internal enum ClientSource {
     Metadata,
 }
 
-internal sealed record OAuthClient(
+internal sealed partial record OAuthClient(
     string ClientId,
     byte[]? SecretHash,
     FrozenSet<string> GrantTypes,
@@ -31,6 +32,24 @@ internal sealed record OAuthClient(
     public bool IsConfidential => SecretHash is not null;
 
     public string DisplayName => Name ?? ClientId;
+
+    /// <summary>
+    /// Whether a code may be sent to <paramref name="redirectUri"/>: an exact registered URI, or a registered http loopback
+    /// URI on any port (RFC 8252 section 7.3).
+    /// </summary>
+    public bool AllowsRedirect(string redirectUri) =>
+        RedirectUris.Contains(redirectUri)
+        || (WithoutLoopbackPort(redirectUri) is { } requested
+            && RedirectUris.Any(r => string.Equals(WithoutLoopbackPort(r), requested, StringComparison.Ordinal)));
+
+    // Works on the raw text because Uri normalizes paths and hosts, which would accept URIs that differ from the registered one.
+    private static string? WithoutLoopbackPort(string uri) =>
+        LoopbackUri().Match(uri) is { Success: true } match && Uri.TryCreate(uri, UriKind.Absolute, out _)
+            ? match.Groups["origin"].Value + match.Groups["rest"].Value
+            : null;
+
+    [GeneratedRegex(@"^(?<origin>http://(?:localhost|127\.0\.0\.1|\[::1\]))(?::[0-9]{1,5})?(?<rest>(?:[/?][^#]*)?)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LoopbackUri();
 
     public static OAuthClient From(OAuthClientOptions o) => new(
         o.ClientId,

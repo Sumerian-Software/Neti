@@ -7,7 +7,7 @@ Neti's defaults favour getting started: run the container, point it at an identi
 These hold at every level and can't be switched off:
 
 - **Every call has an identity.** People sign in through your identity provider; Neti has no machine clients or API keys of its own.
-- **OAuth 2.1 for clients.** PKCE is required, redirect URIs must match exactly, authorization codes are single use, refresh tokens rotate on every use and a replayed one revokes the whole family.
+- **OAuth 2.1 for clients.** PKCE is required, redirect URIs must match exactly (except the port of an http loopback address), authorization codes are single use, refresh tokens rotate on every use and a replayed one revokes the whole family.
 - **Least access by default.** A new MCP server is open to nobody until an administrator chooses who can use it; individual tools can be switched off or retired.
 - **Approvals and prompt security.** High-impact calls can be held for a second person, and tool arguments, results and descriptions are scanned for prompt injection.
 - **A complete audit trail.** Every sign-in, token decision, tool call and admin change is recorded with who, what, when and the client address. The table is append-only in the database.
