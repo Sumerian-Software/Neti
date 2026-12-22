@@ -138,6 +138,9 @@
         if (!await AllowedAsync()) {
             return;
         }
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing sign-in")) {
+            return;
+        }
         var actor = await AdminActor.FromAsync(AuthenticationState);
         var dialog = await Dialogs.ShowAsync<SignInProviderDialog>(provider is null ? "Add a provider" : $"Edit {provider.DisplayName}",
             new DialogParameters<SignInProviderDialog> {

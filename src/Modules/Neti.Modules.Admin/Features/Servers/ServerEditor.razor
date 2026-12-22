@@ -9,6 +9,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject FreshSignIn Fresh
+@inject FormDrafts Drafts
 
 <PageTitle>@(Server is null ? "Add an MCP server" : $"Edit {Server.Name}") · MCP servers · Neti admin</PageTitle>
 
@@ -25,8 +26,11 @@
     <MudText Typo="Typo.h4" HtmlTag="h1">Server not found</MudText>
     <MudText Typo="Typo.body1">There's no MCP server called <code>@Name</code>. It may have been deleted.</MudText>
 } else {
-    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <LeaveGuard @ref="_guard" Changed="Changed" OnLeave="ConfirmLeaveAsync" />
     <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Server is null ? "Add an MCP server" : $"Edit {Server.Name}")</MudText>
+    @if (_restored) {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">What you entered is back, but the server isn't added yet.@(_secretDropped ? " Enter the key or client secret again: Neti doesn't keep those while you sign in." : "")</MudAlert>
+    }
     <MudPaper Outlined="true" Elevation="0" Class="pa-4">
             <MudForm @ref="_form">
                 <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Name" Label="Name" Required="true" ReadOnly="Server is not null"
@@ -108,6 +112,9 @@
     private PersonPermissions? _can;
     private bool _loaded;
     private bool _saving;
+    private LeaveGuard? _guard;
+    private bool _restored;
+    private bool _secretDropped;
     private string? _error;
     private McpServerInfo? Server;
     private string _saved = "";
@@ -146,6 +153,11 @@
         Server = Name is { } name ? (await Directory.ListAsync(CancellationToken.None)).FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) : null;
         Load();
         _saved = Snapshot;
+        if (Server is null && Name is null && RendererInfo.IsInteractive && await Drafts.TakeAsync<ServerDraft>(AuthenticationState, DraftKey) is { } draft) {
+            _model = draft.ToForm();
+            _secretDropped = draft.SecretDropped;
+            _restored = true;
+        }
         _loaded = true;
     }
 
@@ -205,8 +217,15 @@
     private static string? ValidateUrl(string address) =>
         McpServerNames.TryParseUrl(address, out _) ? null : "An absolute http or https URL.";
 
+    private const string DraftKey = "server";
+
+    private async Task KeepAsync() {
+        await _guard!.ReleaseAsync();
+        await Drafts.KeepAsync(AuthenticationState, DraftKey, ServerDraft.From(_model));
+    }
+
     private async Task SaveAsync() {
-        if (Server is null && !await Fresh.EnsureAsync(AuthenticationState, "Adding a server")) {
+        if (Server is null && !await Fresh.EnsureAsync(AuthenticationState, "Adding a server", KeepAsync)) {
             return;
         }
         var actor = await AdminActor.FromAsync(AuthenticationState);

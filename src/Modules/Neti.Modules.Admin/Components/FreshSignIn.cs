@@ -15,7 +15,11 @@ internal sealed class FreshSignIn(IDialogService dialogs, NavigationManager navi
         : TimeSpan.FromMinutes(10);
 
     /// <summary>True when the sign-in is recent enough; otherwise offers to sign in again and returns false.</summary>
-    public async Task<bool> EnsureAsync(Task<AuthenticationState>? state, string change) {
+    /// <param name="state">The person's sign-in.</param>
+    /// <param name="change">What they're doing, to start a sentence.</param>
+    /// <param name="keepForm">Keeps what a form holds; runs just before leaving to sign in.</param>
+    /// <param name="returnTo">The local address to come back to, when it isn't this page's.</param>
+    public async Task<bool> EnsureAsync(Task<AuthenticationState>? state, string change, Func<Task>? keepForm = null, string? returnTo = null) {
         var user = state is null ? null : (await state.ConfigureAwait(true)).User;
         if (long.TryParse(user?.FindFirst(NetiClaims.AuthTime)?.Value, System.Globalization.NumberStyles.Integer,
                 System.Globalization.CultureInfo.InvariantCulture, out var at)
@@ -24,8 +28,12 @@ internal sealed class FreshSignIn(IDialogService dialogs, NavigationManager navi
         }
         if (await dialogs.ConfirmAsync("Sign in again first",
                 $"{change} needs a sign-in from the last {(Window.TotalMinutes >= 1 ? $"{Window.TotalMinutes:0} minutes" : $"{Window.TotalSeconds:0} seconds")}, so a session left open can't do it. "
-                + "You'll come back to this page; then do it again.", "Sign in again", destructive: false).ConfigureAwait(true)) {
-            var here = "/" + navigation.ToBaseRelativePath(navigation.Uri);
+                + (keepForm is null ? "You'll come back to this page; then do it again." : "You'll come back to this page with what you entered still here; then do it again."),
+                "Sign in again", destructive: false).ConfigureAwait(true)) {
+            if (keepForm is not null) {
+                await keepForm().ConfigureAwait(true);
+            }
+            var here = returnTo ?? "/" + navigation.ToBaseRelativePath(navigation.Uri);
             navigation.NavigateTo($"{NetiAuthorization.AdminSignInPath}?fresh=1&ReturnUrl={Uri.EscapeDataString(here)}", forceLoad: true);
         }
         return false;

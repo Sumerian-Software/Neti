@@ -8,6 +8,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject FreshSignIn Fresh
+@inject FormDrafts Drafts
 
 <PageTitle>@(Role is null ? "Add a role" : Role.Name) · Roles · Neti admin</PageTitle>
 
@@ -24,8 +25,11 @@
     <MudText Typo="Typo.h4" HtmlTag="h1">Role not found</MudText>
     <MudText Typo="Typo.body1">It may have been deleted.</MudText>
 } else {
-    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <LeaveGuard @ref="_guard" Changed="Changed" OnLeave="ConfirmLeaveAsync" />
     <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-4">@(Role is null ? "Add a role" : $"Edit {Role.Name}")</MudText>
+    @if (_restored) {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">Your changes are back, but they aren't saved yet.</MudAlert>
+    }
     <MudPaper Outlined="true" Elevation="0" Class="pa-4">
         <MudStack Row="true" Spacing="3" Class="mb-3">
             <MudTextField @ref="_nameField" @bind-Value="_name" Label="Name" Required="true" MaxLength="60" Variant="Variant.Outlined" Immediate="true"
@@ -121,6 +125,8 @@
     private string? _claimsError;
     private string? _error;
     private bool _saving;
+    private LeaveGuard? _guard;
+    private bool _restored;
 
     protected override async Task OnParametersSetAsync() {
         _can = await Admin.CurrentAsync();
@@ -132,6 +138,13 @@
         Role = Id is { } id ? (await Permissions.ListRolesAsync(CancellationToken.None)).FirstOrDefault(r => r.Id == id) : null;
         Load();
         _saved = Snapshot;
+        if ((Id is null || Role is not null) && RendererInfo.IsInteractive && await Drafts.TakeAsync<RoleDraft>(AuthenticationState, DraftKey) is { } draft) {
+            (_name, _description, _extra, _claims) = (draft.Name, draft.Description, draft.Extra, draft.Claims);
+            _permissions.Clear();
+            _permissions.UnionWith(draft.Permissions);
+            _selected = draft.Selected;
+            _restored = true;
+        }
         _loaded = true;
     }
 
@@ -168,8 +181,17 @@
 
     private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
 
+    private sealed record RoleDraft(string Name, string? Description, string[] Permissions, string[] Selected, string? Extra, string? Claims);
+
+    private string DraftKey => $"role.{Id?.ToString() ?? "new"}";
+
+    private async Task KeepAsync() {
+        await _guard!.ReleaseAsync();
+        await Drafts.KeepAsync(AuthenticationState, DraftKey, new RoleDraft(_name, _description, [.. _permissions], [.. _selected], _extra, _claims));
+    }
+
     private async Task SaveAsync() {
-        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing a role")) {
+        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing a role", KeepAsync)) {
             return;
         }
         _error = null;
