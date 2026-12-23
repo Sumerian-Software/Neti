@@ -89,7 +89,7 @@ internal static class LeanTools {
         if (request.Arguments is not null && request.Arguments.TryGetValue("arguments", out var a) && a.ValueKind == JsonValueKind.Object) {
             arguments = a.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
         }
-        return (new CallToolRequestParams { Name = tool.Name, Arguments = arguments, Meta = request.Meta }, null);
+        return (new CallToolRequestParams { Name = tool.Name, Arguments = arguments, Meta = request.Meta, InputResponses = request.InputResponses }, null);
     }
 
     private static bool ReadOnly(Tool tool) => tool.Annotations?.ReadOnlyHint == true;

@@ -144,7 +144,7 @@ The AI client always gets a plain answer it can relay, and is told not to retry 
 
 | Situation | The AI is told |
 |---|---|
-| The requester must confirm, and the client can show a form | Nothing yet: the person sees a confirm prompt with the reasons and a summary of the arguments, and the call runs when they accept. |
+| The requester must confirm, and the client can show a form (Claude Code does) | Nothing yet: the person sees a confirm prompt with the reasons and a summary of the arguments, and the call runs when they accept. |
 | The requester must confirm, and the client can't show a form | The call needs confirmation, why, and a link to the confirm page; once confirmed, run exactly the same call again. Clients that support URL elicitation open the link themselves. |
 | The requester declines or unticks "Run it once" | The call was cancelled and not run. |
 | A second person must approve, and nobody decided during the hold | The call needs an approver's OK, why, whether approvers were notified (or a link to send one if no channel delivers), a link to follow the request, when the request expires, and to run exactly the same call again once it's approved. |
