@@ -15,6 +15,11 @@ internal sealed class GatewayOptions {
     /// <summary>A tool call with no answer by then is abandoned and the caller is told its outcome is unknown.</summary>
     public TimeSpan ToolCallTimeout { get; set; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// How often a quiet tool change stream gets a keep-alive and its sign-in is checked; keep it below the idle timeout of any proxy in front.
+    /// </summary>
+    public TimeSpan StreamKeepAliveInterval { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Requests to /mcp each user may make a minute, in bursts up to the same number; 0 turns the limit off.</summary>
     public int RequestsPerMinute { get; set; } = 600;
 

@@ -166,6 +166,7 @@ Neti listens on plain HTTP on port 8080. Put a reverse proxy in front of it that
 
 - forwards `X-Forwarded-For` and `X-Forwarded-Proto`;
 - passes WebSocket upgrades on `/_blazor`, the admin interface's live connection;
+- leaves long responses on `/mcp` open and unbuffered, with an idle timeout above 30 seconds ([gateway.md](gateway.md#tool-list-changes));
 - sends HSTS, and limits request sizes.
 
 Neti trusts `X-Forwarded-For` and `X-Forwarded-Proto` only from loopback by default. Behind a proxy on another address, list the proxy, or every request appears to come from the proxy: the audit trail records the proxy's address, rate limits put everyone in one bucket, and network allowlists see only the proxy.

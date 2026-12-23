@@ -142,9 +142,9 @@ Neti itself sends `notifications/tools/list_changed` to connected clients when:
 
 - an administrator adds, changes, enables, disables or deletes a server;
 - access groups, server access, tool choices or tool overrides change;
-- a person connects or disconnects a per-user server (only that person's sessions are told).
+- a person connects or disconnects a per-user server (only that person's clients are told).
 
-Only clients that keep a session with the gateway can receive these: clients that open one with `initialize` (protocol 2025-11-25 and earlier). Clients on the stateless 2026-07-28 revision, and sessions on the `/mcp/lean` endpoint, fetch the list again on their own.
+Clients that open a session with `initialize` (protocol 2025-11-25 and earlier) receive these through it. Clients on the stateless 2026-07-28 revision, such as Claude Code, receive them on a `subscriptions/listen` stream. The `/mcp/lean` endpoint sends none, because its own tools never change.
 
 ### Clients that need a restart
 

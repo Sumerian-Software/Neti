@@ -1,5 +1,6 @@
 using Neti.Modules.Access.Contracts;
 using Neti.Modules.Audit.Contracts;
+using Neti.Modules.Auth.Contracts;
 using Neti.Modules.Connections.Contracts;
 using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Modules.Registry.Contracts;
@@ -36,6 +37,14 @@ public sealed class ConnectionsClient(IWolverineRuntime runtime) {
     /// <summary>Where the person connects their account to the server.</summary>
     public async ValueTask<Uri> ConnectUrlAsync(McpServerInfo server, CancellationToken cancellationToken) =>
         (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<ConnectLink>(new GetConnectLink(server.Id), cancellationToken).ConfigureAwait(false)).Url;
+}
+
+/// <summary>The Auth module's AI client sign-ins, asked for by message.</summary>
+public sealed class SignInsClient(IWolverineRuntime runtime) {
+    /// <summary>Whether the person's AI client sign-in still counts.</summary>
+    public async ValueTask<bool> IsCurrentAsync(string subject, string signIn, CancellationToken cancellationToken) =>
+        (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<SignInCurrent>(new IsClientSignInCurrent(subject, signIn), cancellationToken)
+            .ConfigureAwait(false)).Current;
 }
 
 /// <summary>The PromptSecurity module's scanner, asked by message.</summary>

@@ -101,7 +101,7 @@ When Neti can't run a call, it answers with a tool error the model can act on, r
 
 ## Sessions
 
-Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, which includes Claude Desktop) keep a session with the gateway. Neti uses it to tell them when their tool list changes. Clients on the stateless 2026-07-28 revision are served without a session.
+Clients that open a session with `initialize` (protocol 2025-11-25 and earlier, which includes Claude Desktop) keep a session with the gateway. Neti uses it to tell them when their tool list changes. Clients on the stateless 2026-07-28 revision, which includes Claude Code, are served without a session and open a `subscriptions/listen` stream to be told instead.
 
 With Redis configured, a session can continue on another node behind the load balancer, but only for the person who opened it: another person presenting the same session id can't take it over. Running more than one node needs Redis ([operations.md](operations.md)).
 
@@ -109,11 +109,13 @@ Per-user backend sessions close after `Neti:Gateway:UserSessionIdleTimeout` (10 
 
 ### Tool list changes
 
-Neti sends `notifications/tools/list_changed` to the sessions it holds when:
+Neti sends `notifications/tools/list_changed` to the sessions and streams it holds when:
 
-- an administrator adds, changes, enables, disables or deletes a server (all sessions);
-- access groups, who can use a server, tool choices or tool overrides change (all sessions);
-- a person connects or disconnects a per-user server (that person's sessions only).
+- an administrator adds, changes, enables, disables or deletes a server (everyone);
+- access groups, who can use a server, tool choices or tool overrides change (everyone);
+- a person connects or disconnects a per-user server (that person only).
+
+A `subscriptions/listen` stream carries only tool list changes; Neti has no prompts or resources to announce. While a stream is quiet, Neti sends a keep-alive every `Neti:Gateway:StreamKeepAliveInterval` (30 seconds), so set the idle timeout of any proxy in front higher than that. At the same time it checks that the sign-in behind the stream still counts, and ends the stream within two intervals of the person being signed out. Streams also end when Neti stops; clients open a new one.
 
 A backend server's own `list_changed` notification makes Neti list that server's tools again on the next request; Neti otherwise reuses a server's tool list for `Neti:Gateway:ToolListCacheDuration` (30 seconds). Some clients ignore `list_changed`; see [servers.md](servers.md#clients-that-need-a-restart).
 
@@ -121,7 +123,7 @@ A backend server's own `list_changed` notification makes Neti list that server's
 
 `Neti:Gateway:Title` (up to 80 characters) and `Neti:Gateway:Instructions` (up to 1500) are sent to every client at `initialize`. Models read the instructions, so use them for guidance such as which server to use for what, and put no secrets or client data in them.
 
-`/mcp/lean` serves the same tools as four: `search_tools`, `describe_tool`, `call_tool` (read-only tools only) and `call_write_tool`. It suits clients that load every tool definition up front. Calls run the real tool through the same steps above and are audited under the real tool's name. Client-side approval rules keyed on tool names see only the four, so point only clients that need it at this endpoint. Lean sessions aren't sent `list_changed`; each search sees the current tools.
+`/mcp/lean` serves the same tools as four: `search_tools`, `describe_tool`, `call_tool` (read-only tools only) and `call_write_tool`. It suits clients that load every tool definition up front. Calls run the real tool through the same steps above and are audited under the real tool's name. Client-side approval rules keyed on tool names see only the four, so point only clients that need it at this endpoint. Lean sessions and streams aren't sent `list_changed`; each search sees the current tools.
 
 ## What is audited per call
 
@@ -146,6 +148,7 @@ Calls held for approval are recorded as `Denied` with `approval_pending`, `appro
 | `Neti:Gateway:RequestsPerMinute` | `600` | Requests a minute each person may make to `/mcp`; `0` turns the limit off |
 | `Neti:Gateway:ToolCallTimeout` | `00:05:00` | How long Neti waits for a server's answer before telling the AI the outcome is unknown |
 | `Neti:Gateway:UserSessionIdleTimeout` | `00:10:00` | When an unused per-user backend session is closed |
+| `Neti:Gateway:StreamKeepAliveInterval` | `00:00:30` | How often a quiet `subscriptions/listen` stream gets a keep-alive and its sign-in is checked |
 | `Neti:Gateway:ToolListCacheDuration` | `00:00:30` | How long a server's tool list is reused |
 | `Neti:Gateway:BackendRefreshInterval` | `00:01:00` | How often each node reloads the server list even without a change notice |
 | `Neti:Gateway:Title` | none | Title clients show for the gateway, up to 80 characters |

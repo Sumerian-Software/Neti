@@ -37,12 +37,15 @@ internal sealed class NetiBearerHandler(
             return await RejectAsync(rejection).ConfigureAwait(false);
         }
 
-        var claims = new List<Claim>(3 + grant.Scopes.Count) {
+        var claims = new List<Claim>(4 + grant.Scopes.Count) {
             new(NetiClaims.Subject, grant.Subject),
             new(NetiClaims.ClientId, grant.ClientId),
         };
         if (grant.Name is not null) {
             claims.Add(new Claim(NetiClaims.Name, grant.Name));
+        }
+        if (grant.FamilyId is not null) {
+            claims.Add(new Claim(NetiClaims.SignIn, grant.FamilyId));
         }
         foreach (var scope in grant.Scopes) {
             claims.Add(new Claim(NetiClaims.Scope, scope));

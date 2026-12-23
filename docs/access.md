@@ -23,7 +23,7 @@ To open a new server to a group:
 3. Under **Who can use it**, choose **Only these groups** and pick the groups.
 4. Review the tool policy (below) and save.
 
-The page warns before you save a change that takes the server away from people, and names who loses it. Changes reach every node and every connected client within seconds; clients that keep a session are told their tool list changed (see [servers.md](servers.md#tool-list-changes)).
+The page warns before you save a change that takes the server away from people, and names who loses it. Changes reach every node and every connected client within seconds; connected clients are told their tool list changed (see [servers.md](servers.md#tool-list-changes)).
 
 Changes are audited as `access.server.groups`. The posture panel on the dashboard flags servers open to everyone at the Standard level and above ([admin.md](admin.md#dashboard)).
 

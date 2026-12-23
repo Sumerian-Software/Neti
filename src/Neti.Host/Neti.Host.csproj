@@ -39,8 +39,4 @@
     <ProjectReference Include="../Modules/Neti.Modules.Approvals/Neti.Modules.Approvals.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="Neti.Tests" />
-  </ItemGroup>
-
 </Project>
