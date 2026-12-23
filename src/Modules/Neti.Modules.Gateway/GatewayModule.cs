@@ -32,12 +32,14 @@ public sealed class GatewayModule : INetiModule {
             .Bind(configuration.GetSection(GatewayOptions.Section))
             .Validate(o => o.ToolListCacheDuration > TimeSpan.Zero && o.BackendRefreshInterval > TimeSpan.Zero
                 && o.UserSessionIdleTimeout > TimeSpan.Zero && o.ToolCallTimeout > TimeSpan.Zero && o.StreamKeepAliveInterval > TimeSpan.Zero && o.RequestsPerMinute >= 0
+                && o.MaxRequestBytes is >= 65536 and <= 30_000_000 && o.MaxResultBytes is >= 65536 and <= 100_000_000
                 && o.Title is not { Length: > 80 } && o.Instructions is not { Length: > 1500 },
-                $"{GatewayOptions.Section}: durations must be positive, RequestsPerMinute 0 or more, Title at most 80 and Instructions at most 1500 characters")
+                $"{GatewayOptions.Section}: durations must be positive, RequestsPerMinute 0 or more, MaxRequestBytes 65536-30000000, MaxResultBytes 65536-100000000, Title at most 80 and Instructions at most 1500 characters")
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         _rateLimited = configuration.GetValue($"{GatewayOptions.Section}:{nameof(GatewayOptions.RequestsPerMinute)}", 600) > 0;
         services.AddSingleton<McpRateLimit>();
+        services.AddSingleton<LargeRequests>();
         services.AddOptions<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>()
             .Configure<IServiceProvider>((o, sp) => o.AddPolicy(McpRateLimit.Policy, sp.GetRequiredService<McpRateLimit>()));
         services.AddSingleton<RegistryClient>();
@@ -162,10 +164,16 @@ public sealed class GatewayModule : INetiModule {
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) {
+        var large = endpoints.ServiceProvider.GetRequiredService<LargeRequests>();
         foreach (var path in new[] { McpPath, McpPath + LeanTools.Suffix }) {
             var mcp = endpoints.MapMcp(path)
                 .RequireAuthorization(NetiAuthorization.McpPolicy)
-                .DisableAntiforgery();
+                .DisableAntiforgery()
+                .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(large.MaxBytes));
+            mcp.Add(endpoint => {
+                var next = endpoint.RequestDelegate!;
+                endpoint.RequestDelegate = http => large.InvokeAsync(http, next);
+            });
             if (_rateLimited) {
                 mcp.RequireRateLimiting(McpRateLimit.Policy);
             }

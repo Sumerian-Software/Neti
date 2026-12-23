@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
@@ -17,8 +16,7 @@ namespace Neti.Modules.Gateway;
 /// </summary>
 internal sealed class McpRateLimit(IOptions<GatewayOptions> options, TimeProvider time) : IRateLimiterPolicy<string> {
     public const string Policy = "neti.mcp";
-    private static readonly TimeSpan AuditEvery = TimeSpan.FromMinutes(1);
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _audited = new(StringComparer.Ordinal);
+    private readonly AuditThrottle _audited = new(time);
 
     public Func<OnRejectedContext, CancellationToken, ValueTask>? OnRejected => RejectedAsync;
 
@@ -39,14 +37,8 @@ internal sealed class McpRateLimit(IOptions<GatewayOptions> options, TimeProvide
         http.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retry.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
 
         var subject = http.User.FindFirst(NetiClaims.Subject)?.Value;
-        var key = RateLimitKeys.For(http);
-        var now = time.GetUtcNow();
-        if (_audited.TryGetValue(key, out var last) && now - last < AuditEvery) {
+        if (!_audited.ShouldRecord(RateLimitKeys.For(http))) {
             return;
-        }
-        _audited[key] = now;
-        foreach (var stale in _audited.Where(p => now - p.Value > AuditEvery).Select(p => p.Key).ToList()) {
-            _audited.TryRemove(stale, out _);
         }
         await http.RequestServices.GetRequiredService<IAuditWriter>().WriteAsync(new AuditEvent {
             Action = "mcp.rate_limited",

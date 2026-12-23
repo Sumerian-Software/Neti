@@ -17,5 +17,9 @@ internal static class ServerHealthFromAudit {
             StringComparer.Ordinal);
     }
 
-    public static string Describe(string? reason) => reason == "server_timeout" ? "didn't answer in time" : "unreachable";
+    public static string Describe(string? reason) => reason switch {
+        "server_timeout" => "didn't answer in time",
+        "server_disconnected" => "lost the connection before answering",
+        _ => "unreachable",
+    };
 }

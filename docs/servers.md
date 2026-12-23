@@ -118,7 +118,7 @@ Each person gets their own session with each per-user server, opened on first us
 The **MCP servers** page shows each enabled server's health from the last hour of the audit trail, so every node agrees and a restart forgets nothing:
 
 - **Healthy**: calls in the last hour, the latest of which got an answer.
-- **Failing**: the latest call in the last hour failed because the server didn't answer: it was unreachable (`server_unavailable`) or didn't answer in time (`server_timeout`). A tool returning an error doesn't count.
+- **Failing**: the latest call in the last hour failed because the server didn't answer: it was unreachable (`server_unavailable`), didn't answer in time (`server_timeout`) or dropped the connection (`server_disconnected`). A tool returning an error doesn't count.
 - **No calls in the last hour**.
 
 The dashboard counts failing servers, and `neti__list_servers` reports the same health. When a server was restarted or swapped and calls to it keep failing, choose **Reconnect** from its menu (needs `servers.reconnect`). After a confirmation, every node closes its connections to it, including each person's own session; calls already running may fail, and people reconnect automatically on their next call. It is audited as `gateway.server.reconnect`.

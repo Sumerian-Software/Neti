@@ -32,6 +32,8 @@ With Postgres alone, sign-ins and admin sessions survive a restart. With Redis, 
 
 Each module owns a Postgres schema with its own migrations: `access`, `approvals`, `audit`, `auth`, `connections`, `prompt_security` and `registry`. Messages between modules are kept in the `wolverine` schema, and the keys that protect Neti's cookies in the `dataprotection` schema.
 
+Each node opens at most 40 connections: 20 for the modules and 20 for messages. Busy requests wait for a free one. To change it, add `Maximum Pool Size` to the connection string; it applies to each of the two, so keep twice that number times your nodes below the database's own limit.
+
 ### The `migrate` command
 
 Outside Development, Neti never changes the database schema on its own. Run the `migrate` command as a one-off job before starting Neti, and again before starting each new version:

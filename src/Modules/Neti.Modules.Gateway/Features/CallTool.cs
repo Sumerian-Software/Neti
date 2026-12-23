@@ -93,7 +93,7 @@ internal static partial class CallTool {
             deadline.CancelAfter(timeout);
             try {
                 result = await backend.CallToolAsync(forwarded, onProgress, deadline.Token).ConfigureAwait(false);
-            } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
+            } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested) {
                 LogCallTimedOut(sessions.Logger, info.Name, forwarded.Name, timeout);
                 ToolCallAudit.Failed(ToolCallAudit.TimedOut);
                 return ConnectTools.Error($"Backend \"{info.Name}\" did not answer \"{request.Name}\" within {Describe(timeout)}. "
@@ -103,7 +103,11 @@ internal static partial class CallTool {
         } catch (McpProtocolException ex) when (ex.ErrorCode is McpErrorCode.InvalidParams or McpErrorCode.InvalidRequest) {
             ToolCallAudit.Failed(ToolCallAudit.Rejected);
             return ConnectTools.Error($"Backend \"{info.Name}\" rejected \"{request.Name}\": {ex.Message}");
-        } catch (Exception ex) when (ex is not OperationCanceledException and not McpException) {
+        } catch (AnswerTooLargeException) {
+            ToolCallAudit.Failed(ToolCallAudit.TooLarge);
+            return ConnectTools.Error($"\"{request.Name}\" ran, but its answer is over {sessions.Options.MaxResultBytes / 1024} KB, more than Neti passes on. "
+                + "Ask for less, for example with a filter, a limit or paging. If the tool changes anything, don't repeat it.");
+        } catch (CallNotRunException ex) {
             if (subject is not null) {
                 var access = await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false);
                 if (access is { State: not ConnectionState.Connected }) {
@@ -113,6 +117,12 @@ internal static partial class CallTool {
             LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);
             ToolCallAudit.Failed(ToolCallAudit.Unavailable);
             return ConnectTools.Error($"Backend \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
+        } catch (Exception ex) when (ex is not McpException && !cancellationToken.IsCancellationRequested) {
+            LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);
+            ToolCallAudit.Failed(ToolCallAudit.Disconnected);
+            return ConnectTools.Error($"The connection to \"{info.Name}\" was lost before \"{request.Name}\" answered. "
+                + "The outcome is unknown: the tool may have finished, partly run or still be running. "
+                + "If it changes anything, check its effect before calling it again.");
         }
         return await ContentScanning.ScanResultAsync(scanner, info, forwarded.Name, result, caller, cancellationToken).ConfigureAwait(false);
     }
@@ -153,6 +163,8 @@ internal static partial class CallTool {
 internal static class ToolCallAudit {
     public const string Action = "mcp.tool.call";
 
+    private const int MaxTarget = 512;
+
     private static readonly AsyncLocal<Note?> Current = new();
 
     /// <summary>Records that the gateway refused the call it is handling, so it is audited as denied with this reason.</summary>
@@ -166,6 +178,12 @@ internal static class ToolCallAudit {
     public const string Unavailable = "server_unavailable";
 
     public const string TimedOut = "server_timeout";
+
+    /// <summary>The connection failed after the call was sent, so the tool may have run.</summary>
+    public const string Disconnected = "server_disconnected";
+
+    /// <summary>The tool ran, but its answer was larger than Neti passes on.</summary>
+    public const string TooLarge = "result_too_large";
 
     public const string Rejected = "server_rejected";
 
@@ -242,7 +260,7 @@ internal static class ToolCallAudit {
                     Actor = context.User?.FindFirst(NetiClaims.Subject)?.Value,
                     ActorName = context.User?.FindFirst(NetiClaims.Name)?.Value,
                     ClientId = context.User?.FindFirst(NetiClaims.ClientId)?.Value,
-                    Target = denial.Target ?? context.Params?.Name,
+                    Target = (denial.Target ?? context.Params?.Name) is { Length: > MaxTarget } name ? name[..MaxTarget] : denial.Target ?? context.Params?.Name,
                     Duration = Stopwatch.GetElapsedTime(started),
                     Reason = reason,
                 }, CancellationToken.None).ConfigureAwait(false);

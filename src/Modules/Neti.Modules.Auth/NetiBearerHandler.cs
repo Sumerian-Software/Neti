@@ -18,6 +18,7 @@ internal sealed class NetiBearerHandler(
     UrlEncoder encoder,
     AccessTokenValidator validator,
     IAuditWriter audit,
+    AuditThrottle rejections,
     IOptions<AuthOptions> authOptions) : AuthenticationHandler<NetiBearerOptions>(schemeOptions, loggerFactory, encoder) {
     public const string SchemeName = "NetiBearer";
     private const string BearerPrefix = "Bearer ";
@@ -84,12 +85,14 @@ internal sealed class NetiBearerHandler(
             TokenRejection.WrongAudience => "wrong_audience",
             _ => "unknown_token",
         };
-        await audit.WriteAsync(new AuditEvent {
-            Action = "auth.token.rejected",
-            Outcome = AuditOutcome.Denied,
-            Target = Request.Path,
-            Reason = reason,
-        }, Context.RequestAborted).ConfigureAwait(false);
+        if (rejections.ShouldRecord($"{RateLimitKeys.ClientIp(Context)} {reason}")) {
+            await audit.WriteAsync(new AuditEvent {
+                Action = "auth.token.rejected",
+                Outcome = AuditOutcome.Denied,
+                Target = Request.Path,
+                Reason = reason,
+            }, Context.RequestAborted).ConfigureAwait(false);
+        }
         return AuthenticateResult.Fail(reason);
     }
 }

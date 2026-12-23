@@ -153,7 +153,9 @@ public sealed partial class BackendSessions : IAsyncDisposable {
     /// <summary>One session for every user: without credentials, or with the server's API key. Null when the key is unreadable.</summary>
     private async Task<Backend?> SharedBackendAsync(McpServerInfo info, CancellationToken cancellationToken) {
         if (info.Auth.Mode != McpAuthMode.ApiKey) {
-            return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health);
+#pragma warning disable CA2000 // The backend owns the client and disposes it when retired.
+            return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health, Http(new SocketsHttpHandler()));
+#pragma warning restore CA2000
         }
         string? key;
         try {
@@ -167,10 +169,15 @@ public sealed partial class BackendSessions : IAsyncDisposable {
             return null;
         }
 #pragma warning disable CA2000 // The backend owns the client and disposes it when retired.
-        var http = new HttpClient(new ApiKeyHandler(info.Url, header, key));
+        var http = Http(new ApiKeyHandler(info.Url, header, key));
 #pragma warning restore CA2000
         return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health, http);
     }
+
+#pragma warning disable CA2000 // The client owns its handlers.
+    private HttpClient Http(HttpMessageHandler handler) =>
+        new(new ResponseLimitHandler(handler, _options.MaxResultBytes)) { Timeout = _options.ToolCallTimeout };
+#pragma warning restore CA2000
 
     /// <summary>Sessions of servers that are gone, moved or no longer per-user, and sessions left idle.</summary>
     private List<Backend> RetireUserSessions(Dictionary<string, ServerEntry> servers) {
@@ -196,7 +203,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
                 return existing.Backend;
             }
 #pragma warning disable CA2000 // The session owns the client and backend, and disposes them when it closes.
-            var http = new HttpClient(new UserBearerHandler(info.Url, async (rejected, ct) => {
+            var http = Http(new UserBearerHandler(info.Url, async (rejected, ct) => {
                 var access = await _connections.GetAccessAsync(subject, info, rejected, ct).ConfigureAwait(false);
                 return access.State == ConnectionState.Connected ? access.AccessToken : null;
             }));

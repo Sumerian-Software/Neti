@@ -27,7 +27,7 @@ Neti is the OAuth 2.1 authorization server for `/mcp` and issues its own tokens;
 | Request | Answer | Audited as |
 |---|---|---|
 | No token | 401, with `WWW-Authenticate` pointing at Neti's protected resource metadata, so the client can start sign-in | not audited |
-| Expired, unknown or wrong-audience token | 401 with `error="invalid_token"` | `auth.token.rejected` (`expired`, `unknown_token`, `wrong_audience`) |
+| Expired, unknown or wrong-audience token | 401 with `error="invalid_token"` | `auth.token.rejected` (`expired`, `unknown_token`, `wrong_audience`), at most once a minute per client address and reason |
 | Valid token without the `mcp` scope | 403 with `error="insufficient_scope"` | `auth.forbidden` |
 
 Neti never passes its own tokens to backend servers.
@@ -39,6 +39,12 @@ Each person may make `Neti:Gateway:RequestsPerMinute` requests a minute to `/mcp
 A refused request gets a 429 with `Retry-After`. The first refusal for a person in any minute is audited as `mcp.rate_limited` (outcome `Denied`); further refusals in that minute aren't recorded.
 
 Requests to `/mcp` are always counted per person, because they are authenticated first. `Neti:RateLimits:SharedNetworks` doesn't change this limit: it raises the per-address limits of the OAuth endpoints for networks many people share, such as an office's way out to the internet or an AI vendor's servers (see [security.md](security.md)).
+
+## Size limits
+
+A request to `/mcp` may be up to `Neti:Gateway:MaxRequestBytes` (1 MB); a larger one gets a 413. Neti reads up to `Neti:Gateway:MaxResultBytes` (2 MB) of a server's answer. When an answer is larger, Neti stops reading and tells the AI that the tool ran but its answer was too large. Text and files sent as base64 count at their encoded size. Raising either limit needs more memory on each node.
+
+Each node handles requests over 256 KB within a shared budget of four full-size requests, and one person can use half of it. The rest wait their turn; when too many are waiting, a request gets a 503 with `Retry-After`. Smaller requests never wait.
 
 ## Access check
 
@@ -72,7 +78,9 @@ After the arguments are scanned, Neti assesses the call's risk. Depending on the
 
 Neti keeps sessions with backend servers on each node: one shared session for servers with no credentials or an API key, and one per person for servers that act as the user ([servers.md](servers.md#authentication-modes)).
 
-A call with no answer within `Neti:Gateway:ToolCallTimeout` (5 minutes) is abandoned. The AI is told the server didn't answer in time and that **the outcome is unknown**: the tool may have finished, partly run or still be running, so it should check the effect before repeating a tool that changes anything.
+A call with no answer within `Neti:Gateway:ToolCallTimeout` (5 minutes) is abandoned. The AI is told the server didn't answer in time and that **the outcome is unknown**: the tool may have finished, partly run or still be running, so it should check the effect before repeating a tool that changes anything. It is told the same when the connection is lost after the call was sent. Neti says a tool **was not run** only when the call can't have reached it.
+
+When a connection to a server fails, the next call opens a new one. Other calls still running on the old connection are left to finish.
 
 A client's `notifications/cancelled` cancels the call on the server too. The call is audited as `cancelled`.
 
@@ -86,7 +94,9 @@ When Neti can't run a call, it answers with a tool error the model can act on, r
 
 | Situation | What the AI is told | Audit |
 |---|---|---|
-| Server unreachable or connection failed | The server is unavailable and the tool was not run; retry the call | `Failure`, `server_unavailable` |
+| Server unreachable, or it refused the request | The server is unavailable and the tool was not run; retry the call | `Failure`, `server_unavailable` |
+| Connection lost after the call was sent | The connection was lost; the outcome is unknown; check before calling again | `Failure`, `server_disconnected` |
+| Answer over the size limit | The tool ran, but its answer is too large; ask for less | `Failure`, `result_too_large` |
 | No answer within the timeout | The server didn't answer within the timeout; the outcome is unknown; check before calling again | `Failure`, `server_timeout` |
 | Server rejected the arguments or request | The server rejected the call, with the server's message | `Failure`, `server_rejected` |
 | Per-user server not connected | The tools act as the person and their account isn't connected, with a link to connect | `Denied`, `connection_required` |
@@ -97,7 +107,7 @@ When Neti can't run a call, it answers with a tool error the model can act on, r
 | Unknown tool, or a disabled or deleted server | Unknown tool | `Denied`, `unknown_tool` |
 | Tool returned an error itself | The tool's own error, passed through | `Failure`, `tool_error` |
 
-`Denied` means Neti stopped the call; `Failure` means the server or the tool failed. For the connect link, clients that support URL elicitation get it as an elicitation instead of in the text; the call is audited the same way. `server_unavailable` and `server_timeout` are what marks a server as failing on the MCP servers page; `server_rejected` and tool errors don't ([servers.md](servers.md#server-health)).
+`Denied` means Neti stopped the call; `Failure` means the server or the tool failed. For the connect link, clients that support URL elicitation get it as an elicitation instead of in the text; the call is audited the same way. `server_unavailable`, `server_timeout` and `server_disconnected` are what marks a server as failing on the MCP servers page; `server_rejected`, `result_too_large` and tool errors don't ([servers.md](servers.md#server-health)).
 
 ## Sessions
 
@@ -147,6 +157,8 @@ Calls held for approval are recorded as `Denied` with `approval_pending`, `appro
 |---|---|---|
 | `Neti:Gateway:RequestsPerMinute` | `600` | Requests a minute each person may make to `/mcp`; `0` turns the limit off |
 | `Neti:Gateway:ToolCallTimeout` | `00:05:00` | How long Neti waits for a server's answer before telling the AI the outcome is unknown |
+| `Neti:Gateway:MaxRequestBytes` | `1048576` | Largest request to `/mcp`, from 65536 to 30000000 |
+| `Neti:Gateway:MaxResultBytes` | `2097152` | Largest answer Neti reads from a server, from 65536 to 100000000 |
 | `Neti:Gateway:UserSessionIdleTimeout` | `00:10:00` | When an unused per-user backend session is closed |
 | `Neti:Gateway:StreamKeepAliveInterval` | `00:00:30` | How often a quiet `subscriptions/listen` stream gets a keep-alive and its sign-in is checked |
 | `Neti:Gateway:ToolListCacheDuration` | `00:00:30` | How long a server's tool list is reused |
@@ -155,4 +167,4 @@ Calls held for approval are recorded as `Denied` with `approval_pending`, `appro
 | `Neti:Gateway:Instructions` | none | Guidance every client receives, up to 1500 characters |
 | `Neti:Network:Clients:AllowedNetworks` | everyone | Address ranges allowed to call `/mcp` and the OAuth endpoints |
 
-Neti refuses to start if a duration isn't positive, `RequestsPerMinute` is negative, or the title or instructions are too long.
+Neti refuses to start if a duration isn't positive, `RequestsPerMinute` is negative, a size limit is out of range, or the title or instructions are too long.

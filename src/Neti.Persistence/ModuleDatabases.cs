@@ -24,11 +24,23 @@ public static class ModuleDatabases {
     /// <summary>Connection string name for the database.</summary>
     public const string ConnectionStringName = "Postgres";
 
-    /// <summary>The Postgres connection string; startup fails without one.</summary>
+    private const int PoolSize = 20;
+
+    private static readonly string[] PoolSizeKeys = ["Maximum Pool Size", "Max Pool Size", "MaxPoolSize"];
+
+    /// <summary>
+    /// The Postgres connection string; startup fails without one. Unless it sets a pool size, each pool is kept small:
+    /// the modules and the message store have one each, and Postgres allows 100 connections by default.
+    /// </summary>
     public static string ConnectionString(IConfiguration configuration) =>
         configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } value
-            ? value
+            ? WithPoolSize(value)
             : throw new InvalidOperationException($"ConnectionStrings:{ConnectionStringName} is required.");
+
+    private static string WithPoolSize(string value) {
+        var given = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = value };
+        return PoolSizeKeys.Any(given.ContainsKey) ? value : new Npgsql.NpgsqlConnectionStringBuilder(value) { MaxPoolSize = PoolSize }.ConnectionString;
+    }
 
     /// <summary>Registers a pooled DbContext factory for a module, bound to its schema.</summary>
     public static IServiceCollection AddModuleDbContext<TContext>(

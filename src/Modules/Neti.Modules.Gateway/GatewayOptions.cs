@@ -23,6 +23,12 @@ internal sealed class GatewayOptions {
     /// <summary>Requests to /mcp each user may make a minute, in bursts up to the same number; 0 turns the limit off.</summary>
     public int RequestsPerMinute { get; set; } = 600;
 
+    /// <summary>Largest request to /mcp, in bytes; a larger one is refused before it is read.</summary>
+    public int MaxRequestBytes { get; set; } = 1024 * 1024;
+
+    /// <summary>Largest answer Neti reads from a server, in bytes; reading stops there and the caller is told the tool ran.</summary>
+    public int MaxResultBytes { get; set; } = 2 * 1024 * 1024;
+
     /// <summary>Display title clients show for the gateway, sent at initialize.</summary>
     public string? Title { get; set; }
 
