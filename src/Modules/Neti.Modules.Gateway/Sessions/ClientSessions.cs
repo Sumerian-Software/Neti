@@ -14,7 +14,9 @@ public sealed partial class ClientSessions {
     private readonly ConcurrentDictionary<McpServer, bool> _lean = new();
     private readonly ILogger _logger;
 
-    internal ClientSessions(ILogger<ClientSessions> logger) => _logger = logger;
+    private readonly ToolChangeStreams _streams;
+
+    internal ClientSessions(ToolChangeStreams streams, ILogger<ClientSessions> logger) => (_streams, _logger) = (streams, logger);
 
     internal async Task RunAsync(HttpContext http, McpServer server, CancellationToken cancellationToken) {
         _sessions[server] = http.User.FindFirst(NetiClaims.Subject)?.Value;
@@ -32,9 +34,11 @@ public sealed partial class ClientSessions {
     /// <summary>Whether the session was opened on the lean endpoint.</summary>
     internal bool IsLean(McpServer server) => _lean.ContainsKey(server);
 
-    /// <summary>Sends tools/list_changed to the sessions of one user, or of everyone when <paramref name="subject"/> is null.</summary>
-    internal Task ToolsChangedAsync(string? subject) =>
-        Task.WhenAll(_sessions.Where(s => (subject is null || s.Value == subject) && !_lean.ContainsKey(s.Key)).Select(s => NotifyAsync(s.Key)));
+    /// <summary>Sends tools/list_changed to the sessions and streams of one user, or of everyone when <paramref name="subject"/> is null.</summary>
+    internal Task ToolsChangedAsync(string? subject) {
+        _streams.ToolsChanged(subject);
+        return Task.WhenAll(_sessions.Where(s => (subject is null || s.Value == subject) && !_lean.ContainsKey(s.Key)).Select(s => NotifyAsync(s.Key)));
+    }
 
     private async Task NotifyAsync(McpServer server) {
         using var timeout = new CancellationTokenSource(NotifyTimeout);

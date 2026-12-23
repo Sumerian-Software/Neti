@@ -15,6 +15,9 @@ public sealed record RevokePersonSessions(string Subject, string ActorSubject, s
 /// <summary>Whether a browser sign-in made at this time (Unix seconds) still counts. Replies <see cref="SignInCurrent"/>.</summary>
 public sealed record IsSignInCurrent(string Subject, long SignedInAt);
 
+/// <summary>Whether a person's AI client sign-in still holds tokens that work. Replies <see cref="SignInCurrent"/>.</summary>
+public sealed record IsClientSignInCurrent(string Subject, string SignInId);
+
 /// <summary>Whether the sign-in still counts.</summary>
 public sealed record SignInCurrent(bool Current);
 

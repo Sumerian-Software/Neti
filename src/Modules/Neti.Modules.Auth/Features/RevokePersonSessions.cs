@@ -26,6 +26,16 @@ public static class IsSignInCurrentHandler {
     }
 }
 
+/// <summary>Answers whether an AI client sign-in still counts, or ended or was revoked.</summary>
+public static class IsClientSignInCurrentHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<SignInCurrent> Handle(IsClientSignInCurrent query, ITokenStore store, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(store);
+        return new((await store.FamiliesOfAsync(query.Subject, cancellationToken).ConfigureAwait(false)).Contains(query.SignInId, StringComparer.Ordinal));
+    }
+}
+
 /// <summary>Counts a person's active sessions.</summary>
 public static class CountPersonSessionsHandler {
     /// <summary>Wolverine handler.</summary>

@@ -17,6 +17,9 @@ public static class NetiClaims {
     /// <summary>The role of a signed-in administrator.</summary>
     public const string AdminRole = "admin";
 
+    /// <summary>The AI client sign-in the token descends from.</summary>
+    public const string SignIn = "sid";
+
     /// <summary>One granted scope per claim.</summary>
     public const string Scope = "scope";
 

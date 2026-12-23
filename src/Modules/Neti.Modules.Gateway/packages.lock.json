@@ -146,11 +146,16 @@
           "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
+      "neti.modules.auth.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
+      },
       "neti.modules.connections.contracts": {
         "type": "Project",
         "dependencies": {
-          "Neti.Abstractions": "[0.0.0-dev, )",
-          "Neti.Modules.Registry.Contracts": "[0.0.0-dev, )"
+          "Neti.Abstractions": "[0.0.0-dev, )"
         }
       },
       "neti.modules.gateway.contracts": {

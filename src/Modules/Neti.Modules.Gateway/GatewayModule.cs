@@ -31,7 +31,7 @@ public sealed class GatewayModule : INetiModule {
         services.AddOptions<GatewayOptions>()
             .Bind(configuration.GetSection(GatewayOptions.Section))
             .Validate(o => o.ToolListCacheDuration > TimeSpan.Zero && o.BackendRefreshInterval > TimeSpan.Zero
-                && o.UserSessionIdleTimeout > TimeSpan.Zero && o.ToolCallTimeout > TimeSpan.Zero && o.RequestsPerMinute >= 0
+                && o.UserSessionIdleTimeout > TimeSpan.Zero && o.ToolCallTimeout > TimeSpan.Zero && o.StreamKeepAliveInterval > TimeSpan.Zero && o.RequestsPerMinute >= 0
                 && o.Title is not { Length: > 80 } && o.Instructions is not { Length: > 1500 },
                 $"{GatewayOptions.Section}: durations must be positive, RequestsPerMinute 0 or more, Title at most 80 and Instructions at most 1500 characters")
             .ValidateOnStart();
@@ -61,7 +61,15 @@ public sealed class GatewayModule : INetiModule {
             sp.GetRequiredService<BackendHealth>()));
 
         services.AddHttpContextAccessor();
-        services.AddSingleton(sp => new ClientSessions(sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ClientSessions>>()));
+        services.AddSingleton<SignInsClient>();
+        services.AddSingleton(sp => new ToolChangeStreams(
+            sp.GetRequiredService<SignInsClient>(),
+            sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GatewayOptions>>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ToolChangeStreams>>()));
+        services.AddSingleton(sp => new ClientSessions(sp.GetRequiredService<ToolChangeStreams>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ClientSessions>>()));
         // Clients on protocol 2025-11-25 and earlier (Claude Desktop among them) only learn of new tools through a session.
 #pragma warning disable MCP9006, MCPEXP002
         services.AddOptions<HttpServerTransportOptions>().Configure<IServiceProvider>((o, sp) => {
@@ -112,6 +120,10 @@ public sealed class GatewayModule : INetiModule {
                         ToolCallAudit.Deny(ToolCallAudit.UnknownTool);
                         return ConnectTools.Error($"Unknown tool \"{request.Name}\".");
                 }
+            })
+            .WithSubscriptionsListenHandler((context, ct) => {
+                var http = Service<IHttpContextAccessor>(context.Services).HttpContext ?? throw new InvalidOperationException("No HTTP request.");
+                return Service<ToolChangeStreams>(context.Services).ListenAsync(context, http, LeanTools.IsLeanPath(http.Request.Path), ct);
             })
             .WithRequestFilters(filters => filters.AddCallToolFilter(ToolCallAudit.Filter));
     }
