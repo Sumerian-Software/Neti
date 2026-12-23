@@ -15,6 +15,21 @@ public static class ConnectionsQueryHandler {
     }
 
     /// <summary>Wolverine handler.</summary>
+    public static async Task<ServerAccess> Handle(GetServerAccess query, IServerTokens tokens, RegistryServers servers, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(tokens);
+        ArgumentNullException.ThrowIfNull(servers);
+        var server = await servers.GetAsync(query.ServerId, cancellationToken).ConfigureAwait(false);
+        if (server.Version != query.Version) {
+            servers.Invalidate();
+            server = await servers.GetAsync(query.ServerId, cancellationToken).ConfigureAwait(false);
+        }
+        return server.Version == query.Version
+            ? await tokens.GetAccessAsync(server, query.Rejected, cancellationToken).ConfigureAwait(false)
+            : new ServerAccess(null, "The server's settings just changed.");
+    }
+
+    /// <summary>Wolverine handler.</summary>
     public static async Task<ConnectLink> Handle(GetConnectLink query, IUserConnections connections, RegistryServers servers, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(connections);

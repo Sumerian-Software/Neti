@@ -24,6 +24,9 @@ internal static class ServerRules {
             }
             return null;
         }
+        if (auth.Mode == McpAuthMode.ClientCredentials) {
+            return InvalidClientCredentials(auth, protector);
+        }
         if (auth.Mode != McpAuthMode.OAuth) {
             return null;
         }
@@ -47,8 +50,37 @@ internal static class ServerRules {
         return null;
     }
 
+    private static string? InvalidClientCredentials(McpServerAuthSettings auth, ISecretProtector protector) {
+        if (Blank(auth.TokenEndpoint) is not { Length: <= 2048 } tokenEndpoint || !McpServerNames.IsAllowedTokenEndpoint(tokenEndpoint)) {
+            return "The token URL must be an https URL (http only on loopback).";
+        }
+        if (Blank(auth.ClientId) is not { Length: <= 2048 }) {
+            return "Enter the client id, up to 2048 characters.";
+        }
+        if (auth.Scopes?.Trim() is { Length: > 1024 } || auth.Audience?.Trim() is { Length: > 2048 }) {
+            return "Scopes or audience are too long.";
+        }
+        if (!string.IsNullOrEmpty(auth.ClientSecret)) {
+            if (!McpServerNames.IsAllowedApiKey(auth.ClientSecret)) {
+                return "The client secret must be 1-4096 printable characters on one line.";
+            }
+            if (!protector.IsAvailable) {
+                return "Storing a client secret needs Neti:Secrets:Keys to be configured.";
+            }
+        }
+        return null;
+    }
+
     /// <summary>Applies the settings, or says why not. A stored key never follows the server to another origin.</summary>
     public static string? ApplyAuth(McpServerRecord record, McpServerAuthSettings auth, ISecretProtector protector, bool urlChanged) {
+        if (auth.Mode == McpAuthMode.ClientCredentials && string.IsNullOrEmpty(auth.ClientSecret)) {
+            if (record.AuthMode != AuthModes.ClientCredentials || record.OAuthClientSecret is null) {
+                return "Enter the client secret.";
+            }
+            if (urlChanged || record.OAuthClientId != Blank(auth.ClientId) || record.OAuthTokenEndpoint != Blank(auth.TokenEndpoint)) {
+                return "The server's address, token URL or client id changed: enter the client secret again.";
+            }
+        }
         if (auth.Mode == McpAuthMode.ApiKey) {
             if (auth.ApiKey is null && (record.ApiKey is null || urlChanged)) {
                 return record.ApiKey is null ? "Enter the API key." : "The server's address changed: enter the API key again.";
@@ -62,6 +94,19 @@ internal static class ServerRules {
             record.ApiKey = null;
         }
         record.AuthMode = AuthModes.From(auth.Mode);
+        if (auth.Mode == McpAuthMode.ClientCredentials) {
+            record.OAuthIssuer = null;
+            record.OAuthClientId = Blank(auth.ClientId);
+            record.OAuthScopes = Blank(auth.Scopes);
+            record.OAuthTokenEndpoint = Blank(auth.TokenEndpoint);
+            record.OAuthAudience = Blank(auth.Audience);
+            if (!string.IsNullOrEmpty(auth.ClientSecret)) {
+                record.OAuthClientSecret = protector.Protect(auth.ClientSecret, SecretContext(record.Id));
+            }
+            return null;
+        }
+        record.OAuthTokenEndpoint = null;
+        record.OAuthAudience = null;
         if (auth.Mode != McpAuthMode.OAuth) {
             record.OAuthIssuer = null;
             record.OAuthClientId = null;

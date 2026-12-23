@@ -62,6 +62,8 @@
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">OAuth, per user</MudChip>
                 } else if (context.Auth.Mode == McpAuthMode.ApiKey) {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">API key</MudChip>
+                } else if (context.Auth.Mode == McpAuthMode.ClientCredentials) {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Client id and secret</MudChip>
                 } else {
                     <MudText Typo="Typo.body2">None</MudText>
                 }

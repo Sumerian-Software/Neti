@@ -76,7 +76,7 @@ After the arguments are scanned, Neti assesses the call's risk. Depending on the
 
 ## Forwarding and timeouts
 
-Neti keeps sessions with backend servers on each node: one shared session for servers with no credentials or an API key, and one per person for servers that act as the user ([servers.md](servers.md#authentication-modes)).
+Neti keeps sessions with backend servers on each node: one shared session for servers with no credentials, an API key or a client id and secret, and one per person for servers that act as the user ([servers.md](servers.md#authentication-modes)).
 
 A call with no answer within `Neti:Gateway:ToolCallTimeout` (5 minutes) is abandoned. The AI is told the server didn't answer in time and that **the outcome is unknown**: the tool may have finished, partly run or still be running, so it should check the effect before repeating a tool that changes anything. It is told the same when the connection is lost after the call was sent. Neti says a tool **was not run** only when the call can't have reached it.
 

@@ -33,7 +33,7 @@ Events never carry secrets or raw tool arguments. Approval events do quote their
 | `access.` | Roles, groups, owners and who may use which server and tool | `access.role.changed`, `access.server.groups`, `access.tool.override`, `access.person_revoked` |
 | `registry.` | MCP servers added, changed or removed | `registry.server.created`, `registry.server.updated` |
 | `gateway.` | Gateway operations | `gateway.server.reconnect` |
-| `connections.` | People's accounts at backend servers | `connections.connected`, `connections.refresh.failed`, `connections.disconnected` |
+| `connections.` | People's accounts at backend servers, and Neti's own sign-in to them | `connections.connected`, `connections.refresh.failed`, `connections.server_token.failed`, `connections.disconnected` |
 | `approval.` | Requests, decisions, policy and notifications | `approval.requested`, `approval.approved`, `approval.used`; see [Approvals](approvals.md#audit-events) |
 | `promptsecurity.` | Detections, triage and settings | `promptsecurity.detection`, `promptsecurity.mode.changed`; see [Prompt security](prompt-security.md#audit-events) |
 | `audit.` | The audit trail itself | `audit.downloaded`, `audit.purged`, `audit.destination.created` |

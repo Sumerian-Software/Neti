@@ -68,6 +68,7 @@ public sealed class ConnectionsModule : INetiModule {
         services.AddSingleton(sp => new PersonConnections(sp.GetRequiredService<ConnectionsStore>(), sp.GetRequiredService<UpstreamClients>(),
             sp.GetRequiredService<UpstreamTokens>(), sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<UserTokenCache>()));
         services.AddSingleton<UserConnections>();
+        services.AddSingleton<IServerTokens, ServerTokens>();
         services.AddSingleton<IUserConnections>(sp => sp.GetRequiredService<UserConnections>());
     }
 

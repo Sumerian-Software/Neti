@@ -16,7 +16,7 @@ partial class RegistryDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217040951_Messaging";
+    public override string LastMigrationId => "20261223160836_ClientCredentialsAuth";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -72,6 +72,11 @@ partial class RegistryDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(32)")
                     .HasColumnName("name");
 
+                b.Property<string>("OAuthAudience")
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)")
+                    .HasColumnName("oauth_audience");
+
                 b.Property<string>("OAuthClientId")
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)")
@@ -90,6 +95,11 @@ partial class RegistryDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1024)
                     .HasColumnType("character varying(1024)")
                     .HasColumnName("oauth_scopes");
+
+                b.Property<string>("OAuthTokenEndpoint")
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)")
+                    .HasColumnName("oauth_token_endpoint");
 
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")

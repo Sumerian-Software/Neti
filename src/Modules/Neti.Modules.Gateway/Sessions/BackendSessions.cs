@@ -128,7 +128,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
                     continue;
                 }
                 if (_servers.TryGetValue(info.Name, out var existing) && existing.Shared is not null && existing.Info.Url == info.Url
-                    && existing.Info.Auth.Mode == info.Auth.Mode && (info.Auth.Mode != McpAuthMode.ApiKey || existing.Info.Version == info.Version)) {
+                    && existing.Info.Auth.Mode == info.Auth.Mode && (info.Auth.Mode == McpAuthMode.None || existing.Info.Version == info.Version)) {
                     next[info.Name] = existing with { Info = info };
                 } else if (await SharedBackendAsync(info, cancellationToken).ConfigureAwait(false) is { } backend) {
                     next[info.Name] = new ServerEntry(info, backend);
@@ -152,6 +152,15 @@ public sealed partial class BackendSessions : IAsyncDisposable {
 
     /// <summary>One session for every user: without credentials, or with the server's API key. Null when the key is unreadable.</summary>
     private async Task<Backend?> SharedBackendAsync(McpServerInfo info, CancellationToken cancellationToken) {
+        if (info.Auth.Mode == McpAuthMode.ClientCredentials) {
+#pragma warning disable CA2000 // The backend owns the client and disposes it when retired.
+            return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health,
+                Http(new UserBearerHandler(info.Url, async (rejected, ct) => {
+                    var access = await _connections.GetServerAccessAsync(info, rejected, ct).ConfigureAwait(false);
+                    return access.AccessToken ?? throw new ServerSignInException(access.Error);
+                })));
+#pragma warning restore CA2000
+        }
         if (info.Auth.Mode != McpAuthMode.ApiKey) {
 #pragma warning disable CA2000 // The backend owns the client and disposes it when retired.
             return new Backend(info.Name, info.Url, _options.ToolListCacheDuration, _time, _loggers, _health, Http(new SocketsHttpHandler()));

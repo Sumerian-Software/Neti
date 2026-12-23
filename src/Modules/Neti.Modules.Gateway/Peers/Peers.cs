@@ -34,6 +34,11 @@ public sealed class ConnectionsClient(IWolverineRuntime runtime) {
         await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<UpstreamAccess>(new GetUpstreamAccess(subject, server.Id, rejected), cancellationToken)
             .ConfigureAwait(false);
 
+    /// <summary>The token Neti itself signs in to the server with; <paramref name="rejected"/> is one the server just refused.</summary>
+    public async ValueTask<ServerAccess> GetServerAccessAsync(McpServerInfo server, string? rejected, CancellationToken cancellationToken) =>
+        await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<ServerAccess>(new GetServerAccess(server.Id, server.Version, rejected), cancellationToken)
+            .ConfigureAwait(false);
+
     /// <summary>Where the person connects their account to the server.</summary>
     public async ValueTask<Uri> ConnectUrlAsync(McpServerInfo server, CancellationToken cancellationToken) =>
         (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<ConnectLink>(new GetConnectLink(server.Id), cancellationToken).ConfigureAwait(false)).Url;

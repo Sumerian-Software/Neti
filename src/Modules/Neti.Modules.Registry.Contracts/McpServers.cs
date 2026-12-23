@@ -30,6 +30,9 @@ public enum McpAuthMode {
 
     /// <summary>One key, sent in a header on every call; one connection shared by every user.</summary>
     ApiKey,
+
+    /// <summary>Neti signs in as an application with a client id and secret; one connection shared by every user.</summary>
+    ClientCredentials,
 }
 
 /// <summary>
@@ -39,7 +42,8 @@ public enum McpAuthMode {
 /// <see cref="McpAuthMode.ApiKey"/>, ApiKeyHeader names the header the stored key is sent in.
 /// </summary>
 public sealed record McpServerAuth(
-    McpAuthMode Mode, string? Issuer, string? ClientId, bool HasClientSecret, string? Scopes, string? ApiKeyHeader, bool HasApiKey) {
+    McpAuthMode Mode, string? Issuer, string? ClientId, bool HasClientSecret, string? Scopes, string? ApiKeyHeader, bool HasApiKey,
+    string? TokenEndpoint = null, string? Audience = null) {
     /// <summary>No credentials.</summary>
     public static McpServerAuth None { get; } = new(McpAuthMode.None, null, null, false, null, null, false);
 }
@@ -50,13 +54,14 @@ public sealed record McpServerAuth(
 /// the stored key, which a changed server address does not allow.
 /// </summary>
 public sealed record McpServerAuthSettings(
-    McpAuthMode Mode, string? Issuer, string? ClientId, string? ClientSecret, string? Scopes, string? ApiKeyHeader = null, string? ApiKey = null) {
+    McpAuthMode Mode, string? Issuer, string? ClientId, string? ClientSecret, string? Scopes, string? ApiKeyHeader = null, string? ApiKey = null,
+    string? TokenEndpoint = null, string? Audience = null) {
     /// <summary>No credentials.</summary>
     public static McpServerAuthSettings None { get; } = new(McpAuthMode.None, null, null, null, null);
 
     /// <summary>The current settings, keeping the stored secrets.</summary>
     public static McpServerAuthSettings Keep(McpServerAuth auth) =>
-        new(auth.Mode, auth.Issuer, auth.ClientId, null, auth.Scopes, auth.ApiKeyHeader, null);
+        new(auth.Mode, auth.Issuer, auth.ClientId, null, auth.Scopes, auth.ApiKeyHeader, null, auth.TokenEndpoint, auth.Audience);
 }
 
 /// <summary>Who made a change, for the audit trail.</summary>
@@ -147,6 +152,12 @@ public static class McpServerNames {
         Uri.TryCreate(issuer, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
         && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && string.IsNullOrEmpty(uri.UserInfo);
+
+    /// <summary>A token endpoint: https, or http on loopback, without credentials or a fragment.</summary>
+    public static bool IsAllowedTokenEndpoint(string? endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
+        && string.IsNullOrEmpty(uri.Fragment) && string.IsNullOrEmpty(uri.UserInfo);
 
     /// <summary>Parses text a person typed into an allowed server URL.</summary>
     public static bool TryParseUrl(string? text, out Uri? uri) =>

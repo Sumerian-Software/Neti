@@ -34,6 +34,15 @@ public sealed record UserConnectionChanged(string Subject, Guid ServerId) : IBro
 /// </summary>
 public sealed record GetUpstreamAccess(string Subject, Guid ServerId, string? Rejected);
 
+/// <summary>
+/// The access token Neti signs in to a server with as an application. <c>Version</c> is the server's as the caller knows it;
+/// <c>Rejected</c> is a token the server just refused. Replies <see cref="ServerAccess"/>.
+/// </summary>
+public sealed record GetServerAccess(Guid ServerId, uint Version, string? Rejected);
+
+/// <summary>The token, or why there is none.</summary>
+public sealed record ServerAccess(string? AccessToken, string? Error);
+
 /// <summary>Where a person connects their own account to a server. Replies <see cref="ConnectLink"/>.</summary>
 public sealed record GetConnectLink(Guid ServerId);
 

@@ -60,6 +60,11 @@ internal sealed class UserBearerHandler(Uri server, Func<string?, CancellationTo
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Never leaves the module.")]
 internal sealed class ConnectionRequiredException() : Exception("The user has no usable connection to this server.");
 
+/// <summary>Neti couldn't sign in to the server with its client id and secret.</summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Internal signal.")]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Never leaves the module.")]
+internal sealed class ServerSignInException(string? reason) : Exception($"Neti couldn't sign in to this server: {reason}");
+
 /// <summary>Adds a server's shared API key to every request, only for the server's own origin, never following redirects.</summary>
 #pragma warning disable CA2000 // A DelegatingHandler disposes its inner handler.
 internal sealed class ApiKeyHandler(Uri server, string header, string value)

@@ -25,6 +25,10 @@ internal sealed class ServerForm {
 
     public string? Scopes { get; set; }
 
+    public string? TokenEndpoint { get; set; }
+
+    public string? Audience { get; set; }
+
     public string ApiKeyHeader { get; set; } = "Authorization";
 
     /// <summary>Empty keeps the stored key.</summary>
@@ -35,21 +39,21 @@ internal sealed class ServerForm {
     public Uri ParsedUrl => McpServerNames.TryParseUrl(Address, out var uri) ? uri! : throw new InvalidOperationException("Invalid URL.");
 
     public McpServerAuthSettings Auth => new(
-        AuthMode, Issuer, ClientId, RemoveClientSecret ? "" : string.IsNullOrEmpty(ClientSecret) ? null : ClientSecret, Scopes,
-        ApiKeyHeader, string.IsNullOrEmpty(ApiKey) ? null : ApiKey);
+        AuthMode, Issuer, ClientId, AuthMode == McpAuthMode.OAuth && RemoveClientSecret ? "" : string.IsNullOrEmpty(ClientSecret) ? null : ClientSecret, Scopes,
+        ApiKeyHeader, string.IsNullOrEmpty(ApiKey) ? null : ApiKey, TokenEndpoint, Audience);
 }
 
 /// <summary>A new server's form as kept while the person signs in again, without its key or client secret.</summary>
 internal sealed record ServerDraft(
     string Name, string? DisplayName, string Address, McpAuthMode AuthMode, string? Issuer, string? ClientId, string? Scopes, string ApiKeyHeader,
-    bool SecretDropped) {
+    string? TokenEndpoint, string? Audience, bool SecretDropped) {
     public static ServerDraft From(ServerForm form) => new(
-        form.Name, form.DisplayName, form.Address, form.AuthMode, form.Issuer, form.ClientId, form.Scopes, form.ApiKeyHeader,
+        form.Name, form.DisplayName, form.Address, form.AuthMode, form.Issuer, form.ClientId, form.Scopes, form.ApiKeyHeader, form.TokenEndpoint, form.Audience,
         (form.AuthMode == McpAuthMode.ApiKey && !string.IsNullOrEmpty(form.ApiKey))
-        || (form.AuthMode == McpAuthMode.OAuth && !string.IsNullOrEmpty(form.ClientSecret)));
+        || (form.AuthMode is McpAuthMode.OAuth or McpAuthMode.ClientCredentials && !string.IsNullOrEmpty(form.ClientSecret)));
 
     public ServerForm ToForm() => new() {
         Name = Name, DisplayName = DisplayName, Address = Address, AuthMode = AuthMode, Issuer = Issuer, ClientId = ClientId, Scopes = Scopes,
-        ApiKeyHeader = ApiKeyHeader,
+        ApiKeyHeader = ApiKeyHeader, TokenEndpoint = TokenEndpoint, Audience = Audience,
     };
 }
