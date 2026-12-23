@@ -44,6 +44,7 @@
                            HelperText="@AuthHelp">
                     <MudSelectItem Value="McpAuthMode.None">None (shared)</MudSelectItem>
                     <MudSelectItem Value="McpAuthMode.ApiKey">API key (shared)</MudSelectItem>
+                    <MudSelectItem Value="McpAuthMode.ClientCredentials">Client id and secret (shared)</MudSelectItem>
                     <MudSelectItem Value="McpAuthMode.OAuth">OAuth, per user</MudSelectItem>
                 </MudSelect>
                 @if (_model.AuthMode == McpAuthMode.ApiKey) {
@@ -53,6 +54,20 @@
                     <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.ApiKey" Label="Header value" InputType="InputType.Password" MaxLength="4096"
                                   HelperText="@(_model.HasApiKey ? "A key is stored. Leave blank to keep it; re-enter it if the URL's host changes." : "The full value, e.g. Bearer sk_123 for Authorization, or just the key.")"
                                   Validation="new Func<string?, string?>(ValidateApiKey)" />
+                }
+                @if (_model.AuthMode == McpAuthMode.ClientCredentials) {
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.TokenEndpoint" Label="Token URL" MaxLength="2048"
+                                  HelperText="Where Neti exchanges the client id and secret for an access token, e.g. https://login.example.com/oauth2/token"
+                                  Validation="new Func<string?, string?>(ValidateTokenEndpoint)" />
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.ClientId" Label="Client id" MaxLength="2048"
+                                  Validation="new Func<string?, string?>(ValidateServerClientId)" />
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.ClientSecret" Label="Client secret" InputType="InputType.Password" MaxLength="4096"
+                                  HelperText="@(KeepsServerSecret ? "A secret is stored. Leave blank to keep it; re-enter it if the URL's host changes." : null)"
+                                  Validation="new Func<string?, string?>(ValidateServerSecret)" />
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Scopes" Label="Scopes" MaxLength="1024"
+                                  HelperText="Optional, space separated. Microsoft Entra needs <application id URI>/.default." />
+                    <MudTextField Variant="Variant.Outlined" Class="mb-3" @bind-Value="_model.Audience" Label="Audience" MaxLength="2048"
+                                  HelperText="Optional: only if the token endpoint needs to be told which API the token is for. Leave blank for Microsoft Entra." />
                 }
                 @if (_model.AuthMode == McpAuthMode.OAuth) {
                     <MudText Typo="Typo.caption" Class="d-block mb-2">
@@ -124,7 +139,7 @@
     private string Back => From == "access" && Server is not null ? $"/admin/servers/{Uri.EscapeDataString(Server.Name)}" : "/admin/servers";
 
     private string Snapshot => string.Join("\u001f", _model.Name, _model.DisplayName, _model.Address, _model.AuthMode, _model.Issuer, _model.ClientId, _model.ClientSecret,
-        _model.RemoveClientSecret, _model.Scopes, _model.ApiKeyHeader, _model.ApiKey);
+        _model.RemoveClientSecret, _model.Scopes, _model.ApiKeyHeader, _model.ApiKey, _model.TokenEndpoint, _model.Audience);
 
     private bool Changed => _loaded && CanManage && Snapshot != _saved;
 
@@ -169,7 +184,9 @@
                 Address = Server.Url.ToString(),
                 AuthMode = Server.Auth.Mode,
                 ClientId = Server.Auth.ClientId,
-                HasClientSecret = Server.Auth.HasClientSecret,
+                HasClientSecret = Server.Auth.Mode == McpAuthMode.OAuth && Server.Auth.HasClientSecret,
+                TokenEndpoint = Server.Auth.TokenEndpoint,
+                Audience = Server.Auth.Audience,
                 Scopes = Server.Auth.Scopes,
                 Issuer = Server.Auth.Issuer,
                 ApiKeyHeader = Server.Auth.ApiKeyHeader ?? "Authorization",
@@ -198,6 +215,7 @@
     private string AuthHelp => _model.AuthMode switch {
         McpAuthMode.OAuth => "Each user connects their own account on the server's sign-in; calls run as them.",
         McpAuthMode.ApiKey => "One key sent with every call; one connection shared by every user, who all act as the key's owner.",
+        McpAuthMode.ClientCredentials => "Neti signs in as an application; one connection shared by every user, who all act as that application.",
         _ => "No credentials; one connection shared by every user.",
     };
 
@@ -208,6 +226,19 @@
         string.IsNullOrEmpty(key)
             ? _model.HasApiKey ? null : "Required."
             : McpServerNames.IsAllowedApiKey(key) ? null : "1-4096 printable characters on one line.";
+
+    private bool KeepsServerSecret => Server?.Auth is { Mode: McpAuthMode.ClientCredentials, HasClientSecret: true } stored
+        && stored.ClientId == _model.ClientId?.Trim() && stored.TokenEndpoint == _model.TokenEndpoint?.Trim();
+
+    private static string? ValidateTokenEndpoint(string? url) =>
+        McpServerNames.IsAllowedTokenEndpoint(url?.Trim()) ? null : "An https URL (http only on loopback).";
+
+    private static string? ValidateServerClientId(string? clientId) => string.IsNullOrWhiteSpace(clientId) ? "Required." : null;
+
+    private string? ValidateServerSecret(string? secret) =>
+        string.IsNullOrEmpty(secret)
+            ? KeepsServerSecret ? null : "Required."
+            : McpServerNames.IsAllowedApiKey(secret) ? null : "1-4096 printable characters on one line.";
 
     private string? ValidateIssuer(string? issuer) =>
         string.IsNullOrWhiteSpace(issuer)

@@ -1,6 +1,6 @@
 # MCP servers
 
-Neti sits in front of the MCP servers your technicians use, such as a PSA, an RMM or a Microsoft 365 management server like CIPP, and offers their tools through one endpoint. This page covers registering a server, the three ways Neti can authenticate to it, how per-user OAuth connections work, server health, and what clients see when a server or its tools change. Who may use a server, and which of its tools are offered, is covered in [access.md](access.md).
+Neti sits in front of the MCP servers your technicians use, such as a PSA, an RMM or a Microsoft 365 management server like CIPP, and offers their tools through one endpoint. This page covers registering a server, the four ways Neti can authenticate to it, how per-user OAuth connections work, server health, and what clients see when a server or its tools change. Who may use a server, and which of its tools are offered, is covered in [access.md](access.md).
 
 ## Registering a server
 
@@ -31,6 +31,7 @@ Neti offers each server's tools as `<server>__<tool>`, for example `psa__create_
 |---|---|---|
 | **None (shared)** | Neti, with no credentials | One session shared by every user |
 | **API key (shared)** | The key's owner, for every user | One session shared by every user |
+| **Client id and secret (shared)** | One application, for every user | One session shared by every user |
 | **OAuth, per user** | Each person, with their own account at the server | One session per person |
 
 ### None (shared)
@@ -45,6 +46,19 @@ Neti sends one key in a header on every call. Everyone who can use the server ac
 - **Header value**: the full value, for example `Bearer sk_123` for `Authorization`, or just the key for `X-API-Key`. Up to 4096 printable characters on one line.
 
 The key is encrypted with `Neti:Secrets:Keys`, which must be set to store one, and is never shown again; leave the field blank when editing to keep it. Neti sends it only to the server's own origin and never follows redirects. If you change the URL to another origin (scheme, host or port), Neti asks for the key again, so a stored key never follows a server to a new address.
+
+### Client id and secret (shared)
+
+For servers that accept an application's own access token (the OAuth client credentials grant). Neti exchanges a client id and secret for a token at the token URL and sends the token with every call. No one signs in at the server, and everyone who can use the server acts as that application, so give it no more rights than those people need and limit the server to them. People still sign in to Neti, and the audit trail records who made each call.
+
+- **Token URL**: the authorization server's token endpoint, https (or http on loopback), for example `https://login.microsoftonline.com/<tenant id>/oauth2/v2.0/token`. You choose this address, so Neti reaches it at a private address too, and `Neti:Connections:AllowedAuthorizationServers` doesn't apply to it.
+- **Client id** and **Client secret**: the application's credentials. Neti sends them in the `Authorization` header (`client_secret_basic`), or in the form (`client_secret_post`) when the authorization server refuses that.
+- **Scopes**: optional, space separated. Microsoft Entra needs `<application id URI>/.default`.
+- **Audience**: optional, for authorization servers that need to be told which API the token is for. Sent as both `audience` and `resource`. Leave it blank for Microsoft Entra.
+
+The secret is encrypted with `Neti:Secrets:Keys`, which must be set to store one, and is never shown again; leave the field blank when editing to keep it. Neti asks for it again if you change the token URL, the client id or the server's origin (scheme, host or port).
+
+Each node keeps its token in memory only. It requests a new one shortly before the token expires (`Neti:Connections:RefreshAhead`) or when the server answers 401. If the token endpoint refuses or can't be reached, the server's tools are unavailable, calls are answered as not run, and the reason is audited as `connections.server_token.failed`, at most once a minute for each server, reason and node.
 
 ### OAuth, per user
 
@@ -159,7 +173,7 @@ Some clients don't act on `list_changed`. Claude Desktop connecting through `mcp
 | `Neti:Connections:FlowLifetime` | `00:10:00` | How long a person has to finish signing in at the server |
 | `Neti:Connections:HttpTimeout` | `00:00:15` | Timeout of each call to an authorization server |
 | `Neti:Connections:DiscoveryCacheDuration` | `01:00:00` | How long a server's discovered authorization server is reused |
-| `Neti:Connections:RefreshAhead` | `00:01:00` | How close to expiry an access token is refreshed before use |
+| `Neti:Connections:RefreshAhead` | `00:01:00` | How close to expiry an access token is replaced before use |
 | `Neti:Gateway:UserSessionIdleTimeout` | `00:10:00` | When an unused per-user session is closed |
 | `Neti:Gateway:ToolListCacheDuration` | `00:00:30` | How long a server's tool list is reused |
 | `Neti:Gateway:BackendRefreshInterval` | `00:01:00` | How often each node reloads the server list even without a change notice |

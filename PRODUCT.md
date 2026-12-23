@@ -38,7 +38,7 @@ Self-hosted and open source: each MSP runs its own Neti in front of its own tool
   - OAuth 2 authorization server for MCP clients: static clients, dynamic registration and client metadata documents.
   - Sign-in through any OIDC provider, with providers configured or added in the admin UI (Entra, Google Workspace and generic OIDC presets).
   - A guided first-time setup, gated by a one-time code from the log.
-  - A registry of backend MCP servers with no auth, a shared API key, or per-user OAuth.
+  - A registry of backend MCP servers with no auth, a shared API key, a shared client id and secret, or per-user OAuth.
   - Per-technician connections with encrypted, refreshed tokens.
   - A gateway that merges tools as `<server>__<tool>`, applies access groups and per-tool policy, and notifies clients when their tools change.
   - Prompt security that scans arguments, results and tool descriptions in Monitor or Enforce mode.

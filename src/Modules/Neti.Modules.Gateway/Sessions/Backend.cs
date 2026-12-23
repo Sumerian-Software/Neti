@@ -174,7 +174,7 @@ internal sealed partial class Backend(
     /// <summary>Whether the failure shows the request was turned away or never sent, so the tool can't have run.</summary>
     private static bool NeverRan(Exception error) {
         for (var cause = error; cause is not null; cause = cause.InnerException) {
-            if (cause is ConnectionRequiredException) {
+            if (cause is ConnectionRequiredException or ServerSignInException) {
                 return true;
             }
             if (cause is HttpRequestException http) {

@@ -643,6 +643,7 @@
     private static string AuthLabel(McpAuthMode mode) => mode switch {
         McpAuthMode.OAuth => "OAuth, per user",
         McpAuthMode.ApiKey => "API key, shared",
+        McpAuthMode.ClientCredentials => "Client id and secret, shared",
         _ => "No authentication",
     };
 

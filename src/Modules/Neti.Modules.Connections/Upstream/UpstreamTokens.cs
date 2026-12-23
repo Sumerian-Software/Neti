@@ -40,11 +40,12 @@ internal sealed class UpstreamTokenException(string error, string? description)
 
 internal sealed class UpstreamTokens(UpstreamHttp http) {
     public async Task<UpstreamTokenResponse> RequestAsync(
-        Uri tokenEndpoint, UpstreamClient client, IDictionary<string, string> parameters, CancellationToken cancellationToken) {
+        Uri tokenEndpoint, UpstreamClient client, IDictionary<string, string> parameters, CancellationToken cancellationToken,
+        bool chosenByAdministrator = false) {
         using var request = new HttpRequestMessage(HttpMethod.Post, tokenEndpoint) { Content = Form(client, parameters) };
         Authenticate(request, client);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        using var response = await http.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using var response = await (chosenByAdministrator ? http.BackendClient : http.Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         var body = await http.ReadJsonAsync(response, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) {
             if (body is { } error && UpstreamHttp.String(error, "error") is { } code) {
