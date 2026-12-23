@@ -139,7 +139,7 @@ Every tool call writes one `mcp.tool.call` event with:
 | Duration | How long Neti spent on the call |
 | Client address | The address of the request, after trusted proxy headers; for hosted connectors, the vendor's servers |
 
-Calls held for approval are recorded as `Denied` with `approval_pending`, `approval_cancelled` or `approval_withdrawn`, also when the client is sent a link to confirm as a URL elicitation; the dashboard leaves these holds out of its refused-call count. Other approval outcomes (`approval_denied`, `approval_revoked`, `approval_expired`, `approval_refused`, `approval_unusable`) are recorded the same way. Prompt security detections and approval decisions have their own events. [audit.md](audit.md) covers searching, downloading and exporting them.
+Calls held for approval are recorded as `Denied` with `approval_pending`, `approval_cancelled` or `approval_withdrawn`, also when the client is sent a link to confirm as a URL elicitation. A client on the stateless 2026-07-28 revision repeats the call with the person's answer, so a confirmed call has two entries: `approval_pending`, then the call itself. The dashboard leaves these holds out of its refused-call count. Other approval outcomes (`approval_denied`, `approval_revoked`, `approval_expired`, `approval_refused`, `approval_unusable`) are recorded the same way. Prompt security detections and approval decisions have their own events. [audit.md](audit.md) covers searching, downloading and exporting them.
 
 ## Settings
 

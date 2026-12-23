@@ -24,7 +24,8 @@ internal static class ApprovalGate {
     /// <summary>Null when the call may run now; otherwise the answer to send instead of running it.</summary>
     public static async Task<CallToolResult?> CheckAsync(
         ApprovalsClient approvals, ApprovalWaiters waiters, AccessRules policy, McpServerInfo info, Backend backend, CallToolRequestParams forwarded,
-        string requested, ClaimsPrincipal? user, string? clientName, McpServer client, ProgressToken? progress, CancellationToken cancellationToken) {
+        CallToolRequestParams request, ClaimsPrincipal? user, string? clientName, McpServer client, CancellationToken cancellationToken) {
+        var requested = request.Name;
         var subject = user?.FindFirst(NetiClaims.Subject)?.Value;
         var hints = await HintsAsync(policy, info, backend, forwarded.Name, cancellationToken).ConfigureAwait(false);
         var arguments = JsonSerializer.Serialize(forwarded.Arguments ?? new Dictionary<string, JsonElement>());
@@ -38,12 +39,12 @@ internal static class ApprovalGate {
                 }
                 return null;
             case ToolCallVerdict.Confirm when check.ApprovalId is { } id && subject is not null:
-                return await ConfirmAsync(approvals, client, id, subject, requested, why, Summary(arguments), check.Link!, cancellationToken).ConfigureAwait(false);
+                return await ConfirmAsync(approvals, client, request, id, subject, why, Summary(arguments), check.Link!, cancellationToken).ConfigureAwait(false);
             case ToolCallVerdict.AwaitApproval when check.ApprovalId is { } id:
-                if (check.AskReason && subject is not null) {
-                    await AskReasonAsync(approvals, client, id, subject, requested, why, cancellationToken).ConfigureAwait(false);
+                if (subject is not null) {
+                    await AskReasonAsync(approvals, request, check.AskReason, id, subject, why).ConfigureAwait(false);
                 }
-                return await AwaitAsync(approvals, waiters, client, id, requested, why, check, progress, cancellationToken).ConfigureAwait(false);
+                return await AwaitAsync(approvals, waiters, client, id, requested, why, check, request.ProgressToken, cancellationToken).ConfigureAwait(false);
             default:
                 ToolCallAudit.Deny(check.ApprovalId is null ? "approval_refused" : "approval_denied");
                 return ConnectTools.Error($"\"{requested}\" was not run: {check.Link ?? "it needs approval"}. "
@@ -52,10 +53,12 @@ internal static class ApprovalGate {
     }
 
     private static async Task<CallToolResult?> ConfirmAsync(
-        ApprovalsClient approvals, McpServer client, Guid id, string subject, string requested, string why, string summary, string link, CancellationToken ct) {
-        var elicitation = client.ClientCapabilities?.Elicitation;
-        if (elicitation is not null && (elicitation.Form is not null || elicitation.Url is null)) {
-            var answer = await client.ElicitAsync(new ElicitRequestParams {
+        ApprovalsClient approvals, McpServer client, CallToolRequestParams request, Guid id, string subject, string why, string summary, string link,
+        CancellationToken ct) {
+        var requested = request.Name;
+        if (CanAskForm(client)) {
+            var question = $"confirm-{id:N}";
+            var answer = Answer(request, question) ?? throw Ask(question, new ElicitRequestParams {
                 Message = $"Neti needs you to confirm \"{requested}\" before it runs, because {why}.\n\n"
                     + $"Summary of the arguments (the full arguments are at {link}):\n{summary}\n\n"
                     + "Accept to run it once with exactly those arguments; decline to cancel it.",
@@ -66,7 +69,7 @@ internal static class ApprovalGate {
                         },
                     },
                 },
-            }, ct).ConfigureAwait(false);
+            });
             if (answer.Action == "decline" || (answer.IsAccepted && answer.Content?.TryGetValue("confirm", out var choice) == true && choice.ValueKind == JsonValueKind.False)) {
                 await approvals.ConfirmAsync(id, subject, false, ct).ConfigureAwait(false);
                 ToolCallAudit.Deny("approval_cancelled");
@@ -81,7 +84,7 @@ internal static class ApprovalGate {
             return await UseAsync(approvals, id, requested, ct).ConfigureAwait(false);
         }
         ToolCallAudit.Deny("approval_pending");
-        if (elicitation?.Url is not null) {
+        if (client.ClientCapabilities?.Elicitation?.Url is not null) {
             throw new UrlElicitationRequiredException($"Confirm \"{requested}\" in Neti, then run it again.", [
                 new ElicitRequestParams {
                     Mode = "url",
@@ -96,31 +99,45 @@ internal static class ApprovalGate {
     }
 
     private static bool CanAskForm(McpServer client) =>
-        client.ClientCapabilities?.Elicitation is { } elicitation && (elicitation.Form is not null || elicitation.Url is null);
+        client.IsMrtrSupported && client.ClientCapabilities?.Elicitation is { } elicitation && (elicitation.Form is not null || elicitation.Url is null);
+
+    /// <summary>Ends this attempt with a question; the client puts it to the person and repeats the call with their answer.</summary>
+    private static InputRequiredException Ask(string question, ElicitRequestParams form) {
+        ToolCallAudit.Deny("approval_pending");
+        return new InputRequiredException(new Dictionary<string, InputRequest> { [question] = InputRequest.ForElicitation(form) });
+    }
+
+    private static ElicitResult? Answer(CallToolRequestParams request, string question) {
+        if (request.InputResponses?.TryGetValue(question, out var response) != true) {
+            return null;
+        }
+        try {
+            return response!.Deserialize(InputResponse.ElicitResultJsonTypeInfo);
+        } catch (JsonException) {
+            return null;
+        }
+    }
 
     private static async Task AskReasonAsync(
-        ApprovalsClient approvals, McpServer client, Guid id, string subject, string requested, string why, CancellationToken ct) {
-        string? reason = null;
-        using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
-            wait.CancelAfter(TimeSpan.FromSeconds(110));
-            try {
-                var answer = await client.ElicitAsync(new ElicitRequestParams {
-                    Message = $"\"{requested}\" needs an approver's OK because {why}. Tell them why you need it, if you like; they see it with the request.",
-                    RequestedSchema = new ElicitRequestParams.RequestSchema {
-                        Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition> {
-                            ["reason"] = new ElicitRequestParams.StringSchema {
-                                Title = "Why you need it (optional)", Description = "For example the ticket, or who asked for it.", MaxLength = 500,
-                            },
+        ApprovalsClient approvals, CallToolRequestParams request, bool ask, Guid id, string subject, string why) {
+        var question = $"reason-{id:N}";
+        if (Answer(request, question) is not { } answer) {
+            if (!ask) {
+                return;
+            }
+            throw Ask(question, new ElicitRequestParams {
+                Message = $"\"{request.Name}\" needs an approver's OK because {why}. Tell them why you need it, if you like; they see it with the request.",
+                RequestedSchema = new ElicitRequestParams.RequestSchema {
+                    Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition> {
+                        ["reason"] = new ElicitRequestParams.StringSchema {
+                            Title = "Why you need it (optional)", Description = "For example the ticket, or who asked for it.", MaxLength = 500,
                         },
                     },
-                }, wait.Token).ConfigureAwait(false);
-                if (answer.IsAccepted && answer.Content?.TryGetValue("reason", out var value) == true && value.ValueKind == JsonValueKind.String) {
-                    reason = value.GetString();
-                }
-            } catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
-            } catch (McpException) {
-            }
+                },
+            });
         }
+        var reason = answer.IsAccepted && answer.Content?.TryGetValue("reason", out var value) == true && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
         await approvals.SubmitReasonAsync(id, subject, reason, CancellationToken.None).ConfigureAwait(false);
     }
 

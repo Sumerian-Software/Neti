@@ -79,8 +79,7 @@ internal static partial class CallTool {
         }
         forwarded.Arguments = arguments;
 
-        if (await ApprovalGate.CheckAsync(approvals, waiters, policy, info, backend, forwarded, request.Name, user, clientName, client, request.ProgressToken,
-                cancellationToken).ConfigureAwait(false) is { } held) {
+        if (await ApprovalGate.CheckAsync(approvals, waiters, policy, info, backend, forwarded, request, user, clientName, client, cancellationToken).ConfigureAwait(false) is { } held) {
             return held;
         }
 
@@ -229,7 +228,7 @@ internal static class ToolCallAudit {
             } catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
                 reason = "cancelled";
                 throw;
-            } catch (UrlElicitationRequiredException) when (denial.Reason is not null) {
+            } catch (Exception ex) when (ex is UrlElicitationRequiredException or InputRequiredException && denial.Reason is not null) {
                 outcome = AuditOutcome.Denied;
                 reason = denial.Reason;
                 throw;

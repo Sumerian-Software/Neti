@@ -135,8 +135,8 @@ internal static class ApprovalView {
             if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) {
                 return Shorten(document.RootElement.GetRawText());
             }
-            var fields = document.RootElement.EnumerateObject().Where(p => !string.Equals(p.Value.GetString() ?? "", approval.Client, StringComparison.Ordinal)
-                || p.Value.ValueKind != System.Text.Json.JsonValueKind.String).ToList();
+            var fields = document.RootElement.EnumerateObject().Where(p => p.Value.ValueKind != System.Text.Json.JsonValueKind.String
+                || !string.Equals(p.Value.GetString() ?? "", approval.Client, StringComparison.Ordinal)).ToList();
             var list = fields.FirstOrDefault(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.Array);
             if (list.Value.ValueKind == System.Text.Json.JsonValueKind.Array) {
                 return $"{list.Value.GetArrayLength()} items in {list.Name}";
