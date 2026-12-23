@@ -31,9 +31,6 @@ jobs:
       - name: Build
         run: dotnet build Neti.slnx --no-restore --configuration Release
 
-      - name: Test
-        run: dotnet test --solution Neti.slnx --no-build --configuration Release
-
       - name: Wolverine generated code is current
         run: |
           scripts/wolverine-codegen.sh

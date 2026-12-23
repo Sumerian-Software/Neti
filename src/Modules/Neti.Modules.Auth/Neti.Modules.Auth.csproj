@@ -13,7 +13,6 @@
     <ProjectReference Include="../Neti.Modules.Access.Contracts/Neti.Modules.Access.Contracts.csproj" />
     <ProjectReference Include="../Neti.Modules.Auth.Contracts/Neti.Modules.Auth.Contracts.csproj" />
     <Using Include="Neti.Abstractions.Web" />
-    <InternalsVisibleTo Include="Neti.Tests" />
   </ItemGroup>
 
 </Project>
