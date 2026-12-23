@@ -684,6 +684,7 @@
         "dependencies": {
           "MailKit": "[4.18.2, )",
           "Neti.Abstractions": "[0.0.0-dev, )",
+          "Neti.Modules.Access.Contracts": "[0.0.0-dev, )",
           "Neti.Modules.Approvals.Contracts": "[0.0.0-dev, )",
           "Neti.Persistence": "[0.0.0-dev, )",
           "Neti.Web": "[0.0.0-dev, )",

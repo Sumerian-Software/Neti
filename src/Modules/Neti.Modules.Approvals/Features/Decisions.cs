@@ -11,9 +11,10 @@ namespace Neti.Modules.Approvals;
 public static class ConfirmApprovalHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<ApprovalResult> Handle(
-        ConfirmApproval command, ApprovalsStore store, ApprovalPolicy policy, IDbContextOutbox outbox, CancellationToken cancellationToken) {
+        ConfirmApproval command, ApprovalsStore store, ApprovalPolicy policy, ApprovalTiers tiers, IDbContextOutbox outbox, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(tiers);
         var now = store.Time.GetUtcNow();
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
@@ -25,7 +26,8 @@ public static class ConfirmApprovalHandler {
                 return ApprovalResult.Fail(record.State == ApprovalState.Approved ? "That call is already confirmed." : "That request is no longer waiting.");
             }
             var (settings, rules) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
-            if (command.Confirm && CheckToolCallHandler.TierFor(settings, rules.GetValueOrDefault((record.ServerId, record.Tool)), record.Risk) > ApprovalTier.Requester) {
+            if (command.Confirm && await tiers.ForAsync(settings, rules.GetValueOrDefault((record.ServerId, record.Tool)), record.Risk, record.Subject, cancellationToken)
+                    .ConfigureAwait(false) > ApprovalTier.Requester) {
                 return ApprovalResult.Fail("This call now needs someone else's approval. Run it again to ask for one.");
             }
             var state = command.Confirm ? ApprovalState.Approved : ApprovalState.Withdrawn;
@@ -43,7 +45,7 @@ public static class ConfirmApprovalHandler {
                 Actor = record.Subject,
                 ActorName = record.PersonName,
                 Target = $"{record.Server}__{record.Tool}",
-                Reason = $"request {record.Id}",
+                Reason = $"request {record.Id}{(record.Risk == RiskLevel.High ? "; high risk" : "")}",
             })).ConfigureAwait(false);
             return ApprovalResult.Ok();
         }

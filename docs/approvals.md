@@ -91,6 +91,8 @@ The policy sets a tier for Medium and for High risk. Low-risk calls always run u
 | Requester | Requester confirms | The person making the call confirms it, with a button in their AI client or on a confirm page. |
 | SecondPerson | Second person | Someone else with **Approvals: Approve or deny** approves it in the admin. Nobody can approve their own request. |
 
+People with **Approvals: Confirm own high-risk calls**, which includes every owner, are asked to confirm these calls themselves instead. The prompt says the call is high risk, and the confirmation is audited as `approval.confirmed` with "high risk". A tool rule of "Always need a second person" still applies to them. If they lose the permission before confirming, the call needs a second person again.
+
 By default Medium risk is confirmed by the requester and High risk needs a second person. The admin warns you if you set High to ask less than Medium.
 
 ### Tool rules
@@ -102,7 +104,7 @@ A tool rule replaces the assessment for one tool on one server, whatever its arg
 | Follow the assessment | No rule; the risk level and policy decide. Removing a rule returns the tool to this. |
 | Never ask | Calls run without asking, even when they look high impact. They are still audited. |
 | Always ask the requester | Every call asks the person making it to confirm, even a Low or High risk one. |
-| Always need a second person | Every call waits until someone else approves it. |
+| Always need a second person | Every call waits until someone else approves it, whatever the requester's permissions. |
 
 Use "Always need a second person" for tools you never want run on one person's say-so, and "Never ask" sparingly, for tools whose names or arguments mislead the assessment.
 
@@ -357,6 +359,7 @@ Both are read at startup. [security.md](security.md) recommends leaving the firs
 | `approvals.arguments` | Approvals: See call arguments | See the arguments of held calls without deciding them. |
 | `approvals.decide` | Approvals: Approve or deny | Approve, deny and revoke other people's requests (seeing their arguments), allow a tool for one person, and revoke standing approvals for one person. |
 | `approvals.manage` | Approvals: Manage approvals | Change the policy, tool rules and notification channels, allow a tool for everyone, and revoke standing approvals for everyone. |
+| `approvals.confirm.own` | Approvals: Confirm own high-risk calls | Confirm their own calls that would otherwise wait for a second person. It doesn't open the admin interface. |
 
 See [Access](access.md) for roles. Ending a person's approvals when they leave is part of **Revoke all access**; see [Offboarding](security.md#offboarding-and-lost-devices).
 

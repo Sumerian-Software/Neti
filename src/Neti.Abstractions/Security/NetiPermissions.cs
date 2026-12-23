@@ -30,6 +30,7 @@ public static class NetiPermissions {
     public const string ApprovalsDecide = "approvals.decide";
     public const string ApprovalsArguments = "approvals.arguments";
     public const string ApprovalsManage = "approvals.manage";
+    public const string ApprovalsConfirmOwn = "approvals.confirm.own";
 
     /// <summary>The catalog, in display order.</summary>
     /// <summary>How the Roles page names a permission, such as "Approvals: Approve or deny".</summary>
@@ -56,6 +57,7 @@ public static class NetiPermissions {
         new(ApprovalsDecide, "Approvals", "Approve or deny", "Approve or deny other people's high-impact tool calls, seeing their arguments, and always allow a tool for one person."),
         new(ApprovalsArguments, "Approvals", "See call arguments", "See the arguments of held calls without deciding them. They can name customers, accounts and data."),
         new(ApprovalsManage, "Approvals", "Manage approvals", "Change the approval policy, per-tool rules and where approvers are notified, and always allow a tool for everyone."),
+        new(ApprovalsConfirmOwn, "Approvals", "Confirm own high-risk calls", "Confirm their own high-risk tool calls instead of waiting for a second person, except for tools that always need one. Doesn't open the admin interface."),
     ];
 
     /// <summary>Policy name requiring one permission.</summary>

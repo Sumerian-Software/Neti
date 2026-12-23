@@ -24,6 +24,7 @@ public sealed class ApprovalsModule : INetiModule {
         services.AddSingleton(sp => new ApprovalsStore(sp.GetRequiredService<IDbContextFactory<ApprovalsDbContext>>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new ApprovalPolicy(sp.GetRequiredService<IDbContextFactory<ApprovalsDbContext>>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ApprovalLinks>();
+        services.AddSingleton<ApprovalTiers>();
         services.Configure<RateLimiterOptions>(o => o.AddPolicy(ConfirmPage.StatePolicy, http => RateLimitPartition.GetFixedWindowLimiter(
             RateLimitKeys.For(http),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = RateLimitKeys.Limit(http, 30), Window = TimeSpan.FromMinutes(1) })));

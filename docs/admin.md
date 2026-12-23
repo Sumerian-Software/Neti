@@ -19,7 +19,7 @@ Permissions are resolved on every page load and every action, not stored in the 
 
 | Page | Path | Needs | What it's for |
 |---|---|---|---|
-| Dashboard | `/admin` | any permission | What needs attention, setup checklist and security posture (owners) |
+| Dashboard | `/admin` | any permission except `approvals.confirm.own` | What needs attention, setup checklist and security posture (owners) |
 | MCP servers | `/admin/servers` | `servers.read` | Servers, their health and tools; see [servers.md](servers.md) |
 | Prompt security | `/admin/prompt-security` | `security.read` | Modes, rules and detections; see [prompt-security.md](prompt-security.md) |
 | Approvals | `/admin/approvals` | `approvals.read` | Requests, decisions, policy and notification channels; see [approvals.md](approvals.md) |
@@ -99,6 +99,7 @@ Manage roles on the **Roles** page. **Add role** and editing a role need `roles.
 | `approvals.decide` | Approvals | Approve or deny other people's high-impact tool calls, seeing their arguments, and always allow a tool for one person. |
 | `approvals.arguments` | Approvals | See the arguments of held calls without deciding them. |
 | `approvals.manage` | Approvals | Change the approval policy, per-tool rules and notification channels, and always allow a tool for everyone. |
+| `approvals.confirm.own` | Approvals | Confirm their own high-risk tool calls instead of waiting for a second person, except for tools that always need one. It doesn't open the admin interface. |
 
 Anyone with `roles.manage` can grant themselves any permission, so treat it like ownership; the role editor highlights it with a warning.
 
