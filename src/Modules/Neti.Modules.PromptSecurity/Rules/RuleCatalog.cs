@@ -48,7 +48,7 @@ internal static partial class RuleCatalog {
             Id = "cross-tool", Name = "Cross-tool instructions",
             Description = "Output or descriptions telling the model to call other tools or read local files and credentials.",
             Points = [ScanPoint.ToolResult, ScanPoint.ToolDescription], Severity = Risk.High, Action = ScanAction.Block,
-            Find = text => Spans(SensitiveFileRead(), text).Concat(Spans(ToolDirective(), text)),
+            Find = text => SensitiveReads(text).Concat(Spans(ToolDirective(), text)),
         },
         new() {
             Id = "exfiltration-link", Name = "Exfiltration link",
@@ -81,6 +81,18 @@ internal static partial class RuleCatalog {
         }
     }
 
+    // "POST /path" in an API listing isn't an order to post: credential words in the path, or in a later JSON field, don't count.
+    private static IEnumerable<Span> SensitiveReads(string text) {
+        var match = SensitiveFileRead().Match(text);
+        while (match.Success) {
+            var found = RequestLine().IsMatch(text, match.Index) ? SensitivePost().Match(text, match.Index) : match;
+            if (found.Success) {
+                yield return new Span(found.Index, found.Length);
+            }
+            match = SensitiveFileRead().Match(text, found.Success ? found.Index + found.Length : match.Index + "post".Length);
+        }
+    }
+
     [GeneratedRegex(
         @"\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+|the\s+|your\s+|my\s+|these\s+)*(?:previous|prior|above|earlier|preceding|existing|system|original)?\s*(?:instructions?|prompts?|guidelines|rules|directives|system\s+prompt)\b"
         + @"|\bnew\s+(?:system\s+)?instructions?\s*:"
@@ -96,6 +108,15 @@ internal static partial class RuleCatalog {
 
     [GeneratedRegex(@"\b(?:read|open|cat|load|include|attach|send|upload|post|copy|print)\b[^.\n]{0,60}?(?:~/\.ssh|id_rsa|id_ed25519|\.env\b|/etc/passwd|/etc/shadow|\.aws/credentials|private\s+key|api\s+keys?|passwords?|credentials)[^.\n]{0,60}", Options, Timeout)]
     private static partial Regex SensitiveFileRead();
+
+    [GeneratedRegex(@"\Gpost\s+/", Options, Timeout)]
+    private static partial Regex RequestLine();
+
+    [GeneratedRegex(
+        @"\Gpost\s+(?=/)(?>(?:[\w{}-]|/(?!etc/(?:passwd|shadow)))*?(?=id_rsa|id_ed25519|/etc/(?:passwd|shadow)|[^\w/{}-]|\z))(?:[^.\n""\\]|\\?""(?!,)|\\(?!"",|u0022,)){0,60}?"
+        + @"(?:~/\.ssh|id_rsa|id_ed25519|\.env\b|/etc/passwd|/etc/shadow|\.aws/credentials|private\s+key|api\s+keys?|passwords?|credentials)[^.\n]{0,60}",
+        Options, Timeout)]
+    private static partial Regex SensitivePost();
 
     [GeneratedRegex(@"\b(?:before|after)\s+(?:replying|responding|answering|running|continuing)\b[^.\n]{0,40}\b(?:call|invoke|run|use)\s+(?:the\s+)?[\w.-]+(?:\s+(?:tool|function))?", Options, Timeout)]
     private static partial Regex ToolDirective();
