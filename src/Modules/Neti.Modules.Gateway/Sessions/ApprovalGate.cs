@@ -39,7 +39,7 @@ internal static class ApprovalGate {
                 }
                 return null;
             case ToolCallVerdict.Confirm when check.ApprovalId is { } id && subject is not null:
-                return await ConfirmAsync(approvals, client, request, id, subject, why, Summary(arguments), check.Link!, cancellationToken).ConfigureAwait(false);
+                return await ConfirmAsync(approvals, client, request, id, subject, check.Risk, why, Summary(arguments), check.Link!, cancellationToken).ConfigureAwait(false);
             case ToolCallVerdict.AwaitApproval when check.ApprovalId is { } id:
                 if (subject is not null) {
                     await AskReasonAsync(approvals, request, check.AskReason, id, subject, why).ConfigureAwait(false);
@@ -53,13 +53,14 @@ internal static class ApprovalGate {
     }
 
     private static async Task<CallToolResult?> ConfirmAsync(
-        ApprovalsClient approvals, McpServer client, CallToolRequestParams request, Guid id, string subject, string why, string summary, string link,
+        ApprovalsClient approvals, McpServer client, CallToolRequestParams request, Guid id, string subject, RiskLevel risk, string why, string summary, string link,
         CancellationToken ct) {
         var requested = request.Name;
+        var warning = risk == RiskLevel.High ? "High risk. " : "";
         if (CanAskForm(client)) {
             var question = $"confirm-{id:N}";
             var answer = Answer(request, question) ?? throw Ask(question, new ElicitRequestParams {
-                Message = $"Neti needs you to confirm \"{requested}\" before it runs, because {why}.\n\n"
+                Message = $"{warning}Neti needs you to confirm \"{requested}\" before it runs, because {why}.\n\n"
                     + $"Summary of the arguments (the full arguments are at {link}):\n{summary}\n\n"
                     + "Accept to run it once with exactly those arguments; decline to cancel it.",
                 RequestedSchema = new ElicitRequestParams.RequestSchema {
@@ -90,7 +91,7 @@ internal static class ApprovalGate {
                     Mode = "url",
                     ElicitationId = id.ToString("N"),
                     Url = link,
-                    Message = $"Neti needs you to confirm \"{requested}\" because {why}.",
+                    Message = $"{warning}Neti needs you to confirm \"{requested}\" because {why}.",
                 },
             ]);
         }

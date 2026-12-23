@@ -202,7 +202,7 @@ public sealed record PersonPermissions(bool Owner, IReadOnlySet<string> Permissi
     public bool Has(string permission) => Owner || Permissions.Contains(permission);
 
     /// <summary>Whether the person may use the admin interface at all.</summary>
-    public bool Any => Owner || Permissions.Count > 0;
+    public bool Any => Owner || Permissions.Any(p => p != NetiPermissions.ApprovalsConfirmOwn);
 }
 
 /// <summary>The owner rules from configuration.</summary>

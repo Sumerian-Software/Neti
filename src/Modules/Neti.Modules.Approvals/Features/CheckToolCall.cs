@@ -25,9 +25,10 @@ public static class CheckToolCallHandler {
 
     /// <summary>Wolverine handler.</summary>
     public static async Task<ToolCallCheck> Handle(
-        CheckToolCall call, ApprovalPolicy policy, ApprovalsStore store, IDbContextOutbox outbox, ApprovalLinks links, CancellationToken cancellationToken) {
+        CheckToolCall call, ApprovalPolicy policy, ApprovalTiers tiers, ApprovalsStore store, IDbContextOutbox outbox, ApprovalLinks links, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(tiers);
         ArgumentNullException.ThrowIfNull(store);
         var (settings, rules) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
         if (settings.Mode == ApprovalMode.Off) {
@@ -36,15 +37,12 @@ public static class CheckToolCallHandler {
         var assessment = RiskAssessor.Assess(call.Tool, call.Hints, call.ArgumentsJson, settings.BulkMedium, settings.BulkHigh);
         var reasons = assessment.Reasons.ToList();
         var rule = rules.GetValueOrDefault((call.ServerId, call.Tool));
-        var tier = TierFor(settings, rule, assessment.Risk);
+        var tier = await tiers.ForAsync(settings, rule, assessment.Risk, call.Subject, cancellationToken).ConfigureAwait(false);
         if (tier == ApprovalTier.None) {
             return Run(assessment.Risk, reasons);
         }
         if (rule is ToolApprovalRule.AlwaysConfirm or ToolApprovalRule.AlwaysApprove) {
             reasons.Insert(0, "an administrator requires approval for this tool");
-        }
-        if (tier == ApprovalTier.Requester && call.Subject is null) {
-            tier = ApprovalTier.SecondPerson;
         }
 
         var arguments = Canonical(call.ArgumentsJson);
@@ -107,8 +105,11 @@ public static class CheckToolCallHandler {
                 .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var channels = await db.Channels.CountAsync(c => c.Enabled && c.LastError == null, cancellationToken).ConfigureAwait(false);
             if (pending is not null) {
-                if (assessment.Risk > pending.Risk) {
-                    (pending.Risk, pending.Reasons) = (assessment.Risk, reasons);
+                if (assessment.Risk > pending.Risk || tier < pending.Tier) {
+                    if (assessment.Risk > pending.Risk) {
+                        (pending.Risk, pending.Reasons) = (assessment.Risk, reasons);
+                    }
+                    pending.Tier = tier;
                     await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.reassessed", call, pending.Tier, reasons, pending.Id),
                         new ApprovalChanged(pending.Id)).ConfigureAwait(false);
                 }
@@ -139,17 +140,6 @@ public static class CheckToolCallHandler {
     internal static async Task<bool> UseAsync(ApprovalsDbContext db, Guid id, DateTimeOffset now, CancellationToken ct) =>
         await db.Approvals.Where(a => a.Id == id && a.State == ApprovalState.Approved && a.ExpiresAt > now)
             .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Used).SetProperty(a => a.UsedAt, now), ct).ConfigureAwait(false) == 1;
-
-    internal static ApprovalTier TierFor(SettingsRecord settings, ToolApprovalRule rule, RiskLevel risk) => rule switch {
-        ToolApprovalRule.Never => ApprovalTier.None,
-        ToolApprovalRule.AlwaysConfirm => ApprovalTier.Requester,
-        ToolApprovalRule.AlwaysApprove => ApprovalTier.SecondPerson,
-        _ => risk switch {
-            RiskLevel.High => settings.HighTier,
-            RiskLevel.Medium => settings.MediumTier,
-            _ => ApprovalTier.None,
-        },
-    };
 
     private static ToolCallCheck Refuse(RiskLevel risk, IReadOnlyList<string> reasons, string why) =>
         new(ToolCallVerdict.Refuse, null, risk, reasons, why, null);

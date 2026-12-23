@@ -12,14 +12,16 @@ namespace Internal.Generated.WolverineHandlers
     {
         private readonly Neti.Modules.Approvals.ApprovalLinks _approvalLinks;
         private readonly Neti.Modules.Approvals.ApprovalPolicy _approvalPolicy;
+        private readonly Neti.Modules.Approvals.ApprovalTiers _approvalTiers;
         private readonly Neti.Modules.Approvals.ApprovalsStore _approvalsStore;
         private readonly System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> _domainEventScraperIEnumerable;
         private readonly Wolverine.Runtime.IWolverineRuntime _wolverineRuntime;
 
-        public CheckToolCallHandler2055544516(Neti.Modules.Approvals.ApprovalLinks approvalLinks, Neti.Modules.Approvals.ApprovalPolicy approvalPolicy, Neti.Modules.Approvals.ApprovalsStore approvalsStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
+        public CheckToolCallHandler2055544516(Neti.Modules.Approvals.ApprovalLinks approvalLinks, Neti.Modules.Approvals.ApprovalPolicy approvalPolicy, Neti.Modules.Approvals.ApprovalTiers approvalTiers, Neti.Modules.Approvals.ApprovalsStore approvalsStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
         {
             _approvalLinks = approvalLinks;
             _approvalPolicy = approvalPolicy;
+            _approvalTiers = approvalTiers;
             _approvalsStore = approvalsStore;
             _domainEventScraperIEnumerable = domainEventScraperIEnumerable;
             _wolverineRuntime = wolverineRuntime;
@@ -35,7 +37,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Approvals.CheckToolCallHandler");
             
             // The actual message execution
-            var outgoing1 = await Neti.Modules.Approvals.CheckToolCallHandler.Handle(checkToolCall, _approvalPolicy, _approvalsStore, dbContextOutbox, _approvalLinks, cancellation).ConfigureAwait(false);
+            var outgoing1 = await Neti.Modules.Approvals.CheckToolCallHandler.Handle(checkToolCall, _approvalPolicy, _approvalTiers, _approvalsStore, dbContextOutbox, _approvalLinks, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message

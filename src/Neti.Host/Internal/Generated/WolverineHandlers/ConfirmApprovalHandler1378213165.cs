@@ -11,13 +11,15 @@ namespace Internal.Generated.WolverineHandlers
     public sealed class ConfirmApprovalHandler1378213165 : Wolverine.Runtime.Handlers.MessageHandler
     {
         private readonly Neti.Modules.Approvals.ApprovalPolicy _approvalPolicy;
+        private readonly Neti.Modules.Approvals.ApprovalTiers _approvalTiers;
         private readonly Neti.Modules.Approvals.ApprovalsStore _approvalsStore;
         private readonly System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> _domainEventScraperIEnumerable;
         private readonly Wolverine.Runtime.IWolverineRuntime _wolverineRuntime;
 
-        public ConfirmApprovalHandler1378213165(Neti.Modules.Approvals.ApprovalPolicy approvalPolicy, Neti.Modules.Approvals.ApprovalsStore approvalsStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
+        public ConfirmApprovalHandler1378213165(Neti.Modules.Approvals.ApprovalPolicy approvalPolicy, Neti.Modules.Approvals.ApprovalTiers approvalTiers, Neti.Modules.Approvals.ApprovalsStore approvalsStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
         {
             _approvalPolicy = approvalPolicy;
+            _approvalTiers = approvalTiers;
             _approvalsStore = approvalsStore;
             _domainEventScraperIEnumerable = domainEventScraperIEnumerable;
             _wolverineRuntime = wolverineRuntime;
@@ -33,7 +35,7 @@ namespace Internal.Generated.WolverineHandlers
             Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Approvals.ConfirmApprovalHandler");
             
             // The actual message execution
-            var outgoing1 = await Neti.Modules.Approvals.ConfirmApprovalHandler.Handle(confirmApproval, _approvalsStore, _approvalPolicy, dbContextOutbox, cancellation).ConfigureAwait(false);
+            var outgoing1 = await Neti.Modules.Approvals.ConfirmApprovalHandler.Handle(confirmApproval, _approvalsStore, _approvalPolicy, _approvalTiers, dbContextOutbox, cancellation).ConfigureAwait(false);
 
             
             // Outgoing, cascaded message

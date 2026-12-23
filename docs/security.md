@@ -106,7 +106,7 @@ Narrows who can reach Neti and how long access lasts, while keeping hosted conne
 
 **Policy**
 - [ ] Sensitive servers in allowlist mode, so new tools wait for review.
-- [ ] Tool rules of "Always need a second person" for destructive tools; avoid standing approvals on sensitive servers.
+- [ ] Tool rules of "Always need a second person" for destructive tools, since owners and people with **Approvals: Confirm own high-risk calls** confirm other high-risk calls themselves; avoid standing approvals on sensitive servers.
 
 **Monitoring**
 - [ ] Alerts in your SIEM on denied actions, `mcp.rate_limited`, approval decisions, prompt security blocks, and sign-ins from unexpected addresses.

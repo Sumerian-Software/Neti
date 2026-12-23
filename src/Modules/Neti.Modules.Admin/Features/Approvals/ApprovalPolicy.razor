@@ -36,6 +36,7 @@
     <MudText Typo="Typo.caption" Class="d-block neti-measure mb-4">
         Requester confirms: the person making the call confirms it with a button in their AI client.
         Second person: someone else with <b>@NetiPermissions.Display(NetiPermissions.ApprovalsDecide)</b> approves it here; nobody can approve their own.
+        People with <b>@NetiPermissions.Display(NetiPermissions.ApprovalsConfirmOwn)</b> confirm theirs instead, except for tools that always need a second person.
         Nobody: the call runs.
         @if (_high < _medium) {
             <span class="d-block mud-warning-text">High-risk calls ask less than medium-risk ones.</span>
