@@ -80,6 +80,6 @@ public sealed record ServerHealthReport(IReadOnlyList<ServerCallHealth> Items);
 
 /// <summary>
 /// A server's recent calls. Failing when its latest call failed because the server, not the tool, didn't answer;
-/// <c>LastFailure</c> is then <c>server_unavailable</c> or <c>server_timeout</c>.
+/// <c>LastFailure</c> is then <c>server_unavailable</c>, <c>server_timeout</c> or <c>server_disconnected</c>.
 /// </summary>
 public sealed record ServerCallHealth(string Server, bool Failing, int Calls, int ServerFailures, DateTimeOffset? LastCallAt, string? LastFailure);

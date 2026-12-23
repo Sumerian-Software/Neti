@@ -23,6 +23,8 @@ internal static class AuditView {
         ["approval_unusable"] = "Its approval couldn't be used; ask for a new one",
         ["tool_error"] = "The tool reported an error; see the server's own logs",
         ["server_unavailable"] = "The MCP server didn't respond; check it on MCP servers",
+        ["server_disconnected"] = "The connection was lost before the MCP server answered; the tool may have run",
+        ["result_too_large"] = "The tool ran, but its answer was larger than Neti passes on",
         ["server_not_allowed"] = "This person's groups don't include the server",
         ["unknown_tool"] = "No such tool, or its server is disabled or deleted",
         ["connection_required"] = "They haven't connected their account at this server yet, or it needs reconnecting",

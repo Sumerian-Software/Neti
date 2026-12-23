@@ -27,7 +27,7 @@ public static class ServerHealthQueryHandler {
     // Tool names are <server>__<tool>: McpServerNames.ToolSeparator in Registry.Contracts.
     private const string ToolSeparator = "__";
     private static readonly TimeSpan Window = TimeSpan.FromHours(1);
-    private static readonly string[] ServerFailures = ["server_unavailable", "server_timeout"];
+    private static readonly string[] ServerFailures = ["server_unavailable", "server_timeout", "server_disconnected"];
 
     /// <summary>Wolverine handler.</summary>
     public static async Task<ServerHealthReport> Handle(GetServerHealth query, IAuditLog log, TimeProvider time, CancellationToken cancellationToken) {

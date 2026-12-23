@@ -76,7 +76,9 @@ internal static partial class NetiHost {
             }
             return next(context);
         });
-        app.UseExceptionHandler();
+        app.UseExceptionHandler(new ExceptionHandlerOptions {
+            StatusCodeSelector = error => error is BadHttpRequestException refused ? refused.StatusCode : StatusCodes.Status500InternalServerError,
+        });
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseAntiforgery();

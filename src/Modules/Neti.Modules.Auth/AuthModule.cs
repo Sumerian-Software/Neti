@@ -62,6 +62,7 @@ public sealed class AuthModule : INetiModule {
         services.AddSingleton<AccessQueries>();
         services.AddSingleton(sp => new SignInPostureSource(sp.GetRequiredService<IOptions<AuthOptions>>()));
         services.AddSingleton<AccessTokenValidator>();
+        services.TryAddSingleton<Neti.Abstractions.Audit.AuditThrottle>();
         services.AddSingleton<ClientRegistry>();
         services.AddSingleton<ClientMetadataResolver>();
         services.AddSingleton<ClientResolver>();
