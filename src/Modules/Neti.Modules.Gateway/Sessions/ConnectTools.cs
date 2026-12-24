@@ -20,7 +20,8 @@ internal static class ConnectTools {
     }
 
     public static async Task<CallToolResult> ConnectionRequiredAsync(
-        ConnectionsClient connections, McpServerInfo info, ConnectionState state, string tool, bool urlElicitation, CancellationToken cancellationToken) {
+        ConnectionsClient connections, ConnectPrompts prompts, McpServerInfo info, ConnectionState state, string tool, string subject, string? clientId,
+        bool urlElicitation, CancellationToken cancellationToken) {
         var url = (await connections.ConnectUrlAsync(info, cancellationToken).ConfigureAwait(false)).ToString();
         var why = state == ConnectionState.ReconnectRequired
             ? $"Your {Display(info)} connection has expired or was revoked."
@@ -30,6 +31,10 @@ internal static class ConnectTools {
         }
         ToolCallAudit.Deny("connection_required");
         if (urlElicitation) {
+            if (!prompts.TryShow(subject, info.Id, clientId)) {
+                return Error($"{why} Another call has just asked for it to be connected, so \"{info.Name}{McpServerNames.ToolSeparator}{tool}\" was not run and didn't ask again. "
+                    + $"Retry it once the account is connected. If the prompt was closed or missed, open this link in a browser to connect: {url}");
+            }
             throw new UrlElicitationRequiredException($"{why} Connect your account, then retry.", [
                 new ElicitRequestParams {
                     Mode = "url",

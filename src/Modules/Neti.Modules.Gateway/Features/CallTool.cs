@@ -58,7 +58,8 @@ internal static partial class CallTool {
                 return ConnectTools.Error($"The sign-in service of \"{info.Name}\" is unavailable: tool \"{request.Name}\" was not run. Retry the call.");
             }
             if (access.State != ConnectionState.Connected) {
-                return await ConnectTools.ConnectionRequiredAsync(connections, info, access.State, forwarded.Name, urlElicitation, cancellationToken).ConfigureAwait(false);
+                return await ConnectTools.ConnectionRequiredAsync(connections, sessions.ConnectPrompts, info, access.State, forwarded.Name, subject,
+                    user?.FindFirst(NetiClaims.ClientId)?.Value, urlElicitation, cancellationToken).ConfigureAwait(false);
             }
             backend = sessions.UserBackend(info, subject);
             if (connectByNeti) {
@@ -111,7 +112,8 @@ internal static partial class CallTool {
             if (subject is not null) {
                 var access = await ConnectTools.AccessOrNullAsync(connections, subject, info, cancellationToken).ConfigureAwait(false);
                 if (access is { State: not ConnectionState.Connected }) {
-                    return await ConnectTools.ConnectionRequiredAsync(connections, info, access.State, forwarded.Name, urlElicitation, cancellationToken).ConfigureAwait(false);
+                    return await ConnectTools.ConnectionRequiredAsync(connections, sessions.ConnectPrompts, info, access.State, forwarded.Name, subject,
+                        user?.FindFirst(NetiClaims.ClientId)?.Value, urlElicitation, cancellationToken).ConfigureAwait(false);
                 }
             }
             LogCallFailed(sessions.Logger, ex, info.Name, forwarded.Name);
