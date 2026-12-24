@@ -107,7 +107,7 @@ When Neti can't run a call, it answers with a tool error the model can act on, r
 | Unknown tool, or a disabled or deleted server | Unknown tool | `Denied`, `unknown_tool` |
 | Tool returned an error itself | The tool's own error, passed through | `Failure`, `tool_error` |
 
-`Denied` means Neti stopped the call; `Failure` means the server or the tool failed. For the connect link, clients that support URL elicitation get it as an elicitation instead of in the text; the call is audited the same way. `server_unavailable`, `server_timeout` and `server_disconnected` are what marks a server as failing on the MCP servers page; `server_rejected`, `result_too_large` and tool errors don't ([servers.md](servers.md#server-health)).
+`Denied` means Neti stopped the call; `Failure` means the server or the tool failed. For the connect link, clients that support URL elicitation get it as an elicitation instead of in the text, once a minute at most for each person, server and client; the call is audited the same way. `server_unavailable`, `server_timeout` and `server_disconnected` are what marks a server as failing on the MCP servers page; `server_rejected`, `result_too_large` and tool errors don't ([servers.md](servers.md#server-health)).
 
 ## Sessions
 

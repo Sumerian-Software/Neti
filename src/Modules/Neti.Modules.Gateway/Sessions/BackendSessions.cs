@@ -35,6 +35,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
         _connections = connections;
         _options = options.Value;
         _time = time;
+        ConnectPrompts = new ConnectPrompts(time);
         _loggers = loggers;
         _logger = loggers.CreateLogger<BackendSessions>();
     }
@@ -42,6 +43,8 @@ public sealed partial class BackendSessions : IAsyncDisposable {
     internal ILogger Logger => _logger;
 
     internal GatewayOptions Options => _options;
+
+    internal ConnectPrompts ConnectPrompts { get; }
 
     private int OpenSessions(string server) {
         lock (_userGate) {
@@ -77,6 +80,7 @@ public sealed partial class BackendSessions : IAsyncDisposable {
 
     /// <summary>Close a user's own session with a server, so the next call opens one with their current token.</summary>
     public async ValueTask ForgetAsync(string subject, Guid serverId) {
+        ConnectPrompts.Forget(subject, serverId);
         var server = _servers.Values.FirstOrDefault(s => s.Info.Id == serverId);
         if (server is null) {
             return;

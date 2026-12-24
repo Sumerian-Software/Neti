@@ -96,7 +96,7 @@ If none applies, connecting fails with a message saying an administrator has to 
 
 Until a person connects, a per-user server's tools appear in their AI client as a single tool, `<server>__connect`. Calling it, or any tool of that server, gives them a link to `<issuer>/account/connections/<server>/connect`:
 
-- Clients that support URL elicitation receive the link as an elicitation the client can open.
+- Clients that support URL elicitation receive the link as an elicitation the client can open. When several calls to the same server arrive together, only the first one asks. The others are answered with the link and told to retry once the person has connected. Neti asks again after a minute, or sooner if the person connects or disconnects in between.
 - Other clients get the link in the tool's answer, with an instruction to open it in a browser and try again.
 
 The link signs the person in to Neti in their browser (`/account/signin`, with the same providers and allow rules) and connects whoever is signed in there, so a forwarded link can't attach someone else's account. They have `Neti:Connections:FlowLifetime` (10 minutes) to finish signing in at the server. Once connected, their client is told its tool list changed (see [Tool list changes](#tool-list-changes)) and the server's real tools replace the connect tool.
