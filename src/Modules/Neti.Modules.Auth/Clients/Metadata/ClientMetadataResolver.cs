@@ -18,11 +18,11 @@ internal sealed partial class ClientMetadataResolver(
     public static bool LooksLikeMetadataUrl(string clientId) =>
         clientId.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-    public async ValueTask<OAuthClient?> ResolveAsync(string clientId, CancellationToken cancellationToken) {
+    public async ValueTask<ClientLookup> ResolveAsync(string clientId, CancellationToken cancellationToken) {
         var settings = options.Value.ClientMetadataDocuments;
         if (Refusal(clientId, settings) is { } refusal) {
             LogRefused(logger, clientId, refusal);
-            return null;
+            return new(null, refusal);
         }
 
         var resolved = await cache.GetOrCreateAsync(
@@ -34,9 +34,9 @@ internal sealed partial class ClientMetadataResolver(
 
         if (resolved.Failure is not null) {
             LogRefused(logger, clientId, resolved.Failure);
-            return null;
+            return new(null, resolved.Failure);
         }
-        return new OAuthClient(
+        return new(new OAuthClient(
             clientId,
             null,
             OAuthClient.InteractiveGrants,
@@ -44,7 +44,7 @@ internal sealed partial class ClientMetadataResolver(
             resolved.RedirectUris!.ToFrozenSet(StringComparer.Ordinal),
             ClientSource.Metadata,
             resolved.Name,
-            RequiresConsent: true);
+            RequiresConsent: true), null);
     }
 
     private static string? Refusal(string clientId, ClientMetadataOptions settings) {
@@ -116,8 +116,9 @@ internal sealed partial class ClientMetadataResolver(
         if (document.TokenEndpointAuthMethod is not (null or "none")) {
             return Failed("only token_endpoint_auth_method none is supported");
         }
-        if (document.GrantTypes is { } grants && !grants.All(OAuthClient.InteractiveGrants.Contains)) {
-            return Failed("grant_types must be authorization_code and refresh_token only");
+        // A document lists what the client can use with any server. Grants Neti doesn't offer are never given to it.
+        if (document.GrantTypes is { Count: > 0 } grants && !grants.Contains(GrantTypes.AuthorizationCode, StringComparer.Ordinal)) {
+            return Failed("grant_types must include authorization_code");
         }
         var name = string.IsNullOrWhiteSpace(document.ClientName) ? null : document.ClientName.Trim()[..Math.Min(document.ClientName.Trim().Length, 100)];
         return new ResolvedClientMetadata(name, redirects, null);
