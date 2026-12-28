@@ -214,6 +214,8 @@ Neti__Auth__Clients__0__RedirectUris__0=http://localhost:33418/callback
 
 The client's ID is an https URL, and the document there describes the client. Neti fetches it only from the hosts you list, over https, from public addresses only, without following redirects, and caches the result.
 
+The document must include the `authorization_code` grant, when it lists any. Other grant types in it are ignored: these clients can only use `authorization_code` and `refresh_token`. If a document is refused, the audit event `auth.authorize.denied` says why after `unknown_client`.
+
 | Setting (under `Neti:Auth:ClientMetadataDocuments`) | Default | What it does |
 |---|---|---|
 | `Enabled` | `false` | Accept metadata document client IDs. |
@@ -234,7 +236,7 @@ Clients register themselves at `/register`. Registration is never open: Neti ref
 | `InitialAccessToken` | none | When set, `/register` requires it as a bearer token. |
 | `UnusedClientLifetime` | 30 days | A registration not used for this long expires; each use extends it. |
 
-A registration may list 1 to 10 redirect URIs, every one allowed by the settings above. It may use only the `authorization_code` grant, optionally with `refresh_token`. Registered clients are kept in Redis, or in Postgres without Redis, and are lost only in memory mode. `/register` is limited to 10 requests a minute per address, and every registration is audited as `auth.client.registered`.
+A registration may list 1 to 10 redirect URIs, every one allowed by the settings above. It must ask for the `authorization_code` grant, optionally with `refresh_token`; other grant types are left out of the registration. Registered clients are kept in Redis, or in Postgres without Redis, and are lost only in memory mode. `/register` is limited to 10 requests a minute per address, and every registration is audited as `auth.client.registered`.
 
 ### Consent
 

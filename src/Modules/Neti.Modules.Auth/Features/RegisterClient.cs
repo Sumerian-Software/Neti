@@ -80,10 +80,12 @@ internal static class RegisterClient {
             }
         }
 
-        var grantTypes = request.GrantTypes is { Count: > 0 } requested ? requested.Distinct(StringComparer.Ordinal).ToList()
+        // RFC 7591 lets the server leave out what it doesn't offer, as long as the response says what was registered.
+        List<string> grantTypes = request.GrantTypes is { Count: > 0 } requested
+            ? [.. requested.Where(OAuthClient.InteractiveGrants.Contains).Distinct(StringComparer.Ordinal)]
             : [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken];
-        if (!grantTypes.All(OAuthClient.InteractiveGrants.Contains) || !grantTypes.Contains(GrantTypes.AuthorizationCode)) {
-            return await Fail(audit, "invalid_client_metadata", "grant_types must be authorization_code, optionally with refresh_token", ct)
+        if (!grantTypes.Contains(GrantTypes.AuthorizationCode)) {
+            return await Fail(audit, "invalid_client_metadata", "grant_types must include authorization_code", ct)
                 .ConfigureAwait(false);
         }
         if (request.ResponseTypes is { Count: > 0 } responseTypes && responseTypes.Any(r => r != "code")) {

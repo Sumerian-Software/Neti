@@ -38,7 +38,7 @@ internal static class AuditView {
         ["email_domain_not_allowed"] = "Their email domain isn't allowed for this provider",
         ["dev_password_mismatch"] = "Wrong dev sign-in passphrase",
         ["unknown_token"] = "The access token wasn't recognised",
-        ["unknown_client"] = "The AI client isn't registered",
+        ["unknown_client"] = "Neti doesn't know this AI client, or refused its metadata document",
         ["invalid_client"] = "The AI client's credentials were rejected",
     };
 

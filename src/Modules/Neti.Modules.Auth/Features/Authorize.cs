@@ -267,9 +267,9 @@ internal static class Authorize {
         string? redirectUri = get("redirect_uri");
 
         // Without a known client and an exact registered redirect URI there is nowhere safe to send an error.
-        if (await clients.FindAsync(clientId, ct).ConfigureAwait(false) is not { } client
-            || !client.GrantTypes.Contains(GrantTypes.AuthorizationCode)) {
-            await Denied(audit, clientId, "unknown_client", ct).ConfigureAwait(false);
+        var found = await clients.LookUpAsync(clientId, ct).ConfigureAwait(false);
+        if (found.Client is not { } client || !client.GrantTypes.Contains(GrantTypes.AuthorizationCode)) {
+            await Denied(audit, clientId, found.Refusal is null ? "unknown_client" : $"unknown_client: {found.Refusal}", ct).ConfigureAwait(false);
             return (null, ServerPages.Message(http, "Unknown application", "This application is not known to Neti.",
                 StatusCodes.Status400BadRequest));
         }
