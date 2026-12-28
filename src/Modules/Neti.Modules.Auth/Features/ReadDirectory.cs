@@ -20,3 +20,13 @@ public static class ReadDirectoryMembersHandler {
         return directory.ReadAsync(query.Provider, query.Groups, cancellationToken);
     }
 }
+
+/// <summary>Checks the Microsoft Graph permissions of a provider's app registration.</summary>
+public static class CheckDirectoryPermissionsHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static Task<DirectoryPermissions> Handle(CheckDirectoryPermissions query, EntraPermissions permissions, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(permissions);
+        return permissions.CheckAsync(query.Provider, query.Recent, cancellationToken);
+    }
+}

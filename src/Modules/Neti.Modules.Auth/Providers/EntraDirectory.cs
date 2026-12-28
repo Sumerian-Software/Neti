@@ -9,19 +9,18 @@ namespace Neti.Modules.Auth;
 /// generated handlers can take it.
 /// </summary>
 public sealed class EntraDirectory {
-    public const string MissingPermission =
-        "To import people, give the app registration the Microsoft Graph application permissions GroupMember.Read.All and User.Read.All, and grant admin consent.";
-
     private const int MaxPeople = 5000;
     private const string Graph = "https://graph.microsoft.com/v1.0/groups";
     private readonly IHttpClientFactory _http;
     private readonly ProviderRegistry _providers;
     private readonly EntraGroupNames _groups;
+    private readonly EntraPermissions _permissions;
 
-    internal EntraDirectory(IHttpClientFactory http, ProviderRegistry providers, EntraGroupNames groups) {
+    internal EntraDirectory(IHttpClientFactory http, ProviderRegistry providers, EntraGroupNames groups, EntraPermissions permissions) {
         _http = http;
         _providers = providers;
         _groups = groups;
+        _permissions = permissions;
     }
 
     internal IReadOnlyList<IdentityProvider> Providers => [.. _providers.All.Where(Supports)];
@@ -35,8 +34,7 @@ public sealed class EntraDirectory {
         }
         var found = new Dictionary<string, (GraphUser User, List<string> Groups)>(StringComparer.OrdinalIgnoreCase);
         try {
-            var token = await _groups.TokenAsync(provider, cancellationToken).ConfigureAwait(false);
-            if (token is null) {
+            if (await _groups.TokenAsync(provider, cancellationToken).ConfigureAwait(false) is null) {
                 return Failed("Neti couldn't get a Microsoft Graph token with the app registration's secret.");
             }
             using var client = _http.CreateClient(nameof(EntraGroupNames));
@@ -46,12 +44,9 @@ public sealed class EntraDirectory {
                 }
                 Uri? next = new($"{Graph}/{id}/members/microsoft.graph.user?$select=id,displayName,userPrincipalName,mail,accountEnabled,userType&$top=999&$count=true");
                 while (next is not null) {
-                    using var request = new HttpRequestMessage(HttpMethod.Get, next);
-                    request.Headers.Authorization = new("Bearer", token);
-                    request.Headers.Add("ConsistencyLevel", "eventual");
-                    using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                    using var response = await _groups.GetAsync(provider, client, next, cancellationToken).ConfigureAwait(false);
                     if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized) {
-                        return Failed(MissingPermission);
+                        return Failed(await _permissions.MissingAsync(provider, cancellationToken).ConfigureAwait(false));
                     }
                     if (response.StatusCode is HttpStatusCode.NotFound) {
                         return Failed($"{group.Name} is no longer in Entra. Take it off the list and try again.");
@@ -63,7 +58,7 @@ public sealed class EntraDirectory {
                             continue;
                         }
                         if (user.UserPrincipalName is null || user.AccountEnabled is null) {
-                            return Failed(MissingPermission);
+                            return Failed(await _permissions.MissingAsync(provider, cancellationToken).ConfigureAwait(false));
                         }
                         if (!found.TryGetValue(user.Id, out var entry)) {
                             found[user.Id] = entry = (user, []);

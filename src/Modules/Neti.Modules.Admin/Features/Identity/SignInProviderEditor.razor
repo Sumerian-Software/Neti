@@ -58,6 +58,9 @@
         <MudCheckBox @bind-Value="_enabled" Label="On: show it on the sign-in page" Color="Color.Primary" />
         <MudText Typo="Typo.caption" Class="d-block ml-8">To check it first, save it switched off and use <b>Test sign-in</b> on its row, then switch it on.</MudText>
     </MudPaper>
+    @if (Provider is { Preset: SignInPreset.Entra, HasSecret: true }) {
+        <div class="mt-4"><DirectoryStatus Provider="@Provider.Name" /></div>
+    }
     <div class="neti-savebar mt-4" role="region" aria-label="Save the provider">
         @if (_error is not null) {
             <span class="mud-error-text" role="alert">@_error</span>

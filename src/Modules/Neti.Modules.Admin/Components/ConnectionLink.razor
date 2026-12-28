@@ -1,0 +1,15 @@
+@inject AdminSession Admin
+
+@if (_allowed) {
+    @(" ")<MudLink Typo="Typo.inherit" Href="@(string.IsNullOrEmpty(Provider) ? "/admin/identity" : $"/admin/identity/connection/{Uri.EscapeDataString(Provider)}")">@(string.IsNullOrEmpty(Provider) ? "Check the sign-in providers" : "Check the Microsoft connection")</MudLink>
+}
+
+@code {
+    /// <summary>The provider to check; empty when the problem could be with any of them.</summary>
+    [Parameter]
+    public string? Provider { get; set; }
+
+    private bool _allowed;
+
+    protected override async Task OnInitializedAsync() => _allowed = (await Admin.CurrentAsync()).Has(NetiPermissions.SignInManage);
+}

@@ -37,6 +37,7 @@ public sealed class AdminModule : INetiModule {
         services.AddSingleton<AccessDirectoryClient>();
         services.AddSingleton<PeopleImportClient>();
         services.AddSingleton<GroupNames>();
+        services.AddSingleton<DirectoryHealth>();
         services.AddSingleton<PermissionsClient>();
         services.AddSingleton<OwnershipClient>();
         services.AddSingleton<ServerDirectoryClient>();

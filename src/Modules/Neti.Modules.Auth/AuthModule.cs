@@ -71,7 +71,9 @@ public sealed class AuthModule : INetiModule {
         services.AddSingleton(sp => new EntraGroupNames(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ProviderRegistry>()));
         services.AddSingleton(sp => new EntraDirectory(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ProviderRegistry>(),
-            sp.GetRequiredService<EntraGroupNames>()));
+            sp.GetRequiredService<EntraGroupNames>(), sp.GetRequiredService<EntraPermissions>()));
+        services.AddSingleton(sp => new EntraPermissions(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ProviderRegistry>(),
+            sp.GetRequiredService<EntraGroupNames>(), sp.GetRequiredService<IOptions<AuthOptions>>().Value, sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ClientAuthenticator>();
         services.AddModuleDbContext<AuthDbContext>(configuration, AuthDbContext.Schema);
         services.AddSingleton(sp => new DynamicProviders(

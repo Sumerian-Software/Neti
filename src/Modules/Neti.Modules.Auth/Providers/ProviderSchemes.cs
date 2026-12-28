@@ -73,6 +73,12 @@ internal static class ProviderSchemes {
         oidc.NonceCookie.SecurePolicy = CookieSecurePolicy.Always;
         oidc.TokenValidationParameters.IssuerValidatorUsingConfiguration = (issuer, token, parameters, configuration) =>
             ValidateIssuer(issuer, token, parameters, configuration, o);
+        oidc.Events.OnMessageReceived = async context => {
+            if (context.Request.Query["state"] == EntraPermissions.ConsentState) {
+                context.HandleResponse();
+                await ConsentReturn.HandleAsync(context.HttpContext, provider).ConfigureAwait(false);
+            }
+        };
         oidc.Events.OnRedirectToIdentityProvider = context => {
             context.ProtocolMessage.RedirectUri = callback;
             if (context.Properties.Items.ContainsKey(FreshItem)) {

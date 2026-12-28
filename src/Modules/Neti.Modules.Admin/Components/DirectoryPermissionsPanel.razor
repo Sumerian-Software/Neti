@@ -1,0 +1,238 @@
+@implements IDisposable
+@inject IMessageBus Bus
+@inject IJSRuntime Js
+@inject ISnackbar Snackbar
+
+<div aria-live="polite">
+    @if (ConsentNote is var (severity, note)) {
+        <MudAlert Severity="severity" Dense="true" Class="mb-4">@note</MudAlert>
+    }
+</div>
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Client secret</MudText>
+    <div aria-live="polite">
+        @if (_result is null) {
+            <MudProgressLinear Indeterminate="true" aria-label="Checking the connection" />
+        } else if (_result.Problem is not null) {
+            <MudAlert Severity="@(_result.SignInBroken ? Severity.Error : Severity.Warning)" Dense="true">@_result.Problem</MudAlert>
+        } else {
+            <MudText Typo="Typo.body2"><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success" Class="ml-0">Accepted</MudChip> Entra accepts the client ID and secret.</MudText>
+        }
+    </div>
+    @if (_result is { SignInBroken: true }) {
+        <div class="neti-measure mt-3">
+            @switch (_result.Fault) {
+                case SignInFault.SecretExpired:
+                    <text>Create a new one in Entra under <MudLink Href="@EntraPage("Credentials")" Target="_blank" rel="noopener">Certificates &amp; secrets</MudLink>. </text>
+                    break;
+                case SignInFault.CredentialsWrong:
+                    <text>Compare both with the <MudLink Href="@EntraPage("Overview")" Target="_blank" rel="noopener">app registration in Entra</MudLink>. </text>
+                    break;
+                case SignInFault.TenantUnknown:
+                    <text>Compare <code>@_result.Tenant</code> with the directory (tenant) ID in Entra. </text>
+                    break;
+                case SignInFault.AppDisabled:
+                    <text>Switch it on again in Entra: under <b>Enterprise applications</b>, open the app with ID <code>@_result.ClientId</code>, then <b>Properties</b>, and turn on <b>Enabled for users to sign in</b>.</text>
+                    break;
+            }
+            @if (Setting is { } setting) {
+                @if (Configured) {
+                    <text>This provider is set in configuration, so change <code>@setting</code> there, under <code>Neti:Auth:Providers</code>, and restart Neti.</text>
+                } else if (!Owner) {
+                    <text>Then ask an owner to update it in Neti. Only owners can change sign-in providers.</text>
+                } else {
+                    <text>Then update it in Neti.</text>
+                }
+            }
+        </div>
+        @if (Setting is not null && !Configured && Owner) {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" Href="@($"/admin/identity/providers/{Uri.EscapeDataString(Provider)}")">Update the provider</MudButton>
+        }
+    }
+</MudPaper>
+
+@if (_result is { Problem: null, Items.Count: > 0 }) {
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Microsoft Graph permissions</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3 neti-intro">Both are optional. People can sign in without them.</MudText>
+        <ul class="neti-grants" aria-live="polite">
+            @foreach (var permission in _result.Items) {
+                <li>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0" Color="@(permission.Granted switch { true => Color.Success, false => Color.Warning, _ => Color.Default })">@(permission.Granted switch { true => "Granted", false => "Missing", _ => "Couldn't check" })</MudChip>
+                    <code>@permission.Name</code>
+                    <span>@permission.Purpose</span>
+                </li>
+            }
+        </ul>
+        @if (_result.Items.Any(p => p.Granted is null)) {
+            <MudText Typo="Typo.body2" Class="mt-2">Microsoft Graph returned an error, so Neti can't tell yet. Check again in a minute.</MudText>
+        }
+        @if (Missing is { Count: > 0 } missing) {
+            <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mt-5 mb-1 neti-grant-heading">Grant what's missing</MudText>
+            <ol class="pl-6 neti-measure neti-grant-steps">
+                <li>
+                    Open the app's <MudLink Href="@EntraPage("CallAnAPI")" Target="_blank" rel="noopener">API permissions in Entra</MudLink>. Choose <b>Add a permission</b>, <b>Microsoft Graph</b>, <b>Application permissions</b>, and add:
+                    @foreach (var permission in missing) {
+                        <div class="d-flex align-center"><code>@permission.Name</code><MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" aria-label="@($"Copy {permission.Name}")" OnClick="@(() => CopyAsync(permission.Name, "the permission name"))" /></div>
+                    }
+                    Skip this if it's already listed. If the link opens the wrong tenant, find the app by its client ID:
+                    <div class="d-flex align-center"><code>@_result.ClientId</code><MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy" aria-label="Copy the client ID" OnClick="@(() => CopyAsync(_result.ClientId!, "the client ID"))" /></div>
+                </li>
+                <li>
+                    Grant admin consent. It takes a <b>Privileged Role Administrator</b> or <b>Global Administrator</b>; an Application Administrator can't approve these.
+                    Microsoft approves every Graph permission listed on the app, and may remove ones granted earlier that are no longer listed.
+                </li>
+            </ol>
+            <div class="d-flex flex-wrap mt-3" style="gap:12px">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@_result.ConsentUrl?.ToString()">Grant admin consent</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => CopyAsync(Request, "the request"))">Copy a request for an administrator</MudButton>
+            </div>
+            <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mt-5 mb-1 neti-grant-heading">Or use the Azure CLI</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2 neti-measure">
+                These commands do both steps, signed in as a <b>Global Administrator</b>. Unlike the button, they approve every permission listed on the app, for all APIs, without showing a page to review them.
+            </MudText>
+            <pre class="neti-excerpt" tabindex="0" role="region" aria-label="Azure CLI commands">@Commands</pre>
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => CopyAsync(Commands, "the commands"))">Copy the commands</MudButton>
+        }
+    </MudPaper>
+}
+
+<div class="d-flex align-center flex-wrap" style="gap:12px">
+    <MudButton Variant="Variant.Outlined" aria-disabled="@(_checking ? "true" : "false")" OnClick="CheckAgainAsync">Check again</MudButton>
+    <MudText Typo="Typo.body2" role="status">@(_checking ? "Checking…" : _checkedNote)</MudText>
+</div>
+
+@code {
+    private static readonly TimeSpan WaitBetween = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan WaitAtMost = TimeSpan.FromMinutes(5);
+
+    [Parameter, EditorRequired]
+    public string Provider { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string DisplayName { get; set; } = "";
+
+    /// <summary>Whether the provider comes from configuration, so it can't be edited here.</summary>
+    [Parameter]
+    public bool Configured { get; set; }
+
+    [Parameter]
+    public bool Owner { get; set; }
+
+    /// <summary>approved, declined or failed after a visit to Microsoft's consent page.</summary>
+    [Parameter]
+    public string? Consent { get; set; }
+
+    private readonly CancellationTokenSource _gone = new();
+    private string? _provider;
+    private DirectoryPermissions? _result;
+    private bool _checking;
+    private bool _waiting;
+    private string? _checkedNote;
+
+    private List<DirectoryPermissionInfo> Missing => [.. (_result?.Items ?? []).Where(p => p.Granted == false)];
+
+    private bool AllGranted => _result is { Problem: null, Items.Count: > 0 } && _result.Items.All(p => p.Granted == true);
+
+    private string? Setting => _result?.Fault switch {
+        SignInFault.SecretExpired => "ClientSecret",
+        SignInFault.CredentialsWrong => "ClientId or ClientSecret",
+        SignInFault.TenantUnknown => "Authority",
+        _ => null,
+    };
+
+    private (Severity Severity, string Text)? ConsentNote => (Consent, _result) switch {
+        (_, null or { SignInBroken: true }) => null,
+        ("approved", _) when AllGranted => (Severity.Success, "Consent approved, and Neti has the permissions."),
+        ("approved", _) when _waiting => (Severity.Info, "Consent approved. Waiting for Entra to apply it, which can take a few minutes. This page keeps checking."),
+        ("approved", _) when Missing.Count > 0 => (Severity.Warning, $"Consent was approved, but {string.Join(" and ", Missing.Select(p => p.Name))} still isn't granted. It probably isn't listed on the app: do step 1, then grant consent again."),
+        ("declined", _) when Missing.Count > 0 => (Severity.Warning, "Microsoft says consent was declined, so nothing changed. If you can't approve it yourself, copy the request below and send it to an administrator."),
+        ("failed", _) when Missing.Count > 0 => (Severity.Warning, "Microsoft couldn't complete the consent. Try again, or copy the request below and send it to an administrator."),
+        _ => null,
+    };
+
+    private string EntraPage(string page) =>
+        $"https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/{page}/appId/{Uri.EscapeDataString(_result?.ClientId ?? "")}";
+
+    private string Commands => string.Join('\n',
+        $"az login --tenant {_result?.Tenant} --allow-no-subscriptions",
+        $"az ad app permission add --id {_result?.ClientId} --api 00000003-0000-0000-c000-000000000000 --api-permissions {string.Join(' ', Missing.Select(p => $"{p.Id}=Role"))}",
+        $"az ad app permission admin-consent --id {_result?.ClientId}");
+
+    private string Request => $"""
+        Please approve Microsoft Graph permissions for the app Neti uses to sign people in with {DisplayName}.
+
+        Client ID: {_result?.ClientId}
+        Tenant ID: {_result?.Tenant}
+        Application permissions needed:
+        {string.Join('\n', Missing.Select(p => $"- {p.Name}: {p.Purpose}"))}
+
+        1. If they aren't listed under the app's API permissions, add them: {EntraPage("CallAnAPI")}
+        2. Approve them: {_result?.ConsentUrl}
+
+        You need to be a Privileged Role Administrator or Global Administrator. Approving covers every Microsoft Graph permission listed on the app, and may remove ones granted earlier that are no longer listed.
+        """;
+
+    protected override async Task OnParametersSetAsync() {
+        if (RendererInfo.IsInteractive && _provider != Provider) {
+            (_provider, _result, _checkedNote) = (Provider, null, null);
+            await CheckAsync();
+            if (Consent == "approved" && !AllGranted) {
+                _ = WaitAsync();
+            }
+        }
+    }
+
+    private async Task CheckAgainAsync() {
+        if (_checking) {
+            return;
+        }
+        var before = _result;
+        await CheckAsync();
+        _checkedNote = $"Checked at {NetiTime.Clock(DateTimeOffset.UtcNow)}. {(before?.Problem == _result!.Problem && (before?.Items ?? []).SequenceEqual(_result.Items) ? "Nothing changed." : "Updated.")}";
+    }
+
+    private async Task CheckAsync() {
+        _checking = true;
+        try {
+            _result = await Bus.InvokeAsync<DirectoryPermissions>(new CheckDirectoryPermissions(Provider));
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _result = new([], null, null, null, "The connection couldn't be checked right now. Try again in a minute.");
+        } finally {
+            _checking = false;
+        }
+    }
+
+    private async Task WaitAsync() {
+        _waiting = true;
+        StateHasChanged();
+        try {
+            for (var waited = TimeSpan.Zero; waited < WaitAtMost && !AllGranted; waited += WaitBetween) {
+                await Task.Delay(WaitBetween, _gone.Token);
+                if (!_checking) {
+                    await CheckAsync();
+                    StateHasChanged();
+                }
+            }
+        } catch (OperationCanceledException) {
+            return;
+        }
+        _waiting = false;
+        StateHasChanged();
+    }
+
+    private async Task CopyAsync(string text, string what) {
+        try {
+            await Js.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add($"Copied {what}.", Severity.Success);
+        } catch (JSException) {
+            Snackbar.Add("The browser didn't allow copying.", Severity.Warning);
+        }
+    }
+
+    public void Dispose() {
+        _gone.Cancel();
+        _gone.Dispose();
+    }
+}

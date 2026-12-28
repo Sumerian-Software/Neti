@@ -9,7 +9,7 @@
         <MoreItemsTemplate><MudText Typo="Typo.caption" Class="d-block pa-3">There are more groups. Type the start of a name to find them.</MudText></MoreItemsTemplate>
     </MudAutocomplete>
     @if (_searchProblem is not null) {
-        <MudText Typo="Typo.caption" Class="d-block neti-field-help">@_searchProblem</MudText>
+        <MudText Typo="Typo.caption" Class="d-block neti-field-help">@_searchProblem<ConnectionLink Provider="@Provider" /></MudText>
     }
     <div class="mb-3" aria-live="polite">
         @foreach (var id in _groups) {
@@ -125,11 +125,19 @@
         try {
             var found = await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(text ?? "", Provider), CancellationToken.None);
             cancellationToken.ThrowIfCancellationRequested();
-            _searchProblem = found.Problem;
+            ShowProblem(found.Problem);
             return _matches = [.. found.Groups.Where(g => !_groups.Contains(g.Id, StringComparer.OrdinalIgnoreCase))];
         } catch (Exception ex) when (ex is not OperationCanceledException) {
-            _searchProblem = "Group search isn't available right now.";
+            ShowProblem("Group search isn't available right now.");
             return [];
+        }
+    }
+
+    // Searching isn't an event of this component, so it doesn't redraw by itself.
+    private void ShowProblem(string? problem) {
+        if (_searchProblem != problem) {
+            _searchProblem = problem;
+            StateHasChanged();
         }
     }
 

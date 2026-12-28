@@ -98,7 +98,7 @@ The **People** tab of the **Access** page lists everyone who has signed in to Ne
 
 With `access.manage`, **Import people** on the **People** tab adds the members of Microsoft Entra groups before their first sign-in, so you can put them in access groups and roles ahead of time. Only Entra is supported.
 
-It needs an Entra sign-in provider with a client secret, whose app registration has the Microsoft Graph application permissions `GroupMember.Read.All` and `User.Read.All` with admin consent. A provider set up in configuration also needs `SubjectClaim` set to `oid`.
+It needs an Entra sign-in provider with a client secret, whose app registration has the Microsoft Graph application permissions `GroupMember.Read.All` and `User.Read.All` with admin consent. A provider set up in configuration also needs `SubjectClaim` set to `oid`. If one is missing, the preview names it; see [Microsoft Graph permissions](sign-in.md#microsoft-graph-permissions).
 
 1. Pick the Entra groups to import from. Only direct members are read, so add nested groups themselves. Accounts disabled in Entra are left out.
 2. **Preview** shows who would be added, updated or removed. Nothing is saved yet.

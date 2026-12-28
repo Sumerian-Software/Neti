@@ -9,5 +9,5 @@ internal sealed class SignInProviders(ProviderRegistry registry) : ISignInProvid
             .. p.Options.AllowedEmailDomains.Select(d => $"email ends in @{d}"),
             .. p.Options.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}"),
         ],
-        registry.Configured.Any(c => c.Name == p.Name)))];
+        registry.Configured.Any(c => c.Name == p.Name), EntraGroupNames.Supports(p)))];
 }

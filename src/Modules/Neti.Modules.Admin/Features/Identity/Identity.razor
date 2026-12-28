@@ -8,6 +8,7 @@
 @inject IJSRuntime Js
 @inject FreshSignIn Fresh
 @inject NavigationManager Nav
+@inject DirectoryHealth Health
 
 <PageTitle>Sign-in · Neti admin</PageTitle>
 
@@ -66,10 +67,17 @@
                 }
             </MudTd>
             <MudTd DataLabel="Status">
+                @{ var warning = _warnings.FirstOrDefault(w => w.Provider == context.Name); }
                 @if (context.Added is { Enabled: false }) {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Off</MudChip>
+                } else if (warning is { SignInBroken: true }) {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error">Not working</MudChip>
                 } else {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">On</MudChip>
+                }
+                @if (warning is not null) {
+                    <MudLink Href="@($"/admin/identity/connection/{Uri.EscapeDataString(context.Name)}")" Typo="Typo.caption" Underline="Underline.Always"
+                             Class="@($"d-block {(warning.SignInBroken ? "mud-error-text" : "mud-warning-text")}")" title="@warning.Text">@(warning.SignInBroken ? "Nobody can sign in" : "Permission missing")</MudLink>
                 }
             </MudTd>
             <MudTd Class="neti-row-actions">
@@ -77,6 +85,12 @@
                     <MudTooltip Text="Test sign-in: see what the provider sends and whether the rules let an account in">
                         <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Login" Href="@($"/admin/identity/test/{Uri.EscapeDataString(context.Name)}")" Target="_blank"
                                        aria-label="@($"Test sign-in with {context.Display}")" />
+                    </MudTooltip>
+                }
+                @if (context.HasDirectory) {
+                    <MudTooltip Text="Microsoft connection: the client secret and what Neti can read from Entra">
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Key" Href="@($"/admin/identity/connection/{Uri.EscapeDataString(context.Name)}")"
+                                       aria-label="@($"Microsoft connection for {context.Display}")" />
                     </MudTooltip>
                 }
                 @if (context.Added is { } added && _can.Owner) {
@@ -94,10 +108,11 @@
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
-    private sealed record Row(string Name, string Display, string Kind, IReadOnlyList<string> Rules, SignInProviderRecordInfo? Added);
+    private sealed record Row(string Name, string Display, string Kind, IReadOnlyList<string> Rules, SignInProviderRecordInfo? Added, bool HasDirectory);
 
     private PersonPermissions? _can;
     private List<Row> _rows = [];
+    private IReadOnlyList<DirectoryWarning> _warnings = [];
 
     protected override async Task OnInitializedAsync() {
         _can = await Admin.CurrentAsync();
@@ -106,12 +121,19 @@
         }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender && (await Admin.CurrentAsync()).Has(NetiPermissions.SignInManage)) {
+            _warnings = await Health.WarningsAsync();
+            StateHasChanged();
+        }
+    }
+
     private async Task LoadAsync() {
         var added = await Store.ListAsync(CancellationToken.None);
-        var rows = (await Providers.AllAsync(CancellationToken.None)).Where(p => p.Configured).Select(p => new Row(p.Name, p.DisplayName, p.IsDev ? "development sign-in" : "OpenID Connect", p.Restrictions, null)).ToList();
+        var rows = (await Providers.AllAsync(CancellationToken.None)).Where(p => p.Configured).Select(p => new Row(p.Name, p.DisplayName, p.IsDev ? "development sign-in" : "OpenID Connect", p.Restrictions, null, p.HasDirectory)).ToList();
         rows.AddRange(added.Select(a => new Row(a.Name, a.DisplayName, a.Preset switch {
             SignInPreset.Entra => $"Microsoft Entra ID · tenant {a.Tenant}", SignInPreset.Google => "Google Workspace", _ => a.Tenant,
-        }, [.. a.AllowedEmailDomains.Select(d => $"email ends in @{d}"), .. a.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")], a)));
+        }, [.. a.AllowedEmailDomains.Select(d => $"email ends in @{d}"), .. a.RequiredClaims.Select(r => $"{r.Claim} is {string.Join(" or ", r.Values)}")], a, a.Preset == SignInPreset.Entra && a.HasSecret)));
         _rows = rows;
     }
 

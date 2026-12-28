@@ -45,7 +45,7 @@
             <MoreItemsTemplate><MudText Typo="Typo.caption" Class="d-block pa-3">There are more groups. Type the start of a name to find them.</MudText></MoreItemsTemplate>
         </MudAutocomplete>
         @if (_searchProblem is not null) {
-            <MudText Typo="Typo.caption" Class="d-block neti-field-help">@_searchProblem</MudText>
+            <MudText Typo="Typo.caption" Class="d-block neti-field-help">@_searchProblem<ConnectionLink Provider="@_provider" /></MudText>
         }
         @if (_saved is not null) {
             <MudText Typo="Typo.caption" Class="d-block neti-field-help">Remove a group to stop syncing it. Remove them all to stop importing.</MudText>
@@ -58,7 +58,10 @@
         </div>
         <MudButton Variant="Variant.Outlined" Disabled="_busy || (_groups.Count == 0 && _saved is null)" OnClick="PreviewAsync">@(_busy ? "Reading…" : "Preview")</MudButton>
         @if (_error is not null) {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">
+                @_error
+                <ConnectionLink Provider="@_provider" />
+            </MudAlert>
         }
     </MudPaper>
 
@@ -162,11 +165,19 @@
         try {
             var found = await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(text ?? "", _provider), CancellationToken.None);
             cancellationToken.ThrowIfCancellationRequested();
-            _searchProblem = found.Problem;
+            ShowProblem(found.Problem);
             return _matches = [.. found.Groups.Where(g => _groups.All(x => x.Id != g.Id))];
         } catch (Exception ex) when (ex is not OperationCanceledException) {
-            _searchProblem = "Group search isn't available right now.";
+            ShowProblem("Group search isn't available right now.");
             return [];
+        }
+    }
+
+    // Searching isn't an event of this component, so it doesn't redraw by itself.
+    private void ShowProblem(string? problem) {
+        if (_searchProblem != problem) {
+            _searchProblem = problem;
+            StateHasChanged();
         }
     }
 
