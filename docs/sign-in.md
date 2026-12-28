@@ -53,7 +53,7 @@ For Entra, the setup page also suggests:
 - in **Enterprise applications**, set **Assignment required** and assign the group of people who should use Neti, so Entra turns everyone else away before Neti sees them;
 - note when the client secret expires: sign-in stops working that day until a new one is entered.
 
-Entra sends group object IDs. To show group names in setup and the admin, and to pick groups by name, give the app registration the Microsoft Graph application permission `GroupMember.Read.All` with admin consent. Neti calls Graph as the app with the provider's client secret; sign-in itself doesn't change.
+Entra sends group object IDs. To show group names in setup and the admin, and to pick groups by name, give the app registration the Microsoft Graph application permission `GroupMember.Read.All` with admin consent. Neti calls Graph as the app with the provider's client secret; sign-in itself doesn't change. To [import people before they sign in](access.md#importing-people-before-they-sign-in), add `User.Read.All` too.
 
 ### Who may sign in
 

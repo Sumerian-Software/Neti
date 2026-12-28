@@ -1,0 +1,12 @@
+@Group.Name
+@if (Among.Count(g => string.Equals(g.Name, Group.Name, StringComparison.OrdinalIgnoreCase)) > 1) {
+    <MudText Typo="Typo.caption" Class="d-block">Another group has this name. ID @Group.Id</MudText>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ProviderGroupMatch Group { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ProviderGroupMatch> Among { get; set; } = [];
+}

@@ -17,7 +17,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219041312_SetupConcurrency";
+    public override string LastMigrationId => "20261228194847_PeopleImports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -113,6 +113,33 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("owners", "access");
             });
 
+        modelBuilder.Entity("Neti.Modules.Access.PeopleImportRecord", b =>
+            {
+                b.Property<string>("Provider")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("provider");
+
+                b.Property<string>("Groups")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("groups");
+
+                b.Property<DateTimeOffset>("SyncedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("synced_at");
+
+                b.Property<string>("SyncedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("synced_by");
+
+                b.HasKey("Provider");
+
+                b.ToTable("people_imports", "access");
+            });
+
         modelBuilder.Entity("Neti.Modules.Access.PersonRecord", b =>
             {
                 b.Property<string>("Subject")
@@ -129,7 +156,8 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("first_seen_at");
 
-                b.Property<DateTimeOffset>("LastSignInAt")
+                b.Property<DateTimeOffset?>("LastSignInAt")
+                    .IsConcurrencyToken()
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_sign_in_at");
 

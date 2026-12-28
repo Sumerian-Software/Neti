@@ -2156,26 +2156,9 @@ tr.neti-tools-flagged {
 .neti-sessions li:focus {
   outline: none;
 }
-.neti-claim-names {
-  font-size: .82rem;
-  margin: 4px 0 2px;
-  padding-inline: 14px;
-}
-.neti-claim-names b {
-  font-weight: 600;
-}
-.neti-claim-names code {
-  color: var(--mud-palette-text-secondary);
-}
-.neti-claim-warn {
-  color: var(--mud-palette-warning-darken, var(--mud-palette-warning));
-}
 .neti-field-help {
   padding-inline: 14px;
   color: var(--mud-palette-text-secondary);
-}
-.neti-claim-names code {
-  font-size: .78rem;
 }
 .neti-memory-strip {
   background: var(--mud-palette-warning);

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json.Serialization;
+using Neti.Modules.Auth.Contracts;
 
 namespace Neti.Modules.Auth;
 
@@ -32,7 +33,7 @@ public sealed class EntraGroupNames {
 
     /// <summary>Names for group IDs from one provider, or from every Entra provider when none is named.</summary>
     public async Task<GroupNameLookup> DescribeAsync(string? provider, IReadOnlyCollection<string> ids, CancellationToken cancellationToken) {
-        var candidates = provider is null ? _providers.All.Where(Supports).ToList() : _providers.Find(provider) is { } one && Supports(one) ? [one] : [];
+        var candidates = Candidates(provider);
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string? problem = null;
         foreach (var candidate in candidates) {
@@ -98,16 +99,16 @@ public sealed class EntraGroupNames {
         }
     }
 
-    /// <summary>Groups whose names start with the text, from every Entra provider that can look them up.</summary>
-    public async Task<(IReadOnlyList<(string Id, string Name)> Groups, bool Available, string? Problem)> SearchAsync(string text, CancellationToken cancellationToken) {
-        var candidates = _providers.All.Where(Supports).ToList();
+    /// <summary>Groups whose names start with the text, from one Entra provider or every one that can look them up.</summary>
+    public async Task<(IReadOnlyList<(string Id, string Name)> Groups, bool Available, string? Problem)> SearchAsync(string? text, string? only, CancellationToken cancellationToken) {
+        var candidates = Candidates(only);
         if (candidates.Count == 0) {
             return ([], false, null);
         }
-        var term = text.Trim();
-        if (term.Length == 0) {
+        if (text is null) {
             return ([], true, null);
         }
+        var term = text.Trim();
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string? problem = null;
         foreach (var provider in candidates) {
@@ -118,8 +119,9 @@ public sealed class EntraGroupNames {
                     continue;
                 }
                 using var client = _http.CreateClient(nameof(EntraGroupNames));
-                var filter = Uri.EscapeDataString($"startswith(displayName,'{term.Replace("'", "''", StringComparison.Ordinal)}')");
-                using var request = new HttpRequestMessage(HttpMethod.Get, $"{Graph}?$filter={filter}&$select=id,displayName&$top=20");
+                var query = term.Length == 0 ? "$orderby=displayName"
+                    : "$filter=" + Uri.EscapeDataString($"startswith(displayName,'{term.Replace("'", "''", StringComparison.Ordinal)}')");
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"{Graph}?{query}&$select=id,displayName&$top={ProviderGroupMatches.Most + 1}");
                 request.Headers.Authorization = new("Bearer", token);
                 using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
                 if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized) {
@@ -143,6 +145,10 @@ public sealed class EntraGroupNames {
         return ([.. found.Select(f => (f.Key, f.Value)).OrderBy(f => f.Value, StringComparer.OrdinalIgnoreCase)], true, problem);
     }
 
+    // A named provider counts even when switched off, so its rules can be set before anyone signs in with it.
+    private List<IdentityProvider> Candidates(string? provider) =>
+        provider is null ? [.. _providers.All.Where(Supports)] : _providers.FindForTest(provider) is { } one && Supports(one) ? [one] : [];
+
     private static string? Tenant(IdentityProvider provider) {
         if (provider.Options?.Authority is not { } authority || !Uri.TryCreate(authority, UriKind.Absolute, out var uri)
             || !uri.Host.Equals("login.microsoftonline.com", StringComparison.OrdinalIgnoreCase)) {
@@ -151,6 +157,11 @@ public sealed class EntraGroupNames {
         var tenant = uri.AbsolutePath.Trim('/').Split('/')[0];
         return tenant is "" or "common" or "organizations" or "consumers" ? null : tenant;
     }
+
+    /// <summary>A Graph token for the provider's app registration, or null when Entra refuses one.</summary>
+    internal async Task<string?> TokenAsync(IdentityProvider provider, CancellationToken cancellationToken) =>
+        Tenant(provider) is { } tenant && provider.Options?.ClientSecret is { Length: > 0 } secret
+            ? await TokenAsync(tenant, provider.Options.ClientId, secret, cancellationToken).ConfigureAwait(false) : null;
 
     private async Task<string?> TokenAsync(string tenant, string clientId, string secret, CancellationToken cancellationToken) {
         var key = $"{tenant}|{clientId}";

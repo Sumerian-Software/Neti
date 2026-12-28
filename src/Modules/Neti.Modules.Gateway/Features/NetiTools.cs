@@ -73,7 +73,7 @@ internal static class NetiTools {
             """{"type":"object","properties":{"id":{"type":"string","description":"Detection id from list_detections"}},"required":["id"]}""",
             GetDetectionAsync),
         new("list_people", NetiPermissions.AccessRead,
-            "People who have signed in to Neti, their access groups and last sign-in.",
+            "People who have signed in to Neti or been imported, their access groups and last sign-in (null if they haven't signed in yet).",
             """{"type":"object","properties":{"search":{"type":"string"}}}""",
             ListPeopleAsync),
         new("list_groups", NetiPermissions.AccessRead,
@@ -233,8 +233,11 @@ internal static class NetiTools {
         var directory = c.Service<AccessClient>();
         var servers = (await c.Service<RegistryClient>().ListAsync(c.Ct).ConfigureAwait(false)).ToDictionary(s => s.Id, s => s.Name);
         var access = await directory.ListServersAsync(c.Ct).ConfigureAwait(false);
-        return (await directory.ListGroupsAsync(c.Ct).ConfigureAwait(false)).Select(g => new {
-            g.Name, g.Description, people = g.Subjects, claimRules = g.Claims.Select(r => $"{r.Claim} = {r.Value}"),
+        var groups = await directory.ListGroupsAsync(c.Ct).ConfigureAwait(false);
+        var names = await directory.GroupNamesAsync(
+            [.. groups.SelectMany(g => g.Claims).Where(r => r.Claim == "groups").Select(r => r.Value).Distinct()], c.Ct).ConfigureAwait(false);
+        return groups.Select(g => new {
+            g.Name, g.Description, people = g.Subjects, claimRules = g.Claims.Select(r => $"{r.Claim} = {(r.Claim == "groups" ? names.GetValueOrDefault(r.Value, r.Value) : r.Value)}"),
             servers = access.Where(a => a.GroupIds.Contains(g.Id)).Select(a => servers.GetValueOrDefault(a.ServerId, "unknown")),
         });
     }

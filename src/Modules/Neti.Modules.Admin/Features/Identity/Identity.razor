@@ -7,6 +7,7 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime Js
 @inject FreshSignIn Fresh
+@inject NavigationManager Nav
 
 <PageTitle>Sign-in · Neti admin</PageTitle>
 
@@ -60,7 +61,7 @@
                     <span class="mud-warning-text">Anyone with an account there</span>
                 } else {
                     @foreach (var rule in context.Rules) {
-                        <MudText Typo="Typo.body2">@rule</MudText>
+                        <MudText Typo="Typo.body2"><NamedText Text="@rule" Provider="@context.Name" /></MudText>
                     }
                 }
             </MudTd>
@@ -138,23 +139,7 @@
         if (!await AllowedAsync()) {
             return;
         }
-        if (!await Fresh.EnsureAsync(AuthenticationState, "Changing sign-in")) {
-            return;
-        }
-        var actor = await AdminActor.FromAsync(AuthenticationState);
-        var dialog = await Dialogs.ShowAsync<SignInProviderDialog>(provider is null ? "Add a provider" : $"Edit {provider.DisplayName}",
-            new DialogParameters<SignInProviderDialog> {
-                { d => d.Provider, provider }, { d => d.Preset, preset }, { d => d.ActorSubject, actor.Subject }, { d => d.ActorName, actor.Name },
-                { d => d.TakenNames, [.. _rows.Select(r => r.Name)] },
-            }, NetiDialogs.Options(MaxWidth.Medium));
-        if (await dialog.Result is { Canceled: false, Data: string name }) {
-            await LoadAsync();
-            var on = _rows.FirstOrDefault(r => r.Name == name)?.Added?.Enabled == true;
-            Snackbar.Add(provider is not null ? $"Saved {name}."
-                : on ? $"Added {name}. It's on the sign-in page now."
-                : $"Added {name}, switched off. Use Test sign-in on its row, then switch it on.", Severity.Success);
-            StateHasChanged();
-        }
+        Nav.NavigateTo(provider is null ? $"/admin/identity/add/{preset.ToString().ToLowerInvariant()}" : $"/admin/identity/providers/{Uri.EscapeDataString(provider.Name)}");
     }
 
     private async Task DeleteAsync(SignInProviderRecordInfo provider) {

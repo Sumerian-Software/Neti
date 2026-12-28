@@ -15,7 +15,7 @@
                 @if (AuditView.Meaning(Entry.Reason) is { } meaning) {
                     @meaning<br /><code>@Entry.Reason</code>
                 } else {
-                    @(Entry.Reason ?? "—")
+                    <NamedText Text="@(Entry.Reason ?? "—")" />
                 }
             </dd>
             @if (AuditView.Duration(Entry) is { } ms) {

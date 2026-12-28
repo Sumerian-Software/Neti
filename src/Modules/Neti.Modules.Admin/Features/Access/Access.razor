@@ -7,6 +7,7 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject PeopleImportClient Import
 
 <PageTitle>Access · Neti admin</PageTitle>
 
@@ -19,7 +20,12 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
         <MudText Typo="Typo.h4" HtmlTag="h1">Access</MudText>
         <MudSpacer />
-        @if (CanManage) {
+        @if (CanManage && _tab == 1 && _directories.Count > 0) {
+            @if (_imports.Any(i => _directories.Any(d => d.Provider == i.Provider))) {
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Sync" Class="mr-2" Disabled="_syncing" OnClick="SyncAsync">@(_syncing ? "Syncing…" : "Sync now")</MudButton>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.GroupAdd" Href="/admin/access/import">Import people</MudButton>
+        } else if (CanManage && _tab == 0) {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => EditAsync(null)">Add group</MudButton>
         }
     </MudStack>
@@ -62,7 +68,7 @@
                                 <MudText Typo="Typo.caption">none</MudText>
                             }
                             @foreach (var rule in context.Claims) {
-                                <code class="d-block">@rule.Claim = @rule.Value</code>
+                                <code class="d-block"><NamedText Text="@($"{rule.Claim} = {rule.Value}")" /></code>
                             }
                         </MudTd>
                         <MudTd DataLabel="Servers">
@@ -88,7 +94,7 @@
             @if (_people is null) {
                 <MudProgressLinear Indeterminate="true" />
             } else if (_people.Count == 0) {
-                <MudText Typo="Typo.body2" Class="pa-4">Nobody has signed in yet. People appear here at their first sign-in.</MudText>
+                <MudText Typo="Typo.body2" Class="pa-4">Nobody has signed in yet. People appear here at their first sign-in, or when you import them from Microsoft Entra ID.</MudText>
             } else {
                 <MudTable Class="neti-stack-cards" Items="_people" Dense="true" Elevation="0" Hover="true" Filter="Matches" OnRowClick="@((TableRowClickEventArgs<PersonInfo> e) => OpenPersonAsync(e.Item!))" RowClass="neti-clickable" T="PersonInfo">
                     <ToolBarContent>
@@ -114,11 +120,14 @@
                             }
                         </MudTd>
                         <MudTd DataLabel="Admin roles">@RolesOf(context.Subject)</MudTd>
-                        <MudTd DataLabel="Last sign-in">@NetiTime.Minutes(context.LastSignInAt)</MudTd>
+                        <MudTd DataLabel="Last sign-in">@(context.LastSignInAt is { } at ? NetiTime.Minutes(at) : "Not signed in yet")</MudTd>
                     </RowTemplate>
                     <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
                 </MudTable>
                 <MudText Typo="Typo.caption" Class="d-block mt-2">
+                    @foreach (var import in _imports) {
+                        <span class="d-block">Imported from @import.Groups.Count @(import.Groups.Count == 1 ? "group" : "groups") at @DirectoryName(import.Provider), last synced @NetiTime.Minutes(import.SyncedAt) by @import.SyncedBy.</span>
+                    }
                     Claims are read at each sign-in, so a change at the identity provider applies from the person's next sign-in. A change here applies at once.
                 </MudText>
             }
@@ -139,6 +148,10 @@
     private IReadOnlyList<McpServerInfo> _servers = [];
     private Dictionary<string, PersonPermissions> _permissions = [];
 
+    private IReadOnlyList<PeopleImportInfo> _imports = [];
+    private IReadOnlyList<SignInDirectory> _directories = [];
+    private bool _syncing;
+
     private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
 
     [SupplyParameterFromQuery(Name = "tab")]
@@ -157,6 +170,8 @@
         _people = await Directory.ListPeopleAsync(CancellationToken.None);
         _serverAccess = await Directory.ListServersAsync(CancellationToken.None);
         _servers = await Servers.ListAsync(CancellationToken.None);
+        _imports = await Import.ListAsync();
+        _directories = await Import.DirectoriesAsync();
         var permissions = new Dictionary<string, PersonPermissions>(StringComparer.Ordinal);
         foreach (var person in _people) {
             permissions[person.Subject] = await Permissions.ForAsync(person.Subject, CancellationToken.None);
@@ -174,7 +189,8 @@
 
     private string Members(AccessGroupInfo group) {
         var count = _people?.Count(p => p.GroupIds.Contains(group.Id)) ?? 0;
-        return $"{count} signed-in {(count == 1 ? "person" : "people")}";
+        var waiting = _people?.Count(p => p.LastSignInAt is null && p.GroupIds.Contains(group.Id)) ?? 0;
+        return $"{count} {(count == 1 ? "person" : "people")}" + (waiting > 0 ? $", {waiting} not signed in yet" : "");
     }
 
     private IEnumerable<McpServerInfo> ServersFor(Guid group) =>
@@ -200,6 +216,38 @@
         return new AccessActor(actor.Subject, actor.Name);
     }
 
+    private string DirectoryName(string provider) => _directories.FirstOrDefault(d => d.Provider == provider)?.DisplayName ?? provider;
+
+    private async Task SyncAsync() {
+        if (!await AllowedAsync()) {
+            return;
+        }
+        _syncing = true;
+        try {
+            foreach (var import in _imports.Where(i => _directories.Any(d => d.Provider == i.Provider))) {
+                var name = DirectoryName(import.Provider);
+                var preview = await Import.PreviewAsync(import.Provider, import.Groups);
+                if (preview.Problem is { } problem) {
+                    Snackbar.Add($"{name}: {problem}", Severity.Error);
+                    continue;
+                }
+                if (preview.Plan.Removed.Count > 0 && !await Dialogs.ConfirmAsync($"Remove {PeopleImportClient.People(preview.Plan.Removed.Count)}?",
+                        $"They never signed in, and aren't enabled members of the groups you import from {name} any more.", "Sync and remove",
+                        PeopleImportClient.Names(preview.Plan.Removed))) {
+                    continue;
+                }
+                var result = await Import.ApplyAsync(import.Provider, import.Groups, preview, await ActorAsync());
+                Snackbar.Add(result.Succeeded ? $"Synced {name}: {PeopleImportClient.Summary(preview.Plan)}." : result.Error ?? "The change was refused.",
+                    result.Succeeded ? Severity.Success : Severity.Error);
+            }
+            await LoadAsync();
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Snackbar.Add("The sync didn't finish. Try again in a minute.", Severity.Error);
+        } finally {
+            _syncing = false;
+        }
+    }
+
     private Task OpenPersonAsync(PersonInfo person) {
         Nav.NavigateTo($"/admin/access/people/{Uri.EscapeDataString(person.Subject)}");
         return Task.CompletedTask;
@@ -218,7 +266,7 @@
         var servers = ServersFor(group.Id).Select(s => s.Name).ToList();
         if (!await Dialogs.ConfirmAsync($"Delete {group.Name}?", "This can't be undone.", $"Delete {group.Name}", [
                 servers.Count == 0 ? "No server is limited to it." : $"Its members lose {string.Join(", ", servers)}, unless another of their groups allows it.",
-                $"{_people?.Count(p => p.GroupIds.Contains(group.Id)) ?? 0} signed-in people are in it now.",
+                $"{_people?.Count(p => p.GroupIds.Contains(group.Id)) ?? 0} people are in it now.",
             ])) {
             return;
         }

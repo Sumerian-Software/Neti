@@ -1,0 +1,53 @@
+<MudAutocomplete T="PersonInfo" @ref="_field" Label="@Label" Variant="Variant.Outlined" Class="mb-1" SearchFunc="SearchAsync" ToStringFunc="@(p => p is null ? "" : p.Name ?? p.Subject)"
+                 ValueChanged="AddAsync" ResetValueOnEmptyText="true" CoerceText="false" MaxItems="@Shown" Disabled="People.Count == 0" HelperText="@HelperText">
+    <ItemTemplate Context="person">
+        @(person.Name ?? person.Subject)
+        @if (person.LastSignInAt is null) {
+            <MudText Typo="Typo.caption" Class="d-block">Not signed in yet</MudText>
+        }
+    </ItemTemplate>
+</MudAutocomplete>
+<div class="mb-3">
+    @foreach (var subject in Selected.OrderBy(Display, StringComparer.OrdinalIgnoreCase)) {
+        <MudChip T="string" @key="subject" Size="Size.Small" Variant="Variant.Outlined" OnClose="_ => RemoveAsync(subject)" CloseIcon="@Icons.Material.Filled.Close"
+                 title="@subject" aria-label="@($"Remove {Display(subject)}")">@Display(subject)</MudChip>
+    }
+</div>
+
+@code {
+    private const int Shown = 50;
+    private MudAutocomplete<PersonInfo>? _field;
+
+    [Parameter]
+    public string Label { get; set; } = "Add people";
+
+    [Parameter]
+    public string? HelperText { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PersonInfo> People { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyCollection<string> Selected { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyCollection<string>> SelectedChanged { get; set; }
+
+    private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
+
+    private Task<IEnumerable<PersonInfo>> SearchAsync(string? text, CancellationToken cancellationToken) =>
+        Task.FromResult(People.Where(p => !Selected.Contains(p.Subject) && (string.IsNullOrWhiteSpace(text)
+            || (p.Name ?? "").Contains(text.Trim(), StringComparison.OrdinalIgnoreCase) || p.Subject.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase))).Take(Shown));
+
+    private async Task AddAsync(PersonInfo? person) {
+        if (person is null) {
+            return;
+        }
+        if (!Selected.Contains(person.Subject)) {
+            await SelectedChanged.InvokeAsync([.. Selected, person.Subject]);
+        }
+        await _field!.ClearAsync();
+    }
+
+    private Task RemoveAsync(string subject) => SelectedChanged.InvokeAsync([.. Selected.Where(s => s != subject)]);
+}

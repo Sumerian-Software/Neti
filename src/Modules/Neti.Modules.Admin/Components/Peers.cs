@@ -29,6 +29,39 @@ internal sealed class AccessDirectoryClient(IWolverineRuntime runtime) : PeerCli
         (await AskAsync<ServerTools>(new ListServerTools(serverId), cancellationToken).ConfigureAwait(false)).Items;
 }
 
+/// <summary>Imports people from sign-in providers' directories: Auth reads them, Access keeps them.</summary>
+internal sealed class PeopleImportClient(IWolverineRuntime runtime) : PeerClient(runtime) {
+    public async Task<IReadOnlyList<SignInDirectory>> DirectoriesAsync() =>
+        (await AskAsync<DirectoryList>(new ListDirectories(), CancellationToken.None).ConfigureAwait(false)).Items;
+
+    public async Task<IReadOnlyList<PeopleImportInfo>> ListAsync() =>
+        (await AskAsync<PeopleImports>(new ListPeopleImports(), CancellationToken.None).ConfigureAwait(false)).Items;
+
+    public async Task<PeopleImportPreview> PreviewAsync(string provider, IReadOnlyList<ImportGroup> groups) {
+        var read = groups.Count == 0 ? new DirectoryMembers([], 0, null) : await AskAsync<DirectoryMembers>(
+            new ReadDirectoryMembers(provider, [.. groups.Select(g => new ProviderGroupMatch(g.Id, g.Name))]), CancellationToken.None).ConfigureAwait(false);
+        if (read.Problem is not null) {
+            return new([], new([], [], 0, [], []), 0, read.Problem);
+        }
+        var people = read.People.Select(p => new ImportedPerson(p.Subject, p.Name, [.. p.Claims.Select(c => new PersonClaim(c.Type, c.Value))])).ToList();
+        var plan = await AskAsync<PeopleImportPlan>(new PlanPeopleImport(provider, people), CancellationToken.None).ConfigureAwait(false);
+        return new(people, plan, read.Disabled, null);
+    }
+
+    public Task<AccessResult> ApplyAsync(string provider, IReadOnlyList<ImportGroup> groups, PeopleImportPreview preview, AccessActor actor) =>
+        AskAsync<AccessResult>(new ImportPeople(provider, groups, preview.People, actor), CancellationToken.None);
+
+    public static string People(int count) => $"{count} {(count == 1 ? "person" : "people")}";
+
+    public static string Summary(PeopleImportPlan plan) => $"{plan.Added.Count} added, {plan.Updated.Count} updated, {plan.Removed.Count} removed";
+
+    public static IReadOnlyList<string> Names(IReadOnlyList<LeavingPerson> people) =>
+        [.. people.Take(8).Select(p => p.Name ?? p.Subject), .. people.Count > 8 ? [$"and {people.Count - 8} more"] : Array.Empty<string>()];
+}
+
+/// <summary>The people a directory returned and what importing them would change, or why it couldn't be read.</summary>
+internal sealed record PeopleImportPreview(IReadOnlyList<ImportedPerson> People, PeopleImportPlan Plan, int Disabled, string? Problem);
+
 /// <summary>The Access module's roles and permissions.</summary>
 internal sealed class PermissionsClient(IWolverineRuntime runtime) : PeerClient(runtime) {
     public async ValueTask<PersonPermissions> ForAsync(string subject, CancellationToken cancellationToken) =>

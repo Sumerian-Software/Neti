@@ -244,6 +244,10 @@ internal static class AccessJson {
 
     public static string From(IEnumerable<ClaimMatch> matches) => JsonSerializer.Serialize(matches.ToList(), Options);
 
+    public static string From(IEnumerable<ImportGroup> groups) => JsonSerializer.Serialize(groups.ToList(), Options);
+
+    public static IReadOnlyList<ImportGroup> Groups(string json) => JsonSerializer.Deserialize<List<ImportGroup>>(json, Options) ?? [];
+
     public static IReadOnlyList<PersonClaim> Claims(string json) => JsonSerializer.Deserialize<List<PersonClaim>>(json, Options) ?? [];
 
     public static IReadOnlyList<ClaimMatch> Matches(string json) => JsonSerializer.Deserialize<List<ClaimMatch>>(json, Options) ?? [];

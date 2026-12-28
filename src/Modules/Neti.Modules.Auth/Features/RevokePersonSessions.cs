@@ -134,7 +134,7 @@ public static class SearchProviderGroupsHandler {
     public static async Task<ProviderGroupMatches> Handle(SearchProviderGroups query, EntraGroupNames groups, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(groups);
-        var (found, available, problem) = await groups.SearchAsync(query.Text, cancellationToken).ConfigureAwait(false);
+        var (found, available, problem) = await groups.SearchAsync(query.Text, query.Provider, cancellationToken).ConfigureAwait(false);
         return new([.. found.Select(g => new ProviderGroupMatch(g.Id, g.Name))], available, problem);
     }
 }

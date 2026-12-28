@@ -66,17 +66,14 @@
         </MudGrid>
 
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1 mt-4">Holders</MudText>
-        <MudSelect T="string" Label="People" MultiSelection="true" @bind-SelectedValues="_selected" Variant="Variant.Outlined" Class="mb-3"
-                   ToStringFunc="Display" Disabled="People.Count == 0" HelperText="People who have signed in.">
-            @foreach (var person in People) {
-                <MudSelectItem T="string" Value="person.Subject">@(person.Name ?? person.Subject)</MudSelectItem>
-            }
-        </MudSelect>
+        <PeoplePicker People="People" @bind-Selected="_selected"
+                      HelperText="@(People.Count == 0 ? "Nobody has signed in or been imported yet; add people by id below, or use a claim rule." : "Search people who have signed in or been imported.")" />
         <MudTextField @bind-Value="_extra" Label="Other people, by id" Lines="2" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                      Error="_extraError is not null" ErrorText="@_extraError" HelperText="One per line, as provider:id, for someone who hasn't signed in yet." />
-        <MudTextField @bind-Value="_claims" Label="Claim rules" Lines="2" Variant="Variant.Outlined" Class="mb-1 neti-mono-input"
-                      Placeholder="groups = 0b6f2d6c-…" Error="_claimsError is not null" ErrorText="@_claimsError"
-                      HelperText="One per line as claim = value, e.g. an Entra group. Anyone whose sign-in carries it holds the role." />
+                      Error="_extraError is not null" ErrorText="@_extraError" HelperText="One per line, as provider:id, for someone who isn't in the list above." />
+        <ClaimRulesField @bind-Value="_claims" Error="@_claimsError" GroupHelp="Members of the group you pick hold this role from their next sign-in." />
+        <MudText Typo="Typo.caption" Class="d-block mb-1 neti-field-help">
+            One per line as claim = value. Anyone whose sign-in carries it holds the role.
+        </MudText>
         @if (_error is not null) {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
         }
@@ -178,8 +175,6 @@
             _permissions.Remove(permission);
         }
     }
-
-    private string Display(string subject) => People.FirstOrDefault(p => p.Subject == subject)?.Name ?? subject;
 
     private sealed record RoleDraft(string Name, string? Description, string[] Permissions, string[] Selected, string? Extra, string? Claims);
 
