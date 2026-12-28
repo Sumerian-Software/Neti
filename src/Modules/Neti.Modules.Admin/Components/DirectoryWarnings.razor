@@ -1,0 +1,21 @@
+@inject DirectoryHealth Health
+
+@foreach (var warning in _warnings) {
+    <div class="@($"neti-banner {(warning.SignInBroken ? "neti-banner-off" : "neti-banner-monitor")} mb-3")" role="status">
+        <MudIcon Icon="@(warning.SignInBroken ? Icons.Material.Filled.GppBad : Icons.Material.Filled.Warning)" Size="Size.Small" />
+        <div>@warning.Text</div>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" Href="@($"/admin/identity/connection/{Uri.EscapeDataString(warning.Provider)}")">@(warning.SignInBroken ? "Fix sign-in" : "See permissions")</MudButton>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<DirectoryWarning> _warnings = [];
+
+    // After the first render, so a slow answer from Microsoft doesn't hold up the page.
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            _warnings = await Health.WarningsAsync();
+            StateHasChanged();
+        }
+    }
+}

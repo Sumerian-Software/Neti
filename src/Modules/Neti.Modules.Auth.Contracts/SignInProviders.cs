@@ -3,9 +3,10 @@ namespace Neti.Modules.Auth.Contracts;
 /// <summary>
 /// An identity provider and the human-readable rules that limit who may sign in with it, e.g. "email ends in
 /// @example.com". No restrictions means anyone with an account there. Configured is true for providers from
-/// configuration, false for those set up in the admin interface.
+/// configuration, false for those set up in the admin interface. HasDirectory is true when Neti can ask it for group names.
 /// </summary>
-public sealed record SignInProviderInfo(string Name, string DisplayName, bool IsDev, IReadOnlyList<string> Restrictions, bool Configured = true);
+public sealed record SignInProviderInfo(string Name, string DisplayName, bool IsDev, IReadOnlyList<string> Restrictions, bool Configured = true,
+    bool HasDirectory = false);
 
 /// <summary>Every identity provider people can sign in with. Replies <see cref="SignInProviderList"/>.</summary>
 public sealed record ListSignInProviders;

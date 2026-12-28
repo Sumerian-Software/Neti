@@ -53,7 +53,31 @@ For Entra, the setup page also suggests:
 - in **Enterprise applications**, set **Assignment required** and assign the group of people who should use Neti, so Entra turns everyone else away before Neti sees them;
 - note when the client secret expires: sign-in stops working that day until a new one is entered.
 
-Entra sends group object IDs. To show group names in setup and the admin, and to pick groups by name, give the app registration the Microsoft Graph application permission `GroupMember.Read.All` with admin consent. Neti calls Graph as the app with the provider's client secret; sign-in itself doesn't change.
+Entra sends group object IDs. To show group names in setup and the admin, and to pick groups by name, give the app registration the Microsoft Graph application permission `GroupMember.Read.All` with admin consent. Neti calls Graph as the app with the provider's client secret; sign-in itself doesn't change. To [import people before they sign in](access.md#importing-people-before-they-sign-in), add `User.Read.All` too.
+
+### Microsoft Graph permissions
+
+The key icon on an Entra provider's row on the **Sign-in** page opens its **Microsoft connection**: whether Entra accepts the client secret, and which Graph permissions the app registration holds. It needs a client secret. Both permissions are optional, and sign-in works without them.
+
+| Application permission | What Neti uses it for |
+|---|---|
+| `GroupMember.Read.All` | Showing and picking groups by name |
+| `User.Read.All` | Importing people, together with `GroupMember.Read.All` |
+
+If one is missing, add it to the app registration first, then approve it in one of these ways:
+
+| Way | Role needed in Entra | What it approves |
+|---|---|---|
+| **Grant admin consent** on the page | Privileged Role Administrator or Global Administrator | Every Microsoft Graph permission listed on the app registration |
+| The Azure CLI commands on the page | Global Administrator | Every permission listed on the app registration, for all APIs, without a page to review them |
+
+An Application Administrator or Cloud Application Administrator can't approve these permissions. Consent may also remove permissions granted earlier that are no longer listed on the app registration.
+
+If someone else has to approve, **Copy a request for an administrator** gives you a message with the permissions, the role needed and the link. They don't need access to Neti: Microsoft sends them to a page that says whether it worked.
+
+Neti never grants itself permissions: that would need rights close to full control of the tenant. Entra can take a few minutes to apply a change; after you approve one, the page keeps checking for five minutes. **Check again** asks with a new token.
+
+The dashboard and the **Sign-in** page warn people with `signin.manage` when a missing permission affects something in use: `GroupMember.Read.All` when a rule names an Entra group, and both when people are imported. They also warn when Entra refuses the provider's settings, such as an expired client secret, which stops everyone signing in with it; the page says how to fix it. Neti checks when one of those pages is opened, at most every few minutes, and sends no message elsewhere, so note when the secret expires.
 
 ### Who may sign in
 

@@ -6,10 +6,10 @@ public sealed record ListAccessGroups;
 /// <summary>The access groups.</summary>
 public sealed record AccessGroups(IReadOnlyList<AccessGroupInfo> Items);
 
-/// <summary>Everyone who has signed in. Replies <see cref="People"/>.</summary>
+/// <summary>Everyone who has signed in or been imported. Replies <see cref="People"/>.</summary>
 public sealed record ListPeople;
 
-/// <summary>People who have signed in.</summary>
+/// <summary>People who have signed in or been imported.</summary>
 public sealed record People(IReadOnlyList<PersonInfo> Items);
 
 /// <summary>Each server's access settings. Replies <see cref="ServerAccessList"/>.</summary>

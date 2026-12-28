@@ -31,7 +31,7 @@ Changes are audited as `access.server.groups`. The posture panel on the dashboar
 
 Groups are managed on the **Groups** tab of the **Access** page. A group has a name (up to 60 characters), an optional description, and members:
 
-- **Listed people**: chosen from people who have signed in, or entered one per line as `provider:id` for someone who hasn't signed in yet.
+- **Listed people**: chosen from people who have signed in or been [imported](#importing-people-before-they-sign-in), or entered one per line as `provider:id` for anyone else.
 - **Claim rules**: one per line as `claim = value`. Anyone whose sign-in carries a matching claim is a member, for example `groups = <Entra group object id>`, or `tid = <tenant id>` for everyone in one tenant.
 
 A group's editor also lists the servers limited to it. Picking a server there adds the group to that server's audience (switching a server open to everyone or nobody to this group); clearing one takes the group off it.
@@ -46,9 +46,11 @@ Neti records each person and their claims at every sign-in: the provider's group
 
 **Entra group names.** Entra sends group object IDs, not names. When the app registration of an Entra sign-in provider has the Microsoft Graph application permission `GroupMember.Read.All` with admin consent, Neti looks names up with the provider's client secret:
 
-- the group editor offers **Add an Entra group by name**, which writes the claim rule for you;
-- the group editor and people's pages show each group's name beside its ID;
-- an ID that isn't a group in your tenant is flagged, so a mistyped ID stands out (directory roles aren't looked up).
+- the group, role and sign-in provider editors offer **Add an Entra group by name** and list the chosen groups by name;
+- names replace IDs across the admin interface, first-time setup and Neti's own MCP tools; hover over a name to see the ID;
+- a chosen ID that isn't a group in your tenant is flagged (directory roles aren't looked up), and two groups with the same name show their IDs when you search.
+
+Rules still store and match the ID, because that is what Entra sends and names can change or repeat. A renamed group keeps working, and its new name shows within the hour. The audit trail stores IDs as well, so exports show them.
 
 Without the permission, IDs are shown on their own and sign-in is unaffected. [sign-in.md](sign-in.md) covers setting up the provider.
 
@@ -90,7 +92,25 @@ Tool changes are audited as `access.tool.override`.
 
 ## People
 
-The **People** tab of the **Access** page lists everyone who has signed in to Neti, with their groups, admin roles and last sign-in. People appear at their first sign-in. Open someone to see their page.
+The **People** tab of the **Access** page lists everyone who has signed in to Neti or been imported, with their groups, admin roles and last sign-in. Open someone to see their page.
+
+### Importing people before they sign in
+
+With `access.manage`, **Import people** on the **People** tab adds the members of Microsoft Entra groups before their first sign-in, so you can put them in access groups and roles ahead of time. Only Entra is supported.
+
+It needs an Entra sign-in provider with a client secret, whose app registration has the Microsoft Graph application permissions `GroupMember.Read.All` and `User.Read.All` with admin consent. A provider set up in configuration also needs `SubjectClaim` set to `oid`. If one is missing, the preview names it; see [Microsoft Graph permissions](sign-in.md#microsoft-graph-permissions).
+
+1. Pick the Entra groups to import from. Only direct members are read, so add nested groups themselves. Accounts disabled in Entra are left out.
+2. **Preview** shows who would be added, updated or removed. Nothing is saved yet.
+3. **Import** saves the people and remembers the groups. **Sync now** on the **People** tab reads the same groups again; nothing syncs by itself.
+
+To stop syncing a group, open **Import people** again, remove it, then preview and choose **Save and sync**. Removing every group turns the button into **Stop importing**. The preview lists who will be removed.
+
+Importing gives nobody access by itself, and the provider's sign-in rules still apply. Imported people show as **Not signed in yet**. Until they sign in, claim rules are matched against the imported groups only, as a preview; at sign-in the claims the provider sends replace them. If the two differ, for example because the app registration doesn't send a group, the sign-in wins.
+
+A sync never changes people who have signed in. Someone who never signed in and is no longer in the groups is removed, unless an access group, role or owner entry names them. Owners can only be picked from people who have signed in.
+
+Imports are audited as `access.people.imported`.
 
 A person's page shows:
 

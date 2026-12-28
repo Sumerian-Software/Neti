@@ -53,7 +53,7 @@
                 }
                 @foreach (var group in Groups) {
                     <label class="choice"><input type="checkbox" name="group" value="@group.Id" checked="@group.Ticked"><span>@if (group.Name is not null) {
-                        <text><b>@group.Name</b> <code>@group.Id</code></text>
+                        <b title="@group.Id">@group.Name</b>
                     } else if (group.IsRole) {
                         <text><code>@group.Id</code> <span class="hint">(role)</span></text>
                     } else if (Preset == SignInPreset.Entra && NamesLookedUp) {

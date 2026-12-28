@@ -10,14 +10,14 @@ public sealed record PersonClaim(string Type, string Value);
 /// <summary>Someone signed in; remembers who they are and the claims access rules can match.</summary>
 public sealed record RecordSignIn(string Subject, string? Name, string Provider, IReadOnlyList<PersonClaim> Claims);
 
-/// <summary>A person who has signed in, with the groups they are in now.</summary>
+/// <summary>A person, with the groups they are in now. LastSignInAt is null for someone imported who hasn't signed in; their claims are then the expected ones.</summary>
 public sealed record PersonInfo(
     string Subject,
     string? Name,
     string Provider,
     IReadOnlyList<PersonClaim> Claims,
     DateTimeOffset FirstSeenAt,
-    DateTimeOffset LastSignInAt,
+    DateTimeOffset? LastSignInAt,
     IReadOnlyList<Guid> GroupIds);
 
 /// <summary>Anyone whose identity provider sends this claim with this value is a member.</summary>

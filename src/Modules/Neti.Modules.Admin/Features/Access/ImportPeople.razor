@@ -1,0 +1,250 @@
+@page "/admin/access/import"
+@inject AdminSession Admin
+@inject PeopleImportClient Import
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageTitle>Import people · Access · Neti admin</PageTitle>
+
+<MudLink Href="/admin/access?tab=people" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Access
+</MudLink>
+<MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-2">Import people</MudText>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <NoAccess Permission="@NetiPermissions.AccessManage" />
+} else if (_directories.Count == 0) {
+    <MudText Typo="Typo.body1">
+        People can be imported from Microsoft Entra ID. Set up an Entra sign-in provider with a client secret on the <MudLink Href="/admin/identity">Sign-in</MudLink> page first.
+        A provider set up in configuration also needs <code>oid</code> as its subject claim.
+    </MudText>
+} else {
+    <NavigationLock OnBeforeInternalNavigation="ConfirmLeaveAsync" ConfirmExternalNavigation="Changed" />
+    <MudText Typo="Typo.body2" Class="mb-4 neti-intro">
+        Add people before their first sign-in, so you can put them in access groups and roles. Importing gives nobody access by itself, and your sign-in rules still decide who gets in.
+    </MudText>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+        @if (_directories.Count > 1) {
+            <MudSelect T="string" Label="Sign-in provider" Value="_provider" ValueChanged="PickProviderAsync" Variant="Variant.Outlined" Class="mb-3" Disabled="_busy"
+                       ToStringFunc="@(p => _directories.FirstOrDefault(d => d.Provider == p)?.DisplayName ?? p ?? "")">
+                @foreach (var directory in _directories) {
+                    <MudSelectItem T="string" Value="directory.Provider">@directory.DisplayName</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <MudAutocomplete T="ProviderGroupMatch" @ref="_groupField" Label="Add an Entra group by name" Variant="Variant.Outlined" Class="mb-1" Disabled="_busy"
+                         SearchFunc="SearchAsync" ToStringFunc="@(g => g?.Name ?? "")" ValueChanged="AddAsync" DebounceInterval="300" MinCharacters="0" MaxItems="ProviderGroupMatches.Most"
+                         ResetValueOnEmptyText="true" CoerceText="false"
+                         HelperText="Only direct members are imported. For a group inside another group, add the inner group too.">
+            <ItemTemplate Context="group"><GroupMatch Group="group" Among="_matches" /></ItemTemplate>
+            <NoItemsTemplate><MudText Typo="Typo.body2" Class="pa-3">@(_searchProblem ?? "No group name starts with that.")</MudText></NoItemsTemplate>
+            <MoreItemsTemplate><MudText Typo="Typo.caption" Class="d-block pa-3">There are more groups. Type the start of a name to find them.</MudText></MoreItemsTemplate>
+        </MudAutocomplete>
+        @if (_searchProblem is not null) {
+            <MudText Typo="Typo.caption" Class="d-block neti-field-help">@_searchProblem<ConnectionLink Provider="@_provider" /></MudText>
+        }
+        @if (_saved is not null) {
+            <MudText Typo="Typo.caption" Class="d-block neti-field-help">Remove a group to stop syncing it. Remove them all to stop importing.</MudText>
+        }
+        <div class="mb-3">
+            @foreach (var group in _groups) {
+                <MudChip T="string" @key="group.Id" Size="Size.Small" Variant="Variant.Outlined" Disabled="_busy" OnClose="_ => Remove(group)"
+                         CloseIcon="@Icons.Material.Filled.Close" title="@group.Id" aria-label="@($"Remove {group.Name}")">@group.Name</MudChip>
+            }
+        </div>
+        <MudButton Variant="Variant.Outlined" Disabled="_busy || (_groups.Count == 0 && _saved is null)" OnClick="PreviewAsync">@(_busy ? "Reading…" : "Preview")</MudButton>
+        @if (_error is not null) {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">
+                @_error
+                <ConnectionLink Provider="@_provider" />
+            </MudAlert>
+        }
+    </MudPaper>
+
+    @if (_preview is { } preview) {
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1">What will change</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2" aria-live="polite">
+            @PeopleImportClient.Summary(preview.Plan). @(preview.Plan.SignedIn > 0 ? $"{PeopleImportClient.People(preview.Plan.SignedIn)} already signed in and won't change. " : "")@(preview.Disabled > 0 ? $"{preview.Disabled} disabled in Entra and left out." : "")
+        </MudText>
+        @if (preview.Plan.Removed.Count > 0) {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                No longer in these groups, and never signed in, so they'll be removed: @string.Join(", ", PeopleImportClient.Names(preview.Plan.Removed)).
+            </MudAlert>
+        }
+        @if (preview.Plan.Kept.Count > 0) {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+                No longer in these groups, but kept because an access group, role or owner entry names them: @string.Join(", ", PeopleImportClient.Names(preview.Plan.Kept)).
+            </MudAlert>
+        }
+        @if (preview.People.Count > 0) {
+            <MudTable Class="neti-stack-cards" Items="preview.People" Dense="true" Elevation="0" Outlined="true" T="ImportedPerson">
+                <HeaderContent>
+                    <MudTh>Person</MudTh>
+                    <MudTh>Entra groups</MudTh>
+                    <MudTh>Change</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Person">@(context.Name ?? context.Subject)</MudTd>
+                    <MudTd DataLabel="Entra groups">@GroupsOf(context)</MudTd>
+                    <MudTd DataLabel="Change">@ChangeFor(context.Subject)</MudTd>
+                </RowTemplate>
+                <PagerContent><MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" /></PagerContent>
+            </MudTable>
+        }
+        <MudText Typo="Typo.caption" Class="d-block mt-2">
+            Until someone signs in, Neti works out their claim rules from the groups on this page. At sign-in, what Entra sends replaces that.
+        </MudText>
+    }
+    <div class="neti-savebar mt-4" role="region" aria-label="Import people">
+        <span>@(_preview is null ? (_saved is null ? "Preview before importing" : "Preview before saving") : _saved is null ? "Ready to import" : "Ready to save")</span>
+        <MudSpacer />
+        <MudButton Href="/admin/access?tab=people">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_busy || _preview is null" OnClick="ApplyAsync">@(_saved is null ? "Import" : _groups.Count == 0 ? "Stop importing" : "Save and sync")</MudButton>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private bool _busy;
+    private IReadOnlyList<SignInDirectory> _directories = [];
+    private IReadOnlyList<PeopleImportInfo> _imports = [];
+    private string _provider = "";
+    private PeopleImportInfo? _saved;
+    private List<ImportGroup> _groups = [];
+    private PeopleImportPreview? _preview;
+    private HashSet<string> _added = [];
+    private HashSet<string> _updated = [];
+    private string? _searchProblem;
+    private IReadOnlyList<ProviderGroupMatch> _matches = [];
+    private string? _error;
+    private MudAutocomplete<ProviderGroupMatch>? _groupField;
+
+    private bool CanManage => _can?.Has(NetiPermissions.AccessManage) == true;
+
+    private bool Changed => _loaded && !_groups.Select(g => g.Id).Order().SequenceEqual((_saved?.Groups ?? []).Select(g => g.Id).Order());
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _directories = await Import.DirectoriesAsync();
+        _imports = await Import.ListAsync();
+        if (_directories.Count > 0) {
+            Load(_directories[0].Provider);
+        }
+        _loaded = true;
+    }
+
+    private void Load(string provider) {
+        _provider = provider;
+        _saved = _imports.FirstOrDefault(i => i.Provider == provider);
+        _groups = [.. _saved?.Groups ?? []];
+        (_preview, _error, _searchProblem) = (null, null, null);
+    }
+
+    private async Task PickProviderAsync(string? provider) {
+        if (provider is null || provider == _provider) {
+            return;
+        }
+        if (Changed && !await LeaveAsync()) {
+            return;
+        }
+        Load(provider);
+    }
+
+    private async Task<IEnumerable<ProviderGroupMatch>> SearchAsync(string? text, CancellationToken cancellationToken) {
+        try {
+            var found = await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(text ?? "", _provider), CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
+            ShowProblem(found.Problem);
+            return _matches = [.. found.Groups.Where(g => _groups.All(x => x.Id != g.Id))];
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            ShowProblem("Group search isn't available right now.");
+            return [];
+        }
+    }
+
+    // Searching isn't an event of this component, so it doesn't redraw by itself.
+    private void ShowProblem(string? problem) {
+        if (_searchProblem != problem) {
+            _searchProblem = problem;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddAsync(ProviderGroupMatch? group) {
+        if (group is null) {
+            return;
+        }
+        if (_groups.All(g => g.Id != group.Id)) {
+            _groups.Add(new(group.Id, group.Name));
+            _preview = null;
+        }
+        await _groupField!.ClearAsync();
+    }
+
+    private void Remove(ImportGroup group) {
+        _groups.Remove(group);
+        _preview = null;
+    }
+
+    private async Task PreviewAsync() {
+        (_busy, _error, _preview) = (true, null, null);
+        try {
+            var preview = await Import.PreviewAsync(_provider, [.. _groups]);
+            if (preview.Problem is not null) {
+                _error = preview.Problem;
+                return;
+            }
+            (_added, _updated) = ([.. preview.Plan.Added], [.. preview.Plan.Updated]);
+            _preview = preview;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _error = "The groups couldn't be read right now. Try again in a minute.";
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyAsync() {
+        if (_preview is not { } preview) {
+            return;
+        }
+        (_busy, _error) = (true, null);
+        try {
+            var actor = await AdminActor.FromAsync(AuthenticationState);
+            var result = await Import.ApplyAsync(_provider, [.. _groups], preview, new AccessActor(actor.Subject, actor.Name));
+            if (!result.Succeeded) {
+                _error = result.Error;
+                return;
+            }
+            _loaded = false;
+            var done = _saved is null ? "Import finished" : _groups.Count == 0 ? "Stopped importing" : "Saved and synced";
+            Snackbar.Add($"{done}: {PeopleImportClient.Summary(preview.Plan)}.", Severity.Success);
+            Nav.NavigateTo("/admin/access?tab=people");
+        } finally {
+            _busy = false;
+        }
+    }
+
+    private string GroupsOf(ImportedPerson person) => string.Join(", ",
+        person.Claims.Where(c => c.Type == "groups").Select(c => _groups.FirstOrDefault(g => string.Equals(g.Id, c.Value, StringComparison.OrdinalIgnoreCase))?.Name ?? c.Value));
+
+    private string ChangeFor(string subject) => _added.Contains(subject) ? "New" : _updated.Contains(subject) ? "Updated" : "No change";
+
+    private Task<bool> LeaveAsync() => Dialogs.ConfirmAsync("Leave without importing?", "Your changes to the groups aren't saved.", "Leave without importing");
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await LeaveAsync()) {
+            context.PreventNavigation();
+        }
+    }
+}

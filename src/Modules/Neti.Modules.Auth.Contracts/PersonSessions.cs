@@ -65,10 +65,15 @@ public sealed record DescribeProviderGroups(string? Provider, IReadOnlyList<stri
 public sealed record ProviderGroupNames(IReadOnlyDictionary<string, string> Names, string? Problem);
 
 /// <summary>Searches identity-provider groups by the start of their name, for picking a group by name. Replies <see cref="ProviderGroupMatches"/>.</summary>
-public sealed record SearchProviderGroups(string Text);
+/// <param name="Text">Empty lists the first groups by name; null only checks whether groups can be looked up.</param>
+/// <param name="Provider">The provider to search; null means every one that can look groups up.</param>
+public sealed record SearchProviderGroups(string? Text, string? Provider = null);
 
 /// <summary>Matching groups; Available is false when no provider can look groups up; Problem says why a search failed.</summary>
-public sealed record ProviderGroupMatches(IReadOnlyList<ProviderGroupMatch> Groups, bool Available, string? Problem);
+public sealed record ProviderGroupMatches(IReadOnlyList<ProviderGroupMatch> Groups, bool Available, string? Problem) {
+    /// <summary>The most groups to show at once; a search can return one more, meaning there are others.</summary>
+    public const int Most = 100;
+}
 
 /// <summary>One group: its ID as the provider sends it in sign-ins, and its name.</summary>
 public sealed record ProviderGroupMatch(string Id, string Name);

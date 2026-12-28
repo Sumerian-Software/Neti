@@ -1,0 +1,37 @@
+@inject IMessageBus Bus
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-4 d-flex align-center flex-wrap" Style="gap:12px">
+    <div class="flex-grow-1">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Microsoft connection</MudText>
+        <MudText Typo="Typo.body2" Class="@(_result is { SignInBroken: true } ? "mud-error-text" : null)" aria-live="polite">@Summary</MudText>
+    </div>
+    <MudButton Variant="Variant.Outlined" Href="@($"/admin/identity/connection/{Uri.EscapeDataString(Provider)}")">See the connection</MudButton>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Provider { get; set; } = "";
+
+    private DirectoryPermissions? _result;
+    private bool _failed;
+
+    private string Summary => _failed ? "It couldn't be checked right now." : _result switch {
+        null => "Checking…",
+        { Problem: { } problem } => problem,
+        { Items: var items } when items.Where(p => p.Granted == false).ToList() is { Count: > 0 } missing =>
+            $"Entra accepts the saved secret. Missing: {string.Join(" and ", missing.Select(p => p.Name))}.",
+        { Items: var items } when items.Any(p => p.Granted is null) => "Entra accepts the saved secret. The permissions couldn't be checked.",
+        _ => "Entra accepts the saved secret, and Neti has both Microsoft Graph permissions.",
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (firstRender) {
+            try {
+                _result = await Bus.InvokeAsync<DirectoryPermissions>(new CheckDirectoryPermissions(Provider, Recent: true));
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
+                _failed = true;
+            }
+            StateHasChanged();
+        }
+    }
+}

@@ -244,8 +244,8 @@
                 <dl class="neti-facts neti-person-facts">
                     <dt>Id</dt><dd><code>@Breakable(person.Subject)</code></dd>
                     <dt>Signs in with</dt><dd>@ProviderName</dd>
-                    <dt>First seen</dt><dd>@NetiTime.Minutes(person.FirstSeenAt)</dd>
-                    <dt>Last sign-in</dt><dd>@NetiTime.Minutes(person.LastSignInAt)</dd>
+                    <dt>@(person.LastSignInAt is null ? "Imported" : "First seen")</dt><dd>@NetiTime.Minutes(person.FirstSeenAt)</dd>
+                    <dt>Last sign-in</dt><dd>@(person.LastSignInAt is { } at ? NetiTime.Minutes(at) : "Not signed in yet")</dd>
                     <dt>Groups</dt>
                     <dd>
                         @if (_groups.Count == 0) {
@@ -282,13 +282,14 @@
                 </dl>
                 @if (person.Claims.Count > 0) {
                     <details class="neti-claims mt-3">
-                        <summary>What @ProviderName said about @(Self ? "you" : "them") at sign-in (@person.Claims.Count)</summary>
+                        <summary>@(person.LastSignInAt is null ? $"What {ProviderName} is expected to say at their first sign-in" : $"What {ProviderName} said about {(Self ? "you" : "them")} at sign-in") (@person.Claims.Count)</summary>
                         @foreach (var claim in person.Claims) {
                             <span class="d-block">
                                 @if (claim.Type == "groups" && _groupNames.TryGetValue(claim.Value, out var groupName)) {
-                                    <b>@groupName</b><text> </text>
+                                    <code title="@claim.Value">@claim.Type = @groupName</code>
+                                } else {
+                                    <code>@claim.Type = @claim.Value</code>
                                 }
-                                <code>@claim.Type = @claim.Value</code>
                             </span>
                         }
                         @if (_groupNamesProblem is not null) {

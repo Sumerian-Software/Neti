@@ -1,0 +1,30 @@
+@inject GroupNames Names
+
+<span title="@(_shown is not null && _shown != Text ? Text : null)">@(_shown ?? "…")</span>
+
+@code {
+    private string? _text;
+    private string? _shown;
+
+    /// <summary>Text that may hold group IDs, such as a claim rule. The original is the tooltip.</summary>
+    [Parameter, EditorRequired]
+    public string? Text { get; set; }
+
+    /// <summary>The provider the groups come from; null means any that is switched on.</summary>
+    [Parameter]
+    public string? Provider { get; set; }
+
+    protected override async Task OnParametersSetAsync() {
+        if (_text == Text && _shown is not null) {
+            return;
+        }
+        var text = _text = Text;
+        _shown = GroupNames.Applies(text) ? null : text;
+        if (_shown is null && text is not null) {
+            var named = await Names.InAsync(text, Provider);
+            if (_text == text) {
+                _shown = named;
+            }
+        }
+    }
+}

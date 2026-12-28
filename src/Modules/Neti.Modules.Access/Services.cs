@@ -7,7 +7,7 @@ public interface IAccessDirectory {
     /// <summary>Every group, by name.</summary>
     ValueTask<IReadOnlyList<AccessGroupInfo>> ListGroupsAsync(CancellationToken cancellationToken);
 
-    /// <summary>Everyone who has signed in, most recent first.</summary>
+    /// <summary>Everyone who has signed in, most recent first, then people imported who haven't yet.</summary>
     ValueTask<IReadOnlyList<PersonInfo>> ListPeopleAsync(CancellationToken cancellationToken);
 
     /// <summary>Access settings of every server that has any.</summary>

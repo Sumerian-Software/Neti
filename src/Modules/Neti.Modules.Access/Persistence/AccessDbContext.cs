@@ -17,7 +17,19 @@ internal sealed class PersonRecord {
 
     public DateTimeOffset FirstSeenAt { get; set; }
 
-    public DateTimeOffset LastSignInAt { get; set; }
+    /// <summary>Null for someone imported who hasn't signed in yet.</summary>
+    public DateTimeOffset? LastSignInAt { get; set; }
+}
+
+internal sealed class PeopleImportRecord {
+    public string Provider { get; set; } = "";
+
+    /// <summary>JSON array of {Id, Name}.</summary>
+    public string Groups { get; set; } = "[]";
+
+    public DateTimeOffset SyncedAt { get; set; }
+
+    public string SyncedBy { get; set; } = "";
 }
 
 internal sealed class GroupRecord {
@@ -158,6 +170,8 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
 
     internal DbSet<PersonRecord> People => Set<PersonRecord>();
 
+    internal DbSet<PeopleImportRecord> PeopleImports => Set<PeopleImportRecord>();
+
     internal DbSet<GroupRecord> Groups => Set<GroupRecord>();
 
     internal DbSet<ServerAccessRecord> Servers => Set<ServerAccessRecord>();
@@ -181,7 +195,16 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             e.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(64);
             e.Property(x => x.Claims).HasColumnName("claims").HasColumnType("jsonb");
             e.Property(x => x.FirstSeenAt).HasColumnName("first_seen_at");
-            e.Property(x => x.LastSignInAt).HasColumnName("last_sign_in_at");
+            // Stops an import from overwriting the claims of someone who signs in while it runs.
+            e.Property(x => x.LastSignInAt).HasColumnName("last_sign_in_at").IsConcurrencyToken();
+        });
+        modelBuilder.Entity<PeopleImportRecord>(e => {
+            e.ToTable("people_imports");
+            e.HasKey(x => x.Provider);
+            e.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(64);
+            e.Property(x => x.Groups).HasColumnName("groups").HasColumnType("jsonb");
+            e.Property(x => x.SyncedAt).HasColumnName("synced_at");
+            e.Property(x => x.SyncedBy).HasColumnName("synced_by").HasMaxLength(256);
         });
         modelBuilder.Entity<GroupRecord>(e => {
             e.ToTable("groups");

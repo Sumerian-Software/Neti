@@ -16,7 +16,7 @@ internal sealed class AccessDirectory(IDbContextFactory<AccessDbContext> databas
         var db = await databases.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         List<PersonRecord> people;
         await using (db.ConfigureAwait(false)) {
-            people = await db.People.AsNoTracking().OrderByDescending(p => p.LastSignInAt).ToListAsync(cancellationToken).ConfigureAwait(false);
+            people = await db.People.AsNoTracking().OrderBy(p => p.LastSignInAt == null).ThenByDescending(p => p.LastSignInAt).ThenBy(p => p.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
         }
         var result = new List<PersonInfo>(people.Count);
         foreach (var p in people) {

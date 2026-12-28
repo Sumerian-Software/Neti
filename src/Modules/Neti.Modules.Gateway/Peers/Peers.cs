@@ -63,6 +63,16 @@ public sealed class ScannerClient(IWolverineRuntime runtime) {
 public sealed class AccessClient(IWolverineRuntime runtime) {
     private Wolverine.Runtime.MessageBus Bus => new(runtime);
 
+    /// <summary>Names for identity-provider group IDs; empty when they can't be looked up.</summary>
+    public async ValueTask<IReadOnlyDictionary<string, string>> GroupNamesAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken) {
+        try {
+            return ids.Count == 0 ? new Dictionary<string, string>()
+                : (await Bus.InvokeAsync<ProviderGroupNames>(new DescribeProviderGroups(null, ids), cancellationToken).ConfigureAwait(false)).Names;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            return new Dictionary<string, string>();
+        }
+    }
+
     /// <summary>Everyone who has signed in.</summary>
     public async ValueTask<IReadOnlyList<PersonInfo>> ListPeopleAsync(CancellationToken cancellationToken) =>
         (await Bus.InvokeAsync<People>(new ListPeople(), cancellationToken).ConfigureAwait(false)).Items;

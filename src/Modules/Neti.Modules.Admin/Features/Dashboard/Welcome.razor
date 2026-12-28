@@ -15,7 +15,7 @@
         <dl class="neti-facts">
             @foreach (var provider in _providers) {
                 <dt>Sign-in</dt>
-                <dd>@provider.DisplayName · @(provider.Restrictions.Count == 0 ? "anyone with an account there" : string.Join("; ", provider.Restrictions))</dd>
+                <dd>@provider.DisplayName · <NamedText Text="@(provider.Restrictions.Count == 0 ? "anyone with an account there" : string.Join("; ", provider.Restrictions))" /></dd>
             }
             <dt>Technicians connect at</dt>
             <dd><code class="neti-copyable">@_mcp</code></dd>

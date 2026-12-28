@@ -1,0 +1,181 @@
+@inject IMessageBus Bus
+
+@if (_groupSearch) {
+    <MudAutocomplete T="ProviderGroupMatch" @ref="_groupField" Label="Add an Entra group by name" Variant="Variant.Outlined" Class="mb-1"
+                     SearchFunc="SearchGroupsAsync" ToStringFunc="@(g => g?.Name ?? "")" ValueChanged="AddGroupAsync"
+                     DebounceInterval="300" MinCharacters="0" MaxItems="ProviderGroupMatches.Most" ResetValueOnEmptyText="true" CoerceText="false" HelperText="@GroupHelp">
+        <ItemTemplate Context="group"><GroupMatch Group="group" Among="_matches" /></ItemTemplate>
+        <NoItemsTemplate><MudText Typo="Typo.body2" Class="pa-3">@(_searchProblem ?? "No group name starts with that.")</MudText></NoItemsTemplate>
+        <MoreItemsTemplate><MudText Typo="Typo.caption" Class="d-block pa-3">There are more groups. Type the start of a name to find them.</MudText></MoreItemsTemplate>
+    </MudAutocomplete>
+    @if (_searchProblem is not null) {
+        <MudText Typo="Typo.caption" Class="d-block neti-field-help">@_searchProblem<ConnectionLink Provider="@Provider" /></MudText>
+    }
+    <div class="mb-3" aria-live="polite">
+        @foreach (var id in _groups) {
+            <MudChip T="string" @key="id" Size="Size.Small" Variant="Variant.Outlined" Color="@(Unknown(id) ? Color.Warning : Color.Default)" title="@id"
+                     OnClose="_ => RemoveGroupAsync(id)" CloseIcon="@Icons.Material.Filled.Close" aria-label="@($"Remove {Label(id)}")">@Label(id)</MudChip>
+        }
+        @if (_namesProblem is not null) {
+            <MudText Typo="Typo.caption" Class="d-block neti-field-help">
+                @_namesProblem
+                <MudLink Typo="Typo.caption" OnClick="NameGroupsAsync">Look up names again</MudLink>
+            </MudText>
+        }
+    </div>
+} else if (_named && NoSearchHelp is not null) {
+    <MudText Typo="Typo.caption" Class="d-block mb-3 neti-field-help">@NoSearchHelp</MudText>
+}
+<MudTextField T="string" Value="_text" ValueChanged="TypeAsync" Label="@(_groupSearch ? "Other claim rules (advanced)" : "Claim rules")" Lines="2" Variant="Variant.Outlined"
+              Class="neti-mono-input" Placeholder="@(_groupSearch ? "tid = 0b6f2d6c-…" : "groups = 0b6f2d6c-…")" Error="Error is not null" ErrorText="@Error"
+              Immediate="true" DebounceInterval="600" OnDebounceIntervalElapsed="TakeGroupsAsync" spellcheck="false" autocapitalize="off" />
+
+@code {
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter, EditorRequired]
+    public string GroupHelp { get; set; } = "";
+
+    /// <summary>Shown when groups can't be picked by name.</summary>
+    [Parameter]
+    public string? NoSearchHelp { get; set; }
+
+    /// <summary>The provider to pick groups from; null means every one that can look groups up.</summary>
+    [Parameter]
+    public string? Provider { get; set; }
+
+    private MudAutocomplete<ProviderGroupMatch>? _groupField;
+    private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<ProviderGroupMatch> _matches = [];
+    private List<string> _groups = [];
+    private string? _text;
+    private string? _value;
+    private string? _namesProblem;
+    private string? _searchProblem;
+    private bool _named;
+    private bool _groupSearch;
+
+    protected override async Task OnInitializedAsync() {
+        (_text, _value) = (Value, Value);
+        try {
+            _groupSearch = (await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(null, Provider))).Available;
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _groupSearch = false;
+        }
+        Split();
+        await NameGroupsAsync();
+    }
+
+    protected override async Task OnParametersSetAsync() {
+        if (Value == _value) {
+            return;
+        }
+        (_text, _value, _groups) = (Value, Value, []);
+        Split();
+        await NameGroupsAsync();
+    }
+
+    private bool Unknown(string id) => _named && _namesProblem is null && !_names.ContainsKey(id);
+
+    private string Label(string id) => _names.TryGetValue(id, out var name) ? name : Unknown(id) ? $"Not a group in Entra: {id}" : id;
+
+    private void Split() {
+        if (!_groupSearch) {
+            return;
+        }
+        var rest = new List<string>();
+        foreach (var line in (_text ?? "").Split('\n')) {
+            var parts = line.Split('=', 2);
+            if (parts.Length == 2 && parts[0].Trim() == "groups" && Guid.TryParse(parts[1].Trim(), out _)) {
+                if (!_groups.Contains(parts[1].Trim(), StringComparer.OrdinalIgnoreCase)) {
+                    _groups.Add(parts[1].Trim());
+                }
+            } else {
+                rest.Add(line);
+            }
+        }
+        _text = string.Join('\n', rest);
+    }
+
+    private async Task NameGroupsAsync() {
+        var missing = _groups.Where(id => !_names.ContainsKey(id)).ToList();
+        _namesProblem = null;
+        if (missing.Count > 0) {
+            try {
+                var found = await Bus.InvokeAsync<ProviderGroupNames>(new DescribeProviderGroups(string.IsNullOrEmpty(Provider) ? null : Provider, missing));
+                foreach (var (id, name) in found.Names) {
+                    _names[id] = name;
+                }
+                _namesProblem = found.Problem;
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
+                _namesProblem = "Group names couldn't be looked up right now.";
+            }
+        }
+        _named = true;
+    }
+
+    private async Task<IEnumerable<ProviderGroupMatch>> SearchGroupsAsync(string? text, CancellationToken cancellationToken) {
+        try {
+            var found = await Bus.InvokeAsync<ProviderGroupMatches>(new SearchProviderGroups(text ?? "", Provider), CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
+            ShowProblem(found.Problem);
+            return _matches = [.. found.Groups.Where(g => !_groups.Contains(g.Id, StringComparer.OrdinalIgnoreCase))];
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            ShowProblem("Group search isn't available right now.");
+            return [];
+        }
+    }
+
+    // Searching isn't an event of this component, so it doesn't redraw by itself.
+    private void ShowProblem(string? problem) {
+        if (_searchProblem != problem) {
+            _searchProblem = problem;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddGroupAsync(ProviderGroupMatch? group) {
+        if (group is null) {
+            return;
+        }
+        if (!_groups.Contains(group.Id, StringComparer.OrdinalIgnoreCase)) {
+            _names[group.Id] = group.Name;
+            _groups.Add(group.Id);
+            await ChangedAsync();
+        }
+        await _groupField!.ClearAsync();
+    }
+
+    private Task RemoveGroupAsync(string id) {
+        _groups.Remove(id);
+        return ChangedAsync();
+    }
+
+    private Task TypeAsync(string? text) {
+        _text = text;
+        return ChangedAsync();
+    }
+
+    private async Task TakeGroupsAsync() {
+        var before = _groups.Count;
+        Split();
+        if (_groups.Count != before) {
+            await NameGroupsAsync();
+        }
+        await ChangedAsync();
+    }
+
+    // The typed lines come first, so the line numbers in an error match what the person sees.
+    private Task ChangedAsync() {
+        var lines = _groups.Select(id => $"groups = {id}");
+        _value = string.Join('\n', string.IsNullOrWhiteSpace(_text) ? lines : lines.Prepend(_text));
+        return ValueChanged.InvokeAsync(_value);
+    }
+}

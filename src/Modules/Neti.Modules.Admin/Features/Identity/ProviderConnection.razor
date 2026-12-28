@@ -1,0 +1,47 @@
+@page "/admin/identity/connection/{Name}"
+@inject AdminSession Admin
+@inject SignInProvidersClient Providers
+@inject SignInStoreClient Store
+
+<PageTitle>Microsoft connection · Sign-in · Neti admin</PageTitle>
+
+<MudLink Href="/admin/identity" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />Sign-in
+</MudLink>
+
+@if (_can is null) {
+    <MudProgressLinear Indeterminate="true" aria-label="Loading" />
+} else if (!_can.Has(NetiPermissions.SignInManage)) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Microsoft connection</MudText>
+    <NoAccess Permission="@NetiPermissions.SignInManage" />
+} else if (_display is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Provider not found</MudText>
+    <MudText Typo="Typo.body1">No Microsoft Entra provider has the ID <code>@Name</code>. It may have been removed.</MudText>
+} else {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Microsoft connection</MudText>
+    <MudText Typo="Typo.body2" Class="mb-4">@_display · <code>@Name</code></MudText>
+    <DirectoryPermissionsPanel Provider="@Name" DisplayName="@_display" Configured="_configured" Owner="_can.Owner" Consent="@Consent" />
+}
+
+@code {
+    [Parameter]
+    public string Name { get; set; } = "";
+
+    /// <summary>What Microsoft said when it sent someone back from its consent page.</summary>
+    [SupplyParameterFromQuery]
+    public string? Consent { get; set; }
+
+    private PersonPermissions? _can;
+    private string? _display;
+    private bool _configured;
+
+    protected override async Task OnParametersSetAsync() {
+        var can = await Admin.CurrentAsync();
+        if (can.Has(NetiPermissions.SignInManage)) {
+            var active = (await Providers.AllAsync(CancellationToken.None)).FirstOrDefault(p => p.Name == Name && p.HasDirectory);
+            var added = (await Store.ListAsync(CancellationToken.None)).FirstOrDefault(p => p.Name == Name && p.Preset == SignInPreset.Entra);
+            (_display, _configured) = (active?.DisplayName ?? added?.DisplayName, active is { Configured: true });
+        }
+        _can = can;
+    }
+}

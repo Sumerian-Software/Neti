@@ -15,7 +15,7 @@
         <MudText Typo="Typo.body2" Class="d-block">@meaning</MudText>
         <MudText Typo="Typo.caption" Class="d-block neti-code-caption">@Entry.Reason</MudText>
     } else if (AuditView.Reason(Entry.Reason) is { } reason) {
-        <MudText Typo="Typo.caption" Class="d-block">@reason</MudText>
+        <MudText Typo="Typo.caption" Class="d-block"><NamedText Text="@reason" /></MudText>
     }
 </MudTd>
 
