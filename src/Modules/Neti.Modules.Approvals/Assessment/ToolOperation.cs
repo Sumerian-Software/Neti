@@ -15,6 +15,8 @@ internal sealed record ToolOperation(string? Name, string? Method, string? Probl
     /// <summary>What's stored for a request: null when the tool isn't general-purpose, empty when the operation is unclear.</summary>
     public string Stored => Name ?? "";
 
+    public static ToolOperation? FromStored(string? stored) => stored is null ? null : new(stored.Length == 0 ? null : stored, null, null);
+
     /// <summary>Null when nothing says which arguments name the tool's operation.</summary>
     public static ToolOperation? Find(string argumentsJson, string? operationArgument) {
         var names = (operationArgument ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);

@@ -219,7 +219,8 @@ public sealed record RevokeStandingApproval(Guid Id, bool Shared, ApprovalActor 
 }
 
 /// <summary>
-/// Offboarding: ends a person's open requests and unused approvals, and revokes the standing approvals granted to them alone.
+/// Offboarding: ends a person's open requests and unused approvals, revokes the standing approvals granted to them alone, and
+/// takes them out of the rules that never ask.
 /// Replies <see cref="PersonApprovalsRevoked"/>.
 /// </summary>
 public sealed record RevokePersonApprovals(string Subject, ApprovalActor Actor) : IAuditedCommand {
@@ -230,14 +231,14 @@ public sealed record RevokePersonApprovals(string Subject, ApprovalActor Actor) 
     string? IAuditedCommand.RequiredPermission => NetiPermissions.AccessManage;
 }
 
-/// <summary>How many requests and standing approvals were ended.</summary>
-public sealed record PersonApprovalsRevoked(int Requests, int Standing);
+/// <summary>How many requests and standing approvals were ended, and how many rules named them.</summary>
+public sealed record PersonApprovalsRevoked(int Requests, int Standing, int Rules = 0);
 
 /// <summary>What a person could still run through approvals. Replies <see cref="PersonApprovalCounts"/>.</summary>
 public sealed record CountPersonApprovals(string Subject);
 
-/// <summary>Requests waiting, approvals not yet used, and standing approvals granted to the person alone.</summary>
-public sealed record PersonApprovalCounts(int Waiting, int Unused, int Standing);
+/// <summary>Requests waiting, approvals not yet used, standing approvals granted to the person alone, and rules naming them that never ask.</summary>
+public sealed record PersonApprovalCounts(int Waiting, int Unused, int Standing, int Rules = 0);
 
 /// <summary>A request was decided, confirmed, cancelled or expired; every node wakes calls waiting on it.</summary>
 public sealed record ApprovalDecided(Guid Id, ApprovalState State) : IBroadcastMessage;
@@ -304,7 +305,8 @@ public enum ToolApprovalRule {
 }
 
 /// <summary>A per-tool rule.</summary>
-public sealed record ToolRuleInfo(Guid ServerId, string Server, string Tool, ToolApprovalRule Rule);
+public sealed record ToolRuleInfo(
+    Guid ServerId, string Server, string Tool, ToolApprovalRule Rule, DateTimeOffset? UpdatedAt = null, string? UpdatedBy = null);
 
 /// <summary>
 /// The approval policy. <c>ValidHours</c> is how long a request waits for a decision; <c>UseHours</c> is how long an
@@ -312,7 +314,8 @@ public sealed record ToolRuleInfo(Guid ServerId, string Server, string Tool, Too
 /// </summary>
 public sealed record ApprovalSettings(
     ApprovalMode Mode, ApprovalTier MediumTier, ApprovalTier HighTier, int BulkMedium, int BulkHigh, int HoldSeconds, int ValidHours,
-    IReadOnlyList<ToolRuleInfo> ToolRules, DateTimeOffset? ChangedAt, string? ChangedBy, int UseHours = 1);
+    IReadOnlyList<ToolRuleInfo> ToolRules, DateTimeOffset? ChangedAt, string? ChangedBy, int UseHours = 1,
+    IReadOnlyList<ConditionalRuleInfo>? ConditionalRules = null);
 
 /// <summary>The approval policy. Replies <see cref="ApprovalSettings"/>.</summary>
 public sealed record GetApprovalSettings;

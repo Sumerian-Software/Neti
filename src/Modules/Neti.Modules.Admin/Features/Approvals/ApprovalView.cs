@@ -113,6 +113,9 @@ internal static class ApprovalView {
         _ => "Follow the assessment",
     };
 
+    public static string Label(ConditionalRuleInfo rule) =>
+        Label(rule.Rule) + (rule.Rule != ToolApprovalRule.Never ? "" : rule.CoversHigh ? ", even high risk" : ", except high risk");
+
     public static string Label(NotificationKind kind) => kind switch {
         NotificationKind.Smtp => "Email (SMTP)",
         NotificationKind.Graph => "Email (Microsoft 365)",

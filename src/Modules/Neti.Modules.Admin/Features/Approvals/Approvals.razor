@@ -27,7 +27,7 @@
     </MudLink>
     <ApprovalReview @key="review.Id" Approval="review" CanDecide="CanDecide" Actor="_reviewActor" Intent="@_reviewIntent"
                     CanReadAudit="@(_can.Has(NetiPermissions.AuditRead))" CanSeeArguments="@(CanDecide || _can.Has(NetiPermissions.ApprovalsArguments))"
-                    CanManage="CanManage" Covering="@CoveringFor(review)" Approvers="_reviewApprovers" ReviewLink="@_reviewLink" OnDone="FinishAsync" />
+                    CanManage="CanManage" Covering="@CoveringFor(review)" Rules="@RulesFrom(review)" Approvers="_reviewApprovers" ReviewLink="@_reviewLink" OnDone="FinishAsync" />
 } else {
 
 <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-3">Approvals</MudText>
@@ -183,7 +183,7 @@
                     <MudText Typo="Typo.body1"><b>@_settings.Mode</b></MudText>
                 }
             </MudPaper>
-            <ApprovalPolicy @ref="_policy" Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
+            <ApprovalPolicy @ref="_policy" Settings="_settings" CanManage="CanManage" CanSeeArguments="@(CanDecide || _can.Has(NetiPermissions.ApprovalsArguments))" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
         }
     </MudTabPanel>
 
@@ -455,6 +455,8 @@
 
     private StandingApprovalInfo? CoveringFor(ApprovalInfo approval) =>
         _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && (s.Tool == approval.Tool || s.Tool == ToolLabels.Label(approval.Tool, approval.Operation)) && (s.GroupId is { } id ? _reviewGroups.Contains(id) : s.Subject is null || s.Subject == approval.Subject));
+
+    private IReadOnlyList<ConditionalRuleInfo> RulesFrom(ApprovalInfo approval) => [.. (_settings?.ConditionalRules ?? []).Where(r => r.FromRequest == approval.Id)];
 
     private IReadOnlyList<Guid> _reviewGroups = [];
 

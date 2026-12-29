@@ -106,11 +106,11 @@ Neti then assesses the operation:
 
 The number of items, "everything" and scripts in the arguments, and a level the server declares, still raise the risk as for any tool.
 
-The operation is shown after the tool's name, as in `cipp__ExecTool → ListMessageTrace`, in prompts, requests, History, notifications and the audit log. Anything after `?` or `#` in a path or URL is left out, since it can carry secrets; the full arguments are in the request. A tool rule still applies to every operation of its tool.
+The operation is shown after the tool's name, as in `cipp__ExecTool → ListMessageTrace`, in prompts, requests, History, notifications and the audit log. Anything after `?` or `#` in a path or URL is left out, since it can carry secrets; the full arguments are in the request. A [tool rule](#tool-rules) can cover one operation or the whole tool.
 
 ### Reasons
 
-Each check adds a reason in plain words, for example `the tool's name says it will delete`, `it names 120 items in "userIds"`, `its script runs "Remove-Mailbox" in a loop` or `the server marks this tool as destructive`. A tool rule that requires approval adds `an administrator requires approval for this tool`. The requester, approvers and notifications all see the same reasons.
+Each check adds a reason in plain words, for example `the tool's name says it will delete`, `it names 120 items in "userIds"`, `its script runs "Remove-Mailbox" in a loop` or `the server marks this tool as destructive`. A tool rule that requires approval adds `an administrator requires approval for this tool`, or for a rule with conditions `an administrator's rule requires approval for calls like this`. The requester, approvers and notifications all see the same reasons.
 
 ## Who agrees
 
@@ -128,7 +128,7 @@ By default Medium risk is confirmed by the requester and High risk needs a secon
 
 ### Tool rules
 
-A tool rule replaces the assessment for one tool on one server, whatever its arguments. Add them under **Approvals → Policy → Tool rules**. You can pick a tool the server lists, or type the name of one it doesn't list yet (without the server prefix).
+A tool rule replaces the assessment for a tool on one server, for every call or only for calls that match its conditions. Add them under **Approvals → Policy → Tool rules**. You can pick a tool the server lists, or type the name of one it doesn't list yet (without the server prefix).
 
 | Rule | Effect |
 |---|---|
@@ -138,6 +138,29 @@ A tool rule replaces the assessment for one tool on one server, whatever its arg
 | Always need a second person | Every call waits until someone else approves it, whatever the requester's permissions. |
 
 Use "Always need a second person" for tools you never want run on one person's say-so, and "Never ask" sparingly, for tools whose names or arguments mislead the assessment.
+
+**Conditions.** A rule can cover only some of a tool's calls. A call has to match every condition you fill in:
+
+| Condition | Matches |
+|---|---|
+| Operation | What a [general-purpose tool](#general-purpose-tools) runs, such as `ListMessageTrace` or `POST /users`. |
+| People and groups | Calls made by one of the people, or by anyone in one of the groups when they make the call. |
+| Arguments | The argument is the value, or one of several. For one inside another argument, put a dot between the names, such as `body.action`. Lists, and arguments whose names look like secrets or contain a dot, can't be compared. |
+
+A rule with conditions beats the rule for the whole tool, so a tool can always need a second person except in one known case. If several match, the strictest applies. If none match, the tool's own rule or the assessment decides.
+
+- **Arguments a rule doesn't check can be anything.** A "Never ask" rule on `action` still applies when the call names a thousand devices instead of one, unless that makes it High risk.
+- **High risk.** A "Never ask" rule with conditions leaves out High-risk calls unless you tick **Cover high-risk calls too**. A "Never ask" rule for the whole tool always covers them.
+- **Unclear calls.** A "Never ask" rule needs an exact match, including letter case and type, and never applies when Neti can't tell which operation a general-purpose tool runs. A rule that asks also applies to calls that come close: a value in other letter case or in a list, an argument given twice, or an operation Neti can't tell. If only a close match says to ask the requester, the policy can still ask for a second person.
+- **Standing approvals** still cover Low and Medium-risk calls that a rule asks about. Revoke them if the rule should always ask.
+
+**From a request.** **Create a rule from this request…** on a request, waiting or decided, fills in the server, tool and operation, and offers its person and arguments as conditions. Values Neti hid or redacted aren't offered. Creating a rule doesn't decide the request, and the request then links to the rule.
+
+**Before you save**, **What it covers** shows the calls the rule applies to, the arguments it doesn't or can't check, the tool's other rules, and the requests from the last 30 days it would have covered.
+
+**A "Never ask" rule that covers High-risk calls**, including one for the whole tool, asks you to confirm and needs a [recent sign-in](#policy-settings), like lowering the policy.
+
+**Revoke all access** also takes the person out of every "Never ask" rule that names them, and removes the rule if it named nobody else.
 
 ## Policy settings
 
@@ -424,7 +447,7 @@ See [Access](access.md) for roles. Ending a person's approvals when they leave i
 | `approval.standing.revoked` | A standing approval was revoked. |
 | `approval.person_revoked` | A person's requests, approvals and standing approvals were ended by Revoke all access. |
 | `approval.settings.changed` | The policy changed; the reason shows before and after. |
-| `approval.rule.changed` | A tool rule was set or removed. |
+| `approval.rule.changed` | A tool rule was set or removed, with its conditions and the request it came from. |
 | `approval.channel.created`, `approval.channel.changed`, `approval.channel.deleted` | A notification channel was added, changed or removed. Secret and URL changes are noted, never their values. |
 | `approval.channel.tested` | A test notice was sent. |
 | `approval.notification.sent` | A notice was delivered, or an attempt failed. |

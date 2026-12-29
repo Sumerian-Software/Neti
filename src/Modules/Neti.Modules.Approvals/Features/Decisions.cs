@@ -25,8 +25,12 @@ public static class ConfirmApprovalHandler {
             if (record.State != ApprovalState.Pending || record.ExpiresAt <= now) {
                 return ApprovalResult.Fail(record.State == ApprovalState.Approved ? "That call is already confirmed." : "That request is no longer waiting.");
             }
-            var (settings, rules) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
-            if (command.Confirm && await tiers.ForAsync(settings, rules.GetValueOrDefault((record.ServerId, record.Tool)), record.Risk, record.Subject, cancellationToken)
+            var current = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
+            var settings = current.Settings;
+            var groups = command.Confirm && current.ChecksGroups(record.ServerId, record.Tool)
+                ? await tiers.GroupsOfAsync(record.Subject, cancellationToken).ConfigureAwait(false) : [];
+            var match = current.RuleFor(record.ServerId, record.Tool, record.Risk, ToolOperation.FromStored(record.Operation), record.Subject, groups, record.ArgumentsJson);
+            if (command.Confirm && await tiers.ForAsync(settings, match, record.Risk, record.Subject, cancellationToken)
                     .ConfigureAwait(false) > ApprovalTier.Requester) {
                 return ApprovalResult.Fail("This call now needs someone else's approval. Run it again to ask for one.");
             }
@@ -124,7 +128,7 @@ public static class DecideApprovalHandler {
                 return Refuse(audit, "Choose a group that still exists.", target);
             }
         }
-        var (settings, _) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var settings = (await policy.CurrentAsync(cancellationToken).ConfigureAwait(false)).Settings;
         var state = command.Approve ? ApprovalState.Approved : ApprovalState.Denied;
         var comment = string.IsNullOrWhiteSpace(command.Comment) ? null : command.Comment.Trim();
         var expires = command.Approve ? now.AddHours(settings.UseHours) : record.ExpiresAt;
@@ -377,11 +381,26 @@ public static class RevokePersonApprovalsHandler {
         var standing = await db.Standing.Where(s => s.Subject == command.Subject && s.GroupId == null && s.RevokedAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.RevokedAt, now).SetProperty(s => s.RevokedBy, command.Actor.Subject), cancellationToken)
             .ConfigureAwait(false);
+        var rules = (await db.ConditionalRules.Where(r => r.Rule == ToolApprovalRule.Never).ToListAsync(cancellationToken).ConfigureAwait(false))
+            .Where(r => r.Parsed.People.Any(p => p.Id == command.Subject)).ToList();
+        foreach (var rule in rules) {
+            var conditions = rule.Parsed;
+            List<RuleSubject> left = [.. conditions.People.Where(p => p.Id != command.Subject)];
+            // With nobody left the rule would cover everyone.
+            if (left.Count == 0 && conditions.Groups.Count == 0) {
+                db.ConditionalRules.Remove(rule);
+            } else {
+                rule.Conditions = System.Text.Json.JsonSerializer.Serialize(conditions with { People = left });
+            }
+        }
+        if (rules.Count > 0) {
+            await messaging.PublishAsync(new ApprovalSettingsChanged()).ConfigureAwait(false);
+        }
         foreach (var id in open) {
             await messaging.PublishAsync(new ApprovalDecided(id, ApprovalState.Revoked)).ConfigureAwait(false);
         }
         await messaging.PublishAsync(new ApprovalChanged(Guid.Empty)).ConfigureAwait(false);
-        audit.Changed(command.Subject, $"{requests} open requests ended, {standing} standing approvals revoked");
-        return new(requests, standing);
+        audit.Changed(command.Subject, $"{requests} open requests ended, {standing} standing approvals revoked, taken out of {rules.Count} rules that never ask");
+        return new(requests, standing, rules.Count);
     }
 }

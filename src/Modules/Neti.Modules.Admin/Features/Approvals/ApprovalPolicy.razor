@@ -2,7 +2,6 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject AdminSession Admin
-@inject ServerDirectoryClient Directory
 @inject FreshSignIn Fresh
 @inject FormDrafts Drafts
 
@@ -102,11 +101,11 @@
     <MudText Typo="Typo.h6" HtmlTag="h2" id="tool-rules-heading">Tool rules</MudText>
     <MudSpacer />
     @if (CanManage) {
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddRuleAsync">Add rule</MudButton>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Href="/admin/approvals/rules/new">Add rule</MudButton>
     }
 </MudStack>
 <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-    A rule replaces the assessment for one tool, whatever its arguments. Adding, changing or removing a rule applies immediately.
+    A rule replaces the assessment for a tool, or only for calls that match its conditions. A rule with conditions beats the tool's own, and the strictest match applies. Changes apply immediately.
     <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _howRisk = !_howRisk" aria-expanded="@(_howRisk ? "true" : "false")">How risk is assessed</MudButton>
 </MudText>
 <MudCollapse Expanded="_howRisk">
@@ -119,19 +118,39 @@
         <li><b>The client.</b> Neti reads the customer tenant from arguments such as tenant, customer, org or domain, and shows it to approvers. When a server names the argument in <code>"io.neti/clientArgument"</code>, only that one is used; otherwise Neti guesses only when one such argument is present and marks the client as guessed.</li>
     </ul>
 </MudCollapse>
-<MudTable Items="Settings.ToolRules" Dense="true" Elevation="0" Class="neti-left-empty" aria-labelledby="tool-rules-heading">
+<MudTable Items="Rows" Dense="true" Elevation="0" Class="neti-left-empty" aria-labelledby="tool-rules-heading">
     <HeaderContent>
         <MudTh>Tool</MudTh>
+        <MudTh>When</MudTh>
         <MudTh>Rule</MudTh>
+        <MudTh>Changed</MudTh>
         <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Tool"><code>@context.Server&#95;&#95;@context.Tool</code></MudTd>
-        <MudTd DataLabel="Rule">@ApprovalView.Label(context.Rule)</MudTd>
+        <MudTd DataLabel="Tool"><code>@context.Server&#95;&#95;<wbr />@context.Tool</code></MudTd>
+        <MudTd DataLabel="When"><span class="neti-rule-when">@Label(context)</span></MudTd>
+        <MudTd DataLabel="Rule">
+            @if (context.NeverHigh) {
+                <span class="neti-rule-never"><MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" Class="neti-rule-icon" /><b>Never ask, even high risk</b></span>
+            } else {
+                @(context.Some is { } some ? ApprovalView.Label(some) : ApprovalView.Label(context.Rule))
+            }
+        </MudTd>
+        <MudTd DataLabel="Changed">
+            <span>
+                @if (context.UpdatedAt is { } at) {
+                    <span title="@ApprovalView.Exact(at)">@ApprovalView.Ago(at)</span>
+                    @($" by {context.UpdatedBy}")
+                }
+                @if (context.Some?.FromRequest is { } from) {
+                    <span>&nbsp;· <MudLink Href="@($"/admin/approvals/{from}")" Underline="Underline.Always" Class="neti-same-size" aria-label="@($"From a request: see the one the rule for {context.Name} came from")">from a request</MudLink></span>
+                }
+            </span>
+        </MudTd>
         <MudTd Class="neti-row-actions">
             @if (CanManage) {
-                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Change the rule for {context.Server}__{context.Tool}")" OnClick="() => EditRuleAsync(context)" />
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Class="neti-delete" aria-label="@($"Remove the rule for {context.Server}__{context.Tool}")"
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Change the rule for {context.Name}: {Label(context)}")" Href="@context.Edit" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Class="neti-delete" aria-label="@($"Remove the rule for {context.Name}: {Label(context)}")"
                                OnClick="() => RemoveRuleAsync(context)" />
             }
         </MudTd>
@@ -264,51 +283,45 @@
         }
     }
 
-    private async Task AddRuleAsync() {
-        if (!await AllowedAsync()) {
-            return;
-        }
-        var servers = await Directory.ListAsync(CancellationToken.None);
-        if (servers.Count == 0) {
-            Snackbar.Add("Register an MCP server first.", Severity.Info);
-            return;
-        }
-        var dialog = await Dialogs.ShowAsync<ToolRuleDialog>("Add a tool rule", new DialogParameters<ToolRuleDialog> {
-            { d => d.Servers, servers }, { d => d.Rules, Settings.ToolRules }, { d => d.Actor, await Actor() },
-        }, NetiDialogs.Options());
-        if (await dialog.Result is { Canceled: false, Data: string tool }) {
-            Snackbar.Add($"Added a rule for {tool}.", Severity.Success);
-            await OnChanged.InvokeAsync();
-        }
+    /// <summary>A rule as listed: <c>Whole</c> for every call to its tool, <c>Some</c> when it has conditions.</summary>
+    private sealed record RuleRow(string Server, string Tool, ToolApprovalRule Rule, ToolRuleInfo? Whole, ConditionalRuleInfo? Some) {
+        public string Name => $"{Server}__{Tool}";
+
+        public bool NeverHigh => Rule == ToolApprovalRule.Never && Some is not { CoversHigh: false };
+
+        public DateTimeOffset? UpdatedAt => Some?.UpdatedAt ?? Whole?.UpdatedAt;
+
+        public string? UpdatedBy => Some?.UpdatedBy ?? Whole?.UpdatedBy;
+
+        public string Edit => Some is not null ? $"/admin/approvals/rules/{Some.Id}" : $"/admin/approvals/rules/new?server={Whole!.ServerId}&tool={Uri.EscapeDataString(Tool)}";
     }
 
-    private async Task EditRuleAsync(ToolRuleInfo rule) {
-        if (!await AllowedAsync()) {
-            return;
-        }
-        var servers = await Directory.ListAsync(CancellationToken.None);
-        var dialog = await Dialogs.ShowAsync<ToolRuleDialog>("Change a tool rule", new DialogParameters<ToolRuleDialog> {
-            { d => d.Servers, servers }, { d => d.Rules, Settings.ToolRules }, { d => d.Actor, await Actor() }, { d => d.Editing, rule },
-        }, NetiDialogs.Options());
-        if (await dialog.Result is { Canceled: false, Data: string tool }) {
-            Snackbar.Add($"Saved the rule for {tool}.", Severity.Success);
-            await OnChanged.InvokeAsync();
-        }
-    }
+    private List<RuleRow> Rows => [.. (Settings.ConditionalRules ?? []).Select(r => new RuleRow(r.Server, r.Tool, r.Rule, null, r))
+        .Concat(Settings.ToolRules.Select(r => new RuleRow(r.Server, r.Tool, r.Rule, r, null)))
+        .OrderBy(r => r.Server, StringComparer.Ordinal).ThenBy(r => r.Tool, StringComparer.Ordinal).ThenBy(r => r.Some is null)];
 
-    private async Task RemoveRuleAsync(ToolRuleInfo rule) {
+    [Parameter]
+    public bool CanSeeArguments { get; set; }
+
+    private string Label(RuleRow row) => row.Some is { } rule ? string.Join("; ", rule.Conditions.Describe(CanManage || CanSeeArguments)) : "Every call";
+
+    private async Task RemoveRuleAsync(RuleRow row) {
         if (!await AllowedAsync()) {
             return;
         }
         var actor = await Actor();
-        if (!await RunAsync(new SetToolApprovalRule(rule.ServerId, rule.Server, rule.Tool, ToolApprovalRule.Assess, actor))) {
+        object remove = row.Some is { } some ? new RemoveConditionalRule(some.Id, actor)
+            : new SetToolApprovalRule(row.Whole!.ServerId, row.Server, row.Tool, ToolApprovalRule.Assess, actor);
+        object restore = row.Some is { } was ? new SaveConditionalRule(null, was.ServerId, was.Server, was.Tool, was.Rule, was.Conditions, was.CoversHigh, was.FromRequest, actor)
+            : new SetToolApprovalRule(row.Whole!.ServerId, row.Server, row.Tool, row.Rule, actor);
+        if (!await RunAsync(remove)) {
             return;
         }
-        Snackbar.Add($"Removed the rule for {rule.Server}__{rule.Tool}: its calls are assessed again.", Severity.Info, o => {
+        Snackbar.Add($"Removed the rule for {row.Name}{(row.Some is null ? ": its calls are assessed again" : "")}.", Severity.Info, o => {
             o.Action = "Undo";
             o.ActionColor = Color.Primary;
             o.OnClick = _ => InvokeAsync(async () => {
-                if (await RunAsync(new SetToolApprovalRule(rule.ServerId, rule.Server, rule.Tool, rule.Rule, actor))) {
+                if (await RunAsync(restore)) {
                     Snackbar.Add("Undone.", Severity.Info);
                     await OnChanged.InvokeAsync();
                 }

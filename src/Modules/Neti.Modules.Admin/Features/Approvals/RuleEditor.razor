@@ -1,0 +1,698 @@
+@page "/admin/approvals/rules/new"
+@page "/admin/approvals/rules/{RuleId:guid}"
+@inject AdminSession Admin
+@inject ServerDirectoryClient Directory
+@inject AccessDirectoryClient Access
+@inject ApprovalsClient Queries
+@inject NavigationManager Navigation
+@inject IMessageBus Bus
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject FreshSignIn Fresh
+@inject FormDrafts Drafts
+@inject IJSRuntime Js
+
+<PageTitle>@Title · Approvals · Neti admin</PageTitle>
+
+<MudLink Href="@Back" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />@(RequestId is null ? "Approvals policy" : "Back to the request")
+</MudLink>
+
+@if (_can is null || (CanManage && !_loaded)) {
+    <MudProgressLinear Indeterminate="true" />
+} else if (!CanManage) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Approval rules</MudText>
+    <NoAccess Permission="@NetiPermissions.ApprovalsManage" />
+} else if (RuleId is not null && _editing is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Rule not found</MudText>
+    <MudText Typo="Typo.body1">It may have been removed.</MudText>
+} else if (RequestId is not null && _source is null) {
+    <MudText Typo="Typo.h4" HtmlTag="h1">Request not found</MudText>
+    <MudText Typo="Typo.body1">Add the rule under Approvals → Policy instead.</MudText>
+} else {
+    <LeaveGuard @ref="_guard" Changed="Changed" OnLeave="ConfirmLeaveAsync" />
+    <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-1">@Title</MudText>
+    <MudText Typo="Typo.body2" Class="neti-measure mb-4 mud-text-secondary">
+        A rule replaces the risk assessment for the calls it covers. @(RequestId is null ? "" : "Creating one doesn't decide the request.")
+    </MudText>
+    @if (ModeNote is { } modeNote) {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">@modeNote</MudAlert>
+    }
+    <div class="neti-rule-layout">
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        @if (Fixed) {
+            <span class="neti-policy-label">Tool</span>
+            <MudText Typo="Typo.body1" Class="mb-4 neti-rule-when"><code>@_serverName&#95;&#95;@_tool</code></MudText>
+        } else {
+            <MudSelect T="McpServerInfo" Value="_server" ValueChanged="ServerChangedAsync" Label="Server" Variant="Variant.Outlined" Class="mb-3"
+                       ToStringFunc="@(s => s?.Name ?? "")" Error="_serverError is not null" ErrorText="@_serverError" AnchorOrigin="Origin.BottomLeft">
+                @foreach (var server in _servers) {
+                    <MudSelectItem Value="server"><code>@server.Name</code>@(server.DisplayName is null ? "" : $" · {server.DisplayName}")</MudSelectItem>
+                }
+            </MudSelect>
+            <MudAutocomplete @ref="_toolField" T="string" @bind-Value="_tool" Label="Tool" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
+                             SearchFunc="SearchAsync" CoerceValue="true" MaxItems="50" Disabled="_server is null"
+                             Error="_toolError is not null" ErrorText="@_toolError"
+                             HelperText="@(_tools.Count > 0 ? "Pick a tool the server lists, or type a name it doesn't list yet." : "The tool's name as the server publishes it, without the server prefix.")" />
+        }
+
+        @if (_source is { } source) {
+            <span class="neti-policy-label">@(RequestId is null ? "Created from" : "Request")</span>
+            <div class="neti-rule-source mb-4">
+                <RiskChip Risk="source.Risk" />
+                <span>@ApprovalView.Person(source)@(source.Client is null ? "" : $" on {source.Client}") · @ApprovalView.Ago(source.RequestedAt)</span>
+                @if (RequestId is null) {
+                    <MudLink Href="@($"/admin/approvals/{source.Id}")" Underline="Underline.Always" Class="neti-same-size">See the request</MudLink>
+                }
+                @if (ApprovalView.Reasons(source) is { Length: > 0 } reasons) {
+                    <span class="neti-rule-reasons">@reasons</span>
+                }
+            </div>
+        }
+
+        @if (_editing is null && !_editingWhole) {
+            <span class="neti-policy-label" id="rule-scope">Covers</span>
+            <MudRadioGroup T="bool" @bind-Value="_some" aria-labelledby="rule-scope" Class="mb-3">
+                <MudRadio T="bool" Value="false" Color="Color.Primary">Every call to the tool</MudRadio>
+                <MudRadio T="bool" Value="true" Color="Color.Primary">Only calls that match conditions</MudRadio>
+            </MudRadioGroup>
+        }
+
+        @if (_some) {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-2">Conditions</MudText>
+            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">A call has to match the operation, the person and every argument you fill in.</MudText>
+
+            <div id="rule-operation">
+                <MudTextField T="string" @bind-Value="_operation" Label="Operation" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" MaxLength="200"
+                              HelperText="@OperationHelp" />
+            </div>
+
+            <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="neti-rule-part mt-2">Who</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">@(_groups.Count > 0 ? "Any of these people, or anyone in these groups. Leave both empty to cover everyone." : "Any of these people. Leave it empty to cover everyone.")</MudText>
+            <PeoplePicker Label="People" People="_people" Selected="_subjects" SelectedChanged="s => _subjects = s" />
+            @if (_source is { Subject: { } requester } asker && _subjects.Count + _groupIds.Count == 0) {
+                <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn mb-3" OnClick="() => OnlyRequester(requester)">Only @ApprovalView.Person(asker)</MudButton>
+            }
+            @if (_groups.Count > 0) {
+                <MudSelect T="string" Label="Groups" MultiSelection="true" @bind-SelectedValues="_groupIds" Variant="Variant.Outlined" Class="mb-4" AnchorOrigin="Origin.BottomLeft"
+                           ToStringFunc="GroupName" HelperText="Whoever is in the group when they make the call.">
+                    @foreach (var group in _groups) {
+                        <MudSelectItem T="string" Value="@group.Id.ToString()">@group.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+
+            <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="neti-rule-part mt-2">Arguments</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
+                Put each value on its own line; a call can have any of them. For an argument inside another, put a dot between the names, such as <code>body.action</code>.
+            </MudText>
+            <div class="neti-rule-arguments">
+                @foreach (var row in _arguments) {
+                    <div class="neti-rule-argument" @key="row" role="group" aria-label="@(string.IsNullOrWhiteSpace(row.Name) ? "New argument" : $"Argument {row.Name}")">
+                        <MudTextField T="string" @bind-Value="row.Name" Label="Argument" Variant="Variant.Outlined" Margin="Margin.Dense" Class="neti-mono-input" MaxLength="200"
+                                      OnBlur="() => row.NameLeft = true" Error="NameError(row) is not null" ErrorText="@NameError(row)" />
+                        <MudSelect T="RuleValueKind" @bind-Value="row.Kind" Label="Type" Variant="Variant.Outlined" Margin="Margin.Dense" AnchorOrigin="Origin.BottomLeft">
+                            <MudSelectItem Value="RuleValueKind.Text">Text</MudSelectItem>
+                            <MudSelectItem Value="RuleValueKind.Number">Number</MudSelectItem>
+                            <MudSelectItem Value="RuleValueKind.TrueFalse">True or false</MudSelectItem>
+                        </MudSelect>
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Class="neti-delete" aria-label="@($"Remove the condition on {(string.IsNullOrWhiteSpace(row.Name) ? "this argument" : row.Name)}")"
+                                       OnClick="() => RemoveArgument(row)" />
+                        <MudTextField T="string" @bind-Value="row.Values" Label="Is one of" Variant="Variant.Outlined" Margin="Margin.Dense" Class="neti-mono-input" Sizing="InputSizing.Auto" Lines="1" MaxLines="8"
+                                      OnBlur="() => row.ValuesLeft = true" Error="ValuesError(row) is not null" ErrorText="@ValuesError(row)" />
+                    </div>
+                }
+            </div>
+            @if (Offered is { Count: > 0 } offered) {
+                <div class="mb-3">
+                    <span class="neti-policy-label" id="rule-offered">From the request</span>
+                    <div class="neti-rule-offers" role="group" aria-labelledby="rule-offered">
+                        @foreach (var leaf in offered) {
+                            <MudChip T="string" @key="leaf.Name" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Add" OnClick="() => Use(leaf)"
+                                     title="@leaf.Value" Class="neti-rule-offer"><code>@leaf.Name</code>&nbsp;is @Short(leaf.Value!)</MudChip>
+                        }
+                    </div>
+                    @if (offered.Count > 1 && offered.Count + _arguments.Count <= MaxArguments) {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Class="neti-linkbtn" OnClick="UseAll">Add all @offered.Count</MudButton>
+                    }
+                </div>
+            } else if (_source is not null && !CanSeeArguments) {
+                <MudText Typo="Typo.caption" Class="d-block mb-3">The request's arguments are hidden: your roles don't include @NetiPermissions.Display(NetiPermissions.ApprovalsArguments).</MudText>
+            }
+            <div id="rule-add-argument">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddArgument" Class="mb-3">Add an argument</MudButton>
+            </div>
+        }
+
+        <MudSelect T="ToolApprovalRule" @bind-Value="_rule" Label="What happens" Variant="Variant.Outlined" Class="mt-4 mb-2" HelperText="@RuleHelp" AnchorOrigin="Origin.BottomLeft">
+            <MudSelectItem Value="ToolApprovalRule.AlwaysConfirm">@ApprovalView.Label(ToolApprovalRule.AlwaysConfirm)</MudSelectItem>
+            <MudSelectItem Value="ToolApprovalRule.AlwaysApprove">@ApprovalView.Label(ToolApprovalRule.AlwaysApprove)</MudSelectItem>
+            <MudSelectItem Value="ToolApprovalRule.Never">@ApprovalView.Label(ToolApprovalRule.Never)</MudSelectItem>
+        </MudSelect>
+        @if (_some && _rule == ToolApprovalRule.Never) {
+            <MudCheckBox T="bool" @bind-Value="_coversHigh" Color="Color.Primary" Dense="true" Label="Cover high-risk calls too" />
+            @if (MissesSource is { } misses) {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2" role="status">@misses</MudAlert>
+            }
+        }
+    </MudPaper>
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 neti-rule-summary" role="region" aria-labelledby="rule-covers" tabindex="0">
+        <MudText Typo="Typo.h6" HtmlTag="h2" id="rule-covers" Class="mb-1">What it covers</MudText>
+        @if (string.IsNullOrWhiteSpace(_tool)) {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Choose a tool to see which calls the rule would cover.</MudText>
+        } else if (!_some) {
+            <MudText Typo="Typo.body2">
+                <b>Every call</b> to <code>@_serverName&#95;&#95;@_tool</code> @Effect, whatever @(RunsAnything ? "the operation, " : "")the person or the arguments.
+            </MudText>
+            @if (RunsAnything) {
+                <MudText Typo="Typo.body2" Class="mt-2">This tool runs many operations, and the rule covers all of them.</MudText>
+            }
+        } else if (Complete is not { IsEmpty: false } complete) {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Nothing yet. Fill in at least one condition.</MudText>
+        } else {
+            <MudText Typo="Typo.body2" Class="mb-2">
+                A call to <code>@_serverName&#95;&#95;@_tool</code> <b>@Effect</b> if all of these match:
+            </MudText>
+            <ul class="neti-help">
+                @foreach (var part in complete.Describe()) {
+                    <li>@part</li>
+                }
+            </ul>
+            @if (Uncheckable.Count > 0) {
+                <MudText Typo="Typo.body2" Class="mt-2">
+                    @if (_rule == ToolApprovalRule.Never) {
+                        <MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" Color="Color.Warning" Class="neti-rule-icon" />
+                    }
+                    <b>A rule can't check these, so they can be anything@(_rule == ToolApprovalRule.Never && !_coversHigh ? " that isn't high risk" : ""):</b>
+                    @string.Join(", ", Uncheckable.Select(l => $"{l.Name} ({l.Note})"))
+                </MudText>
+            }
+            @if (Unchecked.Count > 0) {
+                <MudText Typo="Typo.body2" Class="mt-2"><b>Not checked, so they can be anything:</b> @string.Join(", ", Unchecked)</MudText>
+            } else if (_leaves.Count == 0) {
+                <MudText Typo="Typo.body2" Class="mt-2">Any other argument can be anything.</MudText>
+            }
+        }
+        @if (_some && Unfinished.Count > 0) {
+            <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">Not finished: @string.Join(", ", Unfinished)</MudText>
+        }
+        @if (NeverHigh && !string.IsNullOrWhiteSpace(_tool)) {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                High-risk calls will run with nobody asked. @WithoutRule
+            </MudAlert>
+        }
+        <MudText Typo="Typo.body2" Class="mt-3" role="status">@PreviewText</MudText>
+        @if (_preview is { Newest.Count: > 0 } preview) {
+            <ul class="neti-help mt-1">
+                @foreach (var match in preview.Newest) {
+                    <li><MudLink Href="@($"/admin/approvals/{match.Id}")" Target="_blank" rel="noopener" Underline="Underline.Always" Class="neti-same-size">@ApprovalView.Tool(match)</MudLink> · @ApprovalView.Person(match) · @ApprovalView.Label(match.Risk) risk · @ApprovalView.Ago(match.RequestedAt)</li>
+                }
+                @if (preview.Matched > preview.Newest.Count) {
+                    <li>and @(preview.Matched - preview.Newest.Count) more</li>
+                }
+            </ul>
+        }
+        @if (Whole is not null || Others.Count > 0) {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-4">Other rules for this tool</MudText>
+            <ul class="neti-help">
+                @foreach (var other in Others) {
+                    <li>
+                        <b>@ApprovalView.Label(other)</b>: @string.Join("; ", other.Conditions.Describe()).
+                        @(!_some ? "It beats this one for those calls." : other.Rule > _rule ? "It beats this one when both match." : other.Rule < _rule ? "This one beats it when both match." : "")
+                    </li>
+                }
+                @if (Whole is { } whole) {
+                    <li>
+                        <b>@ApprovalView.Label(whole.Rule)</b> for every call. @(_some ? "This one beats it for the calls it covers." : "Saving replaces it.")
+                    </li>
+                }
+            </ul>
+        }
+    </MudPaper>
+    </div>
+    <div class="neti-savebar mt-4" role="region" aria-label="Save this rule">
+        <span class="neti-savebar-summary" role="alert">
+            @if (Error is { } error) {
+                <span class="mud-error-text">@error</span>
+            } else if (Twin is { } twin) {
+                <span class="mud-error-text">There's already a rule with these conditions: @ApprovalView.Label(twin).</span>
+                <MudLink Href="@($"/admin/approvals/rules/{twin.Id}")" Underline="Underline.Always" Class="neti-same-size">Change that rule</MudLink>
+            }
+        </span>
+        <MudSpacer />
+        <div class="neti-savebar-actions">
+            <MudButton Href="@Back">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">@SaveText</MudButton>
+        </div>
+    </div>
+}
+
+@code {
+    private const int MaxArguments = 10;
+
+    private sealed class ArgumentRow {
+        public string? Name { get; set; }
+
+        public RuleValueKind Kind { get; set; }
+
+        public string? Values { get; set; }
+
+        public bool NameLeft { get; set; }
+
+        public bool ValuesLeft { get; set; }
+
+        public bool Blank => string.IsNullOrWhiteSpace(Name) && List.Count == 0;
+
+        public IReadOnlyList<string> List => [.. (Values ?? "").Split('\n').Select(v => v.TrimEnd('\r')).Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => Kind == RuleValueKind.Text ? v : v.Trim()).Distinct(StringComparer.Ordinal)];
+
+        public RuleArgument Condition => new(Name?.Trim() ?? "", Kind, List);
+    }
+
+    private sealed record RuleDraft(
+        Guid ServerId, string? Server, string? Tool, bool Some, string? Operation, IReadOnlyList<string> People, IReadOnlyList<string> Groups,
+        IReadOnlyList<RuleArgument> Arguments, ToolApprovalRule Rule, bool CoversHigh);
+
+    [Parameter]
+    public Guid? RuleId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "request")]
+    public Guid? RequestId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "server")]
+    public Guid? ServerId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "tool")]
+    public string? ToolName { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private PersonPermissions? _can;
+    private bool _loaded;
+    private bool _saving;
+    private bool _attempted;
+    private string? _error;
+    private string? _errorFor;
+    private string? _focus;
+    private string? _serverError;
+    private string? _toolError;
+    private LeaveGuard? _guard;
+    private MudAutocomplete<string>? _toolField;
+
+    private IReadOnlyList<McpServerInfo> _servers = [];
+    private IReadOnlyList<ToolInfo> _tools = [];
+    private IReadOnlyList<PersonInfo> _people = [];
+    private IReadOnlyList<AccessGroupInfo> _groups = [];
+    private ApprovalSettings? _settings;
+    private ApprovalInfo? _source;
+    private ConditionalRuleInfo? _editing;
+    private bool _editingWhole;
+
+    private McpServerInfo? _server;
+    private Guid _serverId;
+    private string? _serverName;
+    private string? _tool;
+    private bool _some;
+    private string? _operation;
+    private IReadOnlyCollection<string> _subjects = [];
+    private IReadOnlyCollection<string> _groupIds = [];
+    private List<ArgumentRow> _arguments = [];
+    private ToolApprovalRule _rule = ToolApprovalRule.AlwaysApprove;
+    private bool _coversHigh;
+    private string _saved = "";
+
+    private bool _restored;
+    private ConditionalRulePreview? _preview;
+    private string? _previewed;
+
+    private bool CanManage => _can?.Has(NetiPermissions.ApprovalsManage) == true;
+
+    private bool CanSeeArguments => _can is not null && (_can.Has(NetiPermissions.ApprovalsDecide) || _can.Has(NetiPermissions.ApprovalsArguments));
+
+    private bool Fixed => RequestId is not null || _editing is not null || _editingWhole;
+
+    private string Title => _editing is not null || _editingWhole ? "Change a rule" : RequestId is not null ? "Create a rule from this request" : "Add a rule";
+
+    private string Back => RequestId is { } id ? $"/admin/approvals/{id}" : "/admin/approvals?tab=policy";
+
+    private string Snapshot => string.Join('\u001f', _serverId, _tool, _some, _rule, _coversHigh, System.Text.Json.JsonSerializer.Serialize(Conditions(_arguments.Where(a => !a.Blank))));
+
+    private bool Changed => _loaded && CanManage && Snapshot != _saved;
+
+    private ToolRuleInfo? Whole => _editingWhole ? null : _settings?.ToolRules.FirstOrDefault(r => r.ServerId == _serverId && r.Tool == ToolId);
+
+    private List<ConditionalRuleInfo> Others =>
+        [.. (_settings?.ConditionalRules ?? []).Where(r => r.ServerId == _serverId && r.Tool == ToolId && r.Id != _editing?.Id).OrderByDescending(r => r.Rule)];
+
+    private ConditionalRuleInfo? Twin => _some && Complete is { IsEmpty: false } complete ? Others.FirstOrDefault(r => r.Conditions.SameAs(complete)) : null;
+
+    private string? ToolId => _tool?.Trim() is { } tool && !Fixed && tool.StartsWith(_serverName + "__", StringComparison.Ordinal) ? tool[(_serverName!.Length + 2)..] : _tool?.Trim();
+
+    private string? Error => _error is not null && _errorFor == Snapshot ? _error : null;
+
+    private string SaveText => _editing is null && !_editingWhole ? "Add rule" : "Save rule";
+
+    private bool RunsAnything => OperationArgument is not null || !string.IsNullOrEmpty(_source?.Operation);
+
+    private string? ModeNote => _settings?.Mode switch {
+        ApprovalMode.Off => "The approval mode is Off, so rules do nothing until it's changed. You can still add this one.",
+        ApprovalMode.Monitor => "The approval mode is Monitor, so this rule won't hold or stop any call yet. Calls it would have asked about are recorded in History.",
+        _ => null,
+    };
+
+    private string? MissesSource => _source switch {
+        { Operation: "" } => "Neti can't tell which operation the request is for, so \"Never ask\" with conditions won't cover calls like it.",
+        { Risk: RiskLevel.High } risky when !_coversHigh => $"The request is high risk, so this rule won't cover calls like it. {ApprovalView.Reasons(risky)}.",
+        _ => null,
+    };
+
+    private string WithoutRule => (_settings, _some ? Whole?.Rule : null) switch {
+        (not { Mode: ApprovalMode.Enforce }, _) => "",
+        (_, ToolApprovalRule.Never) => "The tool's own rule already allows that.",
+        (_, ToolApprovalRule.AlwaysConfirm) or ({ HighTier: ApprovalTier.Requester }, null) => "Without this rule, the person making the call confirms each one.",
+        (_, ToolApprovalRule.AlwaysApprove) or ({ HighTier: ApprovalTier.SecondPerson }, null) => "Without this rule, a second person has to approve each one.",
+        _ => "The policy already allows that, but this rule keeps it that way if the policy gets stricter.",
+    };
+
+    private string PreviewText => _preview is not { } p ? "" : p.Checked == 0
+        ? "No requests for this tool in the last 30 days to compare with. Calls that ran without needing approval aren't recorded there."
+        : $"It would have covered {p.Matched} of the {p.Checked} recorded {(p.Checked == 1 ? "request" : "requests")} for this tool in the last 30 days. Calls that ran without needing approval aren't recorded there.";
+
+    private bool NeverHigh => _rule == ToolApprovalRule.Never && (!_some || _coversHigh);
+
+    private string? OperationArgument => _tools.FirstOrDefault(t => t.Name == _tool)?.Override.OperationArgument;
+
+    private string OperationHelp => OperationArgument is { } argument
+        ? $"What the tool runs, from {string.Join(" and ", argument.Split(',', StringSplitOptions.TrimEntries))}, such as {(argument.Contains(',', StringComparison.Ordinal) ? "POST /users" : "ListMessageTrace")}. It must be exactly the same."
+        : "Only for a tool that runs many operations, once its arguments that name the operation are set on the server's tools page, or by the server itself.";
+
+    private string RuleHelp => _rule switch {
+        ToolApprovalRule.AlwaysConfirm => "The person making the call confirms it, with a button in their AI client.",
+        ToolApprovalRule.AlwaysApprove => $"The call waits until someone else approves it. They need the \"{NetiPermissions.Display(NetiPermissions.ApprovalsDecide)}\" permission.",
+        _ => "The call runs without asking. It's still audited.",
+    };
+
+    private string Effect => _rule switch {
+        ToolApprovalRule.AlwaysConfirm => "always asks the person making it",
+        ToolApprovalRule.AlwaysApprove => "always waits for a second person",
+        _ => NeverHigh ? "runs without asking, even when it's high risk" : "runs without asking, unless it's high risk",
+    };
+
+    private RuleConditions Complete => Conditions(_arguments.Where(a => NameProblem(a) is null && ValuesProblem(a) is null));
+
+    private RuleConditions Conditions(IEnumerable<ArgumentRow> arguments) => new(
+        string.IsNullOrWhiteSpace(_operation) ? null : _operation.Trim(),
+        [.. _subjects.Select(s => new RuleSubject(s, _people.FirstOrDefault(p => p.Subject == s)?.Name ?? _editing?.Conditions.People.FirstOrDefault(p => p.Id == s)?.Name))],
+        [.. _groupIds.Select(id => new RuleSubject(id, GroupName(id)))],
+        [.. arguments.Select(a => a.Condition)]);
+
+    private List<string> Unfinished => [.. _arguments.Where(a => !a.Blank && (NameProblem(a) ?? ValuesProblem(a)) is not null).Select(a => string.IsNullOrWhiteSpace(a.Name) ? "an argument without a name" : a.Name.Trim())];
+
+    private string? NameProblem(ArgumentRow row) {
+        var name = row.Name?.Trim() ?? "";
+        return name.Length == 0 ? "Enter the argument's name."
+            : name.Split('.').Any(part => part.Length == 0 || part != part.Trim()) ? "Put one dot between names, such as body.action."
+            : _arguments.TakeWhile(a => a != row).Any(a => string.Equals(a.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)) ? "It's already above. Put its values in one condition."
+            : null;
+    }
+
+    private static string? ValuesProblem(ArgumentRow row) => row.List.Count == 0 ? "Enter a value." : row.Kind switch {
+        RuleValueKind.Number when !row.List.All(IsNumber) => "Enter numbers only.",
+        RuleValueKind.TrueFalse when row.List is not ["true" or "false"] => "Enter true or false.",
+        _ => null,
+    };
+
+    private static bool IsNumber(string text) {
+        try {
+            using var document = System.Text.Json.JsonDocument.Parse(text);
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Number;
+        } catch (System.Text.Json.JsonException) {
+            return false;
+        }
+    }
+
+    private string? NameError(ArgumentRow row) => !row.Blank && (_attempted || row.NameLeft) ? NameProblem(row) : null;
+
+    private string? ValuesError(ArgumentRow row) => !row.Blank && (_attempted || row.ValuesLeft) ? ValuesProblem(row) : null;
+
+    private string? GroupName(string? id) =>
+        _groups.FirstOrDefault(g => g.Id.ToString() == id)?.Name ?? _editing?.Conditions.Groups.FirstOrDefault(g => g.Id == id)?.Name;
+
+    private IReadOnlyList<ArgumentLeaf> _leaves = [];
+
+    private bool NamesOperation(string name) =>
+        !string.IsNullOrWhiteSpace(_operation) && (OperationArgument ?? "").Split(',', StringSplitOptions.TrimEntries).Contains(name, StringComparer.Ordinal);
+
+    private bool HasCondition(string name) => _arguments.Any(a => string.Equals(a.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<ArgumentLeaf> Remaining => _leaves.Where(l => !HasCondition(l.Name) && !NamesOperation(l.Name));
+
+    private List<ArgumentLeaf> Offered => [.. Remaining.Where(l => l.Value is not null).OrderBy(l => IsClient(l.Value!) ? 0 : l.Value!.Contains(' ', StringComparison.Ordinal) ? 2 : 1)];
+
+    private bool IsClient(string value) => _source?.Client is { } client && (client == value || client.StartsWith(value + " (", StringComparison.Ordinal));
+
+    private List<string> Unchecked => [.. Remaining.Where(l => l.Value is not null).Select(l => l.Name)];
+
+    private List<ArgumentLeaf> Uncheckable => [.. Remaining.Where(l => l.Value is null)];
+
+    private static string Short(string value) => value.Length <= 40 ? value : value[..40] + "…";
+
+    private const string AddSelector = "#rule-add-argument button";
+
+    private void Use(ArgumentLeaf leaf) {
+        var at = Offered.IndexOf(leaf) + 1;
+        _arguments.Add(new() { Name = leaf.Name, Kind = leaf.Kind, Values = leaf.Value });
+        _focus = Offered.Count == 0 ? AddSelector : $".neti-rule-offers > :nth-child({Math.Min(at, Offered.Count)}) button";
+    }
+
+    private void UseAll() {
+        _arguments.AddRange(Offered.Select(l => new ArgumentRow { Name = l.Name, Kind = l.Kind, Values = l.Value }));
+        _focus = AddSelector;
+    }
+
+    private void AddArgument() {
+        _arguments.Add(new());
+        _focus = ".neti-rule-argument:last-child input";
+    }
+
+    private void RemoveArgument(ArgumentRow row) {
+        var at = _arguments.IndexOf(row);
+        _arguments.RemoveAt(at);
+        _focus = _arguments.Count == 0 ? AddSelector : $".neti-rule-argument:nth-child({Math.Min(at + 1, _arguments.Count)}) input";
+        if (!row.Blank) {
+            Snackbar.Add($"Removed the condition on {(string.IsNullOrWhiteSpace(row.Name) ? "an argument" : row.Name.Trim())}.", Severity.Info, o => {
+                o.Action = "Undo";
+                o.ActionColor = Color.Primary;
+                o.OnClick = _ => InvokeAsync(() => {
+                    _arguments.Insert(Math.Min(at, _arguments.Count), row);
+                    StateHasChanged();
+                });
+            });
+        }
+    }
+
+    private void OnlyRequester(string subject) {
+        _subjects = [subject];
+        _focus = ".neti-person-chip button";
+    }
+
+    protected override async Task OnInitializedAsync() {
+        _can = await Admin.CurrentAsync();
+        if (!CanManage) {
+            return;
+        }
+        _servers = await Directory.ListAsync(CancellationToken.None);
+        _settings = await Queries.SettingsAsync(CancellationToken.None);
+        _people = await Access.ListPeopleAsync(CancellationToken.None);
+        _groups = [.. (await Access.ListGroupsAsync(CancellationToken.None)).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)];
+        if (RuleId is { } ruleId) {
+            _editing = _settings.ConditionalRules?.FirstOrDefault(r => r.Id == ruleId);
+            if (_editing is { } rule) {
+                await SetToolAsync(rule.ServerId, rule.Server, rule.Tool);
+                (_some, _rule, _coversHigh, _operation) = (true, rule.Rule, rule.CoversHigh, rule.Conditions.Operation);
+                _subjects = [.. rule.Conditions.People.Select(p => p.Id)];
+                _groupIds = [.. rule.Conditions.Groups.Select(g => g.Id)];
+                _arguments = [.. rule.Conditions.Arguments.Select(Row)];
+                if (rule.FromRequest is { } from && _can.Has(NetiPermissions.ApprovalsRead)) {
+                    _source = await Queries.GetAsync(from, CancellationToken.None);
+                }
+            }
+        } else if (RequestId is { } requestId) {
+            _source = _can.Has(NetiPermissions.ApprovalsRead) ? await Queries.GetAsync(requestId, CancellationToken.None) : null;
+            if (_source is { } request) {
+                await SetToolAsync(request.ServerId, request.Server, request.Tool);
+                (_some, _operation) = (true, string.IsNullOrEmpty(request.Operation) ? null : request.Operation);
+            }
+        } else if (ServerId is { } serverId && _settings.ToolRules.FirstOrDefault(r => r.ServerId == serverId && r.Tool == ToolName) is { } whole) {
+            await SetToolAsync(whole.ServerId, whole.Server, whole.Tool);
+            (_editingWhole, _rule) = (true, whole.Rule);
+        }
+        _leaves = _source is not null && CanSeeArguments ? ArgumentLeaf.Read(_source.ArgumentsJson) : [];
+        _saved = Snapshot;
+        _loaded = true;
+    }
+
+    private static ArgumentRow Row(RuleArgument argument) => new() { Name = argument.Name, Kind = argument.Kind, Values = string.Join('\n', argument.Values) };
+
+    private string DraftKey => $"approval-rule-{RuleId ?? RequestId ?? ServerId}-{ToolName}";
+
+    private async Task KeepAsync() {
+        await _guard!.ReleaseAsync();
+        await Drafts.KeepAsync(AuthenticationState, DraftKey, new RuleDraft(_serverId, _serverName, _tool, _some, _operation, [.. _subjects], [.. _groupIds],
+            [.. _arguments.Select(a => a.Condition)], _rule, _coversHigh));
+    }
+
+    private async Task RestoreAsync() {
+        if (await Drafts.TakeAsync<RuleDraft>(AuthenticationState, DraftKey) is not { } draft) {
+            return;
+        }
+        if (!Fixed && !_editingWhole && _servers.FirstOrDefault(s => s.Id == draft.ServerId) is { } server) {
+            await ServerChangedAsync(server);
+            _tool = draft.Tool;
+        }
+        (_some, _operation, _subjects, _groupIds) = (draft.Some, draft.Operation, draft.People, draft.Groups);
+        (_arguments, _rule, _coversHigh) = ([.. draft.Arguments.Select(Row)], draft.Rule, draft.CoversHigh);
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!_loaded) {
+            return;
+        }
+        if (!_restored) {
+            _restored = true;
+            await RestoreAsync();
+        }
+        if (_focus is { } selector) {
+            _focus = null;
+            try {
+                await Js.InvokeVoidAsync("netiDialogs.focusWhenClear", selector);
+            } catch (JSException) {
+            }
+        }
+        var conditions = _some ? Complete : new RuleConditions(null, [], [], []);
+        var wanted = string.IsNullOrWhiteSpace(_tool) || (_some && conditions.IsEmpty) ? null
+            : string.Join('\u001f', _serverId, _tool, _some, _rule, _coversHigh, System.Text.Json.JsonSerializer.Serialize(conditions));
+        if (wanted == _previewed) {
+            return;
+        }
+        _previewed = wanted;
+        if (wanted is null) {
+            _preview = null;
+            StateHasChanged();
+            return;
+        }
+        var members = !_some ? [] : _people.Where(p => p.GroupIds.Any(g => _groupIds.Contains(g.ToString()))).Select(p => p.Subject);
+        var who = conditions.People.Select(p => p.Id).Concat(members).Distinct().Select(s => new RuleSubject(s, null)).ToList();
+        if (who.Count == 0 && conditions.Groups.Count > 0) {
+            who = [new RuleSubject("", null)];
+        }
+        var preview = await Queries.PreviewAsync(new PreviewConditionalRule(_serverId, ToolId!, _rule, conditions with { People = who, Groups = [] }, _coversHigh), CancellationToken.None);
+        if (_previewed == wanted) {
+            _preview = preview;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SetToolAsync(Guid serverId, string server, string tool) {
+        (_serverId, _serverName, _tool) = (serverId, server, tool);
+        _tools = await Access.ListToolsAsync(serverId, CancellationToken.None);
+    }
+
+    private async Task ServerChangedAsync(McpServerInfo server) {
+        (_server, _serverId, _serverName, _serverError) = (server, server.Id, server.Name, null);
+        _tools = await Access.ListToolsAsync(server.Id, CancellationToken.None);
+    }
+
+    private Task<IEnumerable<string>> SearchAsync(string? text, CancellationToken cancellationToken) =>
+        Task.FromResult(_tools.Select(t => t.Name).Where(t => string.IsNullOrWhiteSpace(text) || t.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).AsEnumerable());
+
+    private async Task SaveAsync() {
+        if (_saving) {
+            return;
+        }
+        _saving = true;
+        try {
+            await TrySaveAsync();
+        } finally {
+            _saving = false;
+        }
+    }
+
+    private async Task TrySaveAsync() {
+        (_error, _attempted) = (null, true);
+        _serverError = _serverName is null ? "Choose a server." : null;
+        _toolError = string.IsNullOrWhiteSpace(_tool) ? "Enter the tool's name." : null;
+        if (_serverError is not null || _toolError is not null) {
+            Refuse(_serverError ?? _toolError!, _serverError is null ? null : ".neti-rule-layout .mud-input-error .mud-input-slot");
+            if (_serverError is null && _toolField is not null) {
+                await _toolField.FocusAsync();
+            }
+            return;
+        }
+        if (_some && Unfinished.Count > 0) {
+            Refuse(Unfinished.Count == 1 ? $"Finish the condition on {Unfinished[0]}." : $"Finish {Unfinished.Count} conditions.", ".neti-rule-argument .mud-input-error input, .neti-rule-argument .mud-input-error textarea");
+            return;
+        }
+        if (_some && Complete.IsEmpty) {
+            Refuse("Add at least one condition, or cover every call to the tool.", "#rule-operation input");
+            return;
+        }
+        if (Twin is not null) {
+            return;
+        }
+        var tool = ToolId!;
+        var name = $"{_serverName}__{tool}";
+        if (NeverHigh && (Changed || (_editing is null && !_editingWhole))) {
+            if (!await Fresh.EnsureAsync(AuthenticationState, "Letting high-risk calls run without asking", KeepAsync)) {
+                return;
+            }
+            if (!await Dialogs.ConfirmAsync($"Let {(_some ? "these calls" : "every call")} run without asking?", $"Nobody will be asked before {name} runs, even when it's high risk.", SaveText,
+                    _some ? [$"It covers calls that match: {string.Join("; ", Complete.Describe())}.", "Calls are still recorded in the audit log."]
+                        : [$"It covers every {(RunsAnything ? "operation, " : "")}person and argument.", "Calls are still recorded in the audit log."])) {
+                return;
+            }
+        }
+        var admin = await AdminActor.FromAsync(AuthenticationState);
+        var actor = new ApprovalActor(admin.Subject, admin.Name);
+        var conditions = Complete;
+        try {
+            var result = await Bus.InvokeAsync<ApprovalResult>(_some
+                ? new SaveConditionalRule(_editing?.Id, _serverId, _serverName!, tool, _rule, conditions, _coversHigh, _editing?.FromRequest ?? RequestId, actor)
+                : new SetToolApprovalRule(_serverId, _serverName!, tool, _rule, actor));
+            _settings = await Queries.SettingsAsync(CancellationToken.None);
+            if (!result.Succeeded) {
+                Refuse(result.Error ?? "The change was refused.", null);
+                return;
+            }
+        } catch (UnauthorizedAccessException) {
+            Refuse($"Your roles don't include {NetiPermissions.Display(NetiPermissions.ApprovalsManage)}.", null);
+            return;
+        }
+        var view = _some && _settings.ConditionalRules?.FirstOrDefault(r => r.ServerId == _serverId && r.Tool == tool && r.Conditions.SameAs(conditions)) is { } saved
+            ? $"/admin/approvals/rules/{saved.Id}" : "/admin/approvals?tab=policy";
+        Snackbar.Add($"Saved the rule for {name}. Every node uses it within seconds."
+            + (RequestId is not null && _source is { State: ApprovalState.Pending } ? " This request still needs a decision." : ""), Severity.Success, o => {
+                if (RequestId is not null) {
+                    o.Action = "View rule";
+                    o.ActionColor = Color.Primary;
+                    o.OnClick = _ => {
+                        Navigation.NavigateTo(view);
+                        return Task.CompletedTask;
+                    };
+                }
+            });
+        await _guard!.ReleaseAsync();
+        Navigation.NavigateTo(Back);
+    }
+
+    private void Refuse(string error, string? focus) => (_error, _errorFor, _focus) = (error, Snapshot, focus);
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context) {
+        if (Changed && !await Dialogs.ConfirmAsync("Leave without saving the rule?", "What you entered isn't saved.", "Leave without saving", ["No rule is added or changed."])) {
+            context.PreventNavigation();
+        }
+    }
+}

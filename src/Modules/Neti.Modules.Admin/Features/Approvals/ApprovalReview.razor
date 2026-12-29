@@ -72,6 +72,19 @@
                     <dt>State</dt>
                     <dd><MudChip T="string" Size="Size.Small" Color="ApprovalView.Color(Approval.State)">@ApprovalView.Label(Approval)</MudChip></dd>
                 }
+                @if (Rules.Count > 0) {
+                    <dt>@(Rules.Count == 1 ? "Rule created from it" : "Rules created from it")</dt>
+                    <dd>
+                        @foreach (var rule in Rules) {
+                            <div>
+                                <b>@ApprovalView.Label(rule)</b>: @string.Join("; ", rule.Conditions.Describe(CanManage || CanSeeArguments)).
+                                @if (CanManage) {
+                                    <MudLink Href="@($"/admin/approvals/rules/{rule.Id}")" Underline="Underline.Always" Class="neti-same-size">View rule</MudLink>
+                                }
+                            </div>
+                        }
+                    </dd>
+                }
                 @if (Approval.RevokedAt is { } revokedAt) {
                     <dt>Revoked</dt>
                     <dd>
@@ -157,6 +170,9 @@
         </div>
     </MudPaper>
     <div class="neti-savebar mt-4" role="region" aria-label="Decide this request">
+        @if (CanManage) {
+            <MudButton Href="@($"/admin/approvals/rules/new?request={Approval.Id}")" Variant="Variant.Text">Create a rule from this request…</MudButton>
+        }
         <MudSpacer />
         @if (_changed is not null) {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Done(null)">Close</MudButton>
@@ -316,6 +332,9 @@
 
     [Parameter]
     public StandingApprovalInfo? Covering { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ConditionalRuleInfo> Rules { get; set; } = [];
 
     private MudMenu? _alwaysMenu;
 

@@ -106,6 +106,31 @@ internal sealed class ToolRuleRecord {
     public string UpdatedBy { get; set; } = "";
 }
 
+/// <summary>Kept apart from tool_rules, so a node that doesn't know about conditions never applies one to the whole tool.</summary>
+internal sealed class ConditionalRuleRecord {
+    public Guid Id { get; set; }
+
+    public Guid ServerId { get; set; }
+
+    public string Server { get; set; } = "";
+
+    public string Tool { get; set; } = "";
+
+    public ToolApprovalRule Rule { get; set; }
+
+    public string Conditions { get; set; } = "{}";
+
+    public RuleConditions Parsed => System.Text.Json.JsonSerializer.Deserialize<RuleConditions>(Conditions)!;
+
+    public bool CoversHigh { get; set; }
+
+    public Guid? FromRequest { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+}
+
 internal sealed class StandingApprovalRecord {
     public Guid Id { get; set; }
 
@@ -180,6 +205,8 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
 
     internal DbSet<ToolRuleRecord> ToolRules => Set<ToolRuleRecord>();
 
+    internal DbSet<ConditionalRuleRecord> ConditionalRules => Set<ConditionalRuleRecord>();
+
     internal DbSet<ChannelRecord> Channels => Set<ChannelRecord>();
 
     internal DbSet<StandingApprovalRecord> Standing => Set<StandingApprovalRecord>();
@@ -248,6 +275,22 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Rule).HasColumnName("rule").HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+        });
+        modelBuilder.Entity<ConditionalRuleRecord>(e => {
+            e.ToTable("conditional_rules");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.ServerId).HasColumnName("server_id");
+            e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
+            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Rule).HasColumnName("rule").HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Conditions).HasColumnName("conditions").HasColumnType("jsonb");
+            e.Ignore(x => x.Parsed);
+            e.Property(x => x.CoversHigh).HasColumnName("covers_high");
+            e.Property(x => x.FromRequest).HasColumnName("from_request");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.HasIndex(x => new { x.ServerId, x.Tool });
         });
         modelBuilder.Entity<StandingApprovalRecord>(e => {
             e.ToTable("standing");

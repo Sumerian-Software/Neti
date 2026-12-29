@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,24 +30,26 @@ public static class CheckToolCallHandler {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(tiers);
         ArgumentNullException.ThrowIfNull(store);
-        var (settings, rules) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var current = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var operation = ToolOperation.Find(call.ArgumentsJson, call.Hints.OperationArgument);
-        return (settings.Mode == ApprovalMode.Off ? Run() : await CheckAsync(call, operation, settings, rules, tiers, store, outbox, links, cancellationToken).ConfigureAwait(false))
+        return (current.Settings.Mode == ApprovalMode.Off ? Run() : await CheckAsync(call, operation, current, tiers, store, outbox, links, cancellationToken).ConfigureAwait(false))
             with { Operation = operation?.Name };
     }
 
     private static async Task<ToolCallCheck> CheckAsync(
-        CheckToolCall call, ToolOperation? operation, SettingsRecord settings, FrozenDictionary<(Guid, string), ToolApprovalRule> rules, ApprovalTiers tiers,
+        CheckToolCall call, ToolOperation? operation, LoadedPolicy policy, ApprovalTiers tiers,
         ApprovalsStore store, IDbContextOutbox outbox, ApprovalLinks links, CancellationToken cancellationToken) {
+        var settings = policy.Settings;
         var assessment = RiskAssessor.Assess(call.Tool, call.Hints, call.ArgumentsJson, settings.BulkMedium, settings.BulkHigh, operation);
         var reasons = assessment.Reasons.ToList();
-        var rule = rules.GetValueOrDefault((call.ServerId, call.Tool));
-        var tier = await tiers.ForAsync(settings, rule, assessment.Risk, call.Subject, cancellationToken).ConfigureAwait(false);
+        var groups = call.GroupIds ?? [];
+        var match = policy.RuleFor(call.ServerId, call.Tool, assessment.Risk, operation, call.Subject, groups, call.ArgumentsJson);
+        var tier = await tiers.ForAsync(settings, match, assessment.Risk, call.Subject, cancellationToken).ConfigureAwait(false);
         if (tier == ApprovalTier.None) {
             return Run(assessment.Risk, reasons);
         }
-        if (rule is ToolApprovalRule.AlwaysConfirm or ToolApprovalRule.AlwaysApprove) {
-            reasons.Insert(0, "an administrator requires approval for this tool");
+        if (match.Rule is ToolApprovalRule.AlwaysConfirm or ToolApprovalRule.AlwaysApprove) {
+            reasons.Insert(0, match.Conditional ? "an administrator's rule requires approval for calls like this" : "an administrator requires approval for this tool");
         }
 
         var arguments = Canonical(call.ArgumentsJson);
@@ -72,7 +73,6 @@ public static class CheckToolCallHandler {
             }
 
             var label = ToolLabels.Label(call.Tool, operation?.Name);
-            var groups = call.GroupIds ?? [];
             var standing = assessment.Risk == RiskLevel.High ? null : await db.Standing
                 .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && (s.Tool == call.Tool || s.Tool == label)
                     && (s.GroupId != null ? groups.Contains(s.GroupId.Value) : s.Subject == null || s.Subject == call.Subject))
@@ -225,11 +225,13 @@ public static class CheckToolCallHandler {
         }
     }
 
+    internal static bool IsSecret(string name) => SecretKey.IsMatch(name);
+
     private static JsonNode MaskNode(JsonNode node) {
         switch (node) {
             case JsonObject o:
                 foreach (var key in o.Select(p => p.Key).ToList()) {
-                    if (o[key] is JsonValue && SecretKey.IsMatch(key)) {
+                    if (o[key] is JsonValue && IsSecret(key)) {
                         o[key] = "[hidden by Neti]";
                     } else if (o[key] is { } child) {
                         MaskNode(child);

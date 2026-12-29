@@ -1,3 +1,5 @@
+@inject IJSRuntime Js
+
 <MudAutocomplete T="PersonInfo" @ref="_field" Label="@Label" Variant="Variant.Outlined" Class="mb-1" SearchFunc="SearchAsync" ToStringFunc="@(p => p is null ? "" : p.Name ?? p.Subject)"
                  ValueChanged="AddAsync" ResetValueOnEmptyText="true" CoerceText="false" MaxItems="@Shown" Disabled="People.Count == 0" HelperText="@HelperText">
     <ItemTemplate Context="person">
@@ -7,15 +9,18 @@
         }
     </ItemTemplate>
 </MudAutocomplete>
-<div class="mb-3">
+<div class="mb-3" id="@_id">
     @foreach (var subject in Selected.OrderBy(Display, StringComparer.OrdinalIgnoreCase)) {
-        <MudChip T="string" @key="subject" Size="Size.Small" Variant="Variant.Outlined" OnClose="_ => RemoveAsync(subject)" CloseIcon="@Icons.Material.Filled.Close"
-                 title="@subject" aria-label="@($"Remove {Display(subject)}")">@Display(subject)</MudChip>
+        <MudChip T="string" @key="subject" Size="Size.Small" Variant="Variant.Outlined" title="@subject" Class="neti-person-chip">
+            @Display(subject)
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@($"Remove {Display(subject)}")" OnClick="() => RemoveAsync(subject)" />
+        </MudChip>
     }
 </div>
 
 @code {
     private const int Shown = 50;
+    private readonly string _id = $"people-{Guid.NewGuid():N}";
     private MudAutocomplete<PersonInfo>? _field;
 
     [Parameter]
@@ -49,5 +54,25 @@
         await _field!.ClearAsync();
     }
 
-    private Task RemoveAsync(string subject) => SelectedChanged.InvokeAsync([.. Selected.Where(s => s != subject)]);
+    private bool _removed;
+
+    private Task RemoveAsync(string subject) {
+        _removed = true;
+        return SelectedChanged.InvokeAsync([.. Selected.Where(s => s != subject)]);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) {
+        if (!_removed) {
+            return;
+        }
+        _removed = false;
+        if (Selected.Count == 0) {
+            await _field!.FocusAsync();
+            return;
+        }
+        try {
+            await Js.InvokeVoidAsync("netiDialogs.focusWhenClear", $"#{_id} button");
+        } catch (JSException) {
+        }
+    }
 }
