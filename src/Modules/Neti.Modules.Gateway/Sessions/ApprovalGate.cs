@@ -103,7 +103,7 @@ internal static class ApprovalGate {
             + $"Open this link to confirm it, then run exactly the same call again: {link}");
     }
 
-    private static bool CanAskForm(McpServer client) =>
+    internal static bool CanAskForm(McpServer client) =>
         client.IsMrtrSupported && client.ClientCapabilities?.Elicitation is { } elicitation && (elicitation.Form is not null || elicitation.Url is null);
 
     /// <summary>Ends this attempt with a question; the client puts it to the person and repeats the call with their answer.</summary>

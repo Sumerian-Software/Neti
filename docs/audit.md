@@ -68,7 +68,7 @@ Filters, which all combine:
 | Who | Any part of the actor's subject or name. |
 | Target, client, reason or address | Any part of the target, client id, reason or client address. |
 | Outcome | Success, Failure or Denied. |
-| Hide approval holds | On by default. Hides tool calls held for an approval, or cancelled or withdrawn by the person who made them (`approval_pending`, `approval_cancelled`, `approval_withdrawn`), which otherwise appear for every held call. |
+| Hide approval holds | On by default. Hides tool calls held for an approval, or cancelled or withdrawn by the person who made them (`approval_pending`, `approval_cancelled`, `approval_withdrawn`), and calls where the server asked the person a question first (`input_requested`), which otherwise appear for every held call. |
 
 Text filters ignore case. The address bar holds the filters, so you can bookmark or share a view. Open an event to see all its fields. Other pages link here with filters already set, for example from an approval request or a detection.
 

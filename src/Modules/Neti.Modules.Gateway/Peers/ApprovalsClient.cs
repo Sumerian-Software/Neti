@@ -24,6 +24,10 @@ public sealed class ApprovalsClient(IWolverineRuntime runtime) {
     public async ValueTask<ApprovalResult> UseAsync(Guid id, CancellationToken cancellationToken) =>
         await Bus.InvokeAsync<ApprovalResult>(new UseApproval(id), cancellationToken).ConfigureAwait(false);
 
+    /// <summary>Gives back an approval whose call stopped to ask the person something, so the repeated call can use it.</summary>
+    public async ValueTask<ApprovalResult> ReturnAsync(Guid id, CancellationToken cancellationToken) =>
+        await Bus.InvokeAsync<ApprovalResult>(new ReturnApproval(id), cancellationToken).ConfigureAwait(false);
+
     /// <summary>One request.</summary>
     public async ValueTask<ApprovalInfo?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         (await Bus.InvokeAsync<ApprovalDetail>(new GetApproval(id), cancellationToken).ConfigureAwait(false)).Approval;

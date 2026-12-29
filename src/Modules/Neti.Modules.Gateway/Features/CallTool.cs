@@ -28,6 +28,8 @@ internal static partial class CallTool {
             Name = request.Name[(separator + McpServerNames.ToolSeparator.Length)..],
             Arguments = request.Arguments,
             Meta = request.Meta,
+            InputResponses = InputRelay.Answers(request),
+            RequestState = request.RequestState,
         };
         var info = server.Info;
         if (!await policy.CanUseServerAsync(user?.FindFirst(NetiClaims.Subject)?.Value, info.Id, cancellationToken).ConfigureAwait(false)) {
@@ -87,13 +89,14 @@ internal static partial class CallTool {
         Func<ProgressNotificationValue, ValueTask>? onProgress = request.ProgressToken is { } clientToken
             ? async value => await client.NotifyProgressAsync(clientToken, value, null, cancellationToken).ConfigureAwait(false)
             : null;
+        var canAsk = ApprovalGate.CanAskForm(client);
         var timeout = sessions.Options.ToolCallTimeout;
         CallToolResult result;
         try {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(timeout);
             try {
-                result = await backend.CallToolAsync(forwarded, onProgress, deadline.Token).ConfigureAwait(false);
+                result = await backend.CallToolAsync(forwarded, canAsk, onProgress, deadline.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested) {
                 LogCallTimedOut(sessions.Logger, info.Name, forwarded.Name, timeout);
                 ToolCallAudit.Failed(ToolCallAudit.TimedOut);
@@ -125,6 +128,20 @@ internal static partial class CallTool {
             return ConnectTools.Error($"The connection to \"{info.Name}\" was lost before \"{request.Name}\" answered. "
                 + "The outcome is unknown: the tool may have finished, partly run or still be running. "
                 + "If it changes anything, check its effect before calling it again.");
+        }
+        if (InputRelay.Asked(result) is { } asked) {
+            if (ToolCallAudit.ApprovalUsed is { } approval) {
+                await approvals.ReturnAsync(approval, CancellationToken.None).ConfigureAwait(false);
+            }
+            if (await ContentScanning.ScanQuestionAsync(scanner, info, forwarded.Name, asked, caller, cancellationToken).ConfigureAwait(false) is { } withheld) {
+                return withheld;
+            }
+            if (!canAsk || InputRelay.Question(ConnectTools.Display(info), asked) is not { } question) {
+                ToolCallAudit.Failed(ToolCallAudit.Rejected);
+                return ConnectTools.Error($"\"{request.Name}\" was not finished: \"{info.Name}\" asked for input that this AI client can't give through Neti.");
+            }
+            ToolCallAudit.Deny(ToolCallAudit.InputRequested);
+            throw question;
         }
         return await ContentScanning.ScanResultAsync(scanner, info, forwarded.Name, result, caller, cancellationToken).ConfigureAwait(false);
     }
@@ -189,6 +206,9 @@ internal static class ToolCallAudit {
 
     public const string Rejected = "server_rejected";
 
+    /// <summary>The server asked the person a question first; the AI client repeats the call with the answer.</summary>
+    public const string InputRequested = "input_requested";
+
     public const string UnknownTool = "unknown_tool";
 
     public const string PromptSecurityBlocked = "prompt_security_blocked";
@@ -207,8 +227,12 @@ internal static class ToolCallAudit {
     public static void Approved(Guid approval) {
         if (Current.Value is { } note) {
             note.Approval = $"approval {approval}";
+            note.ApprovalId = approval;
         }
     }
+
+    /// <summary>The approval the call being handled runs on, if any.</summary>
+    public static Guid? ApprovalUsed => Current.Value?.ApprovalId;
 
     /// <summary>Audits the call under the real tool it ran, for calls made through the lean endpoint.</summary>
     public static void Target(string tool) {
@@ -225,6 +249,8 @@ internal static class ToolCallAudit {
         public string? Failure { get; set; }
 
         public string? Approval { get; set; }
+
+        public Guid? ApprovalId { get; set; }
     }
 
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(

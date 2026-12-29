@@ -56,10 +56,11 @@ internal sealed partial class Backend(
     /// <summary>
     /// Runs a tool. Progress the server reports is passed to <paramref name="onProgress"/>; the server is given a token of
     /// Neti's own, so callers sharing this session never see each other's progress. Throws <see cref="CallNotRunException"/>
-    /// only when the tool can't have run; after any other failure its outcome is unknown.
+    /// only when the tool can't have run; after any other failure its outcome is unknown. With <paramref name="canAsk"/> the
+    /// server may ask the person a question instead of answering (<see cref="InputRelay.Asked"/>).
     /// </summary>
     public async ValueTask<CallToolResult> CallToolAsync(
-        CallToolRequestParams request, Func<ProgressNotificationValue, ValueTask>? onProgress, CancellationToken cancellationToken) {
+        CallToolRequestParams request, bool canAsk, Func<ProgressNotificationValue, ValueTask>? onProgress, CancellationToken cancellationToken) {
         string? token = null;
         if (onProgress is not null) {
             token = "neti-" + Guid.NewGuid().ToString("N");
@@ -70,6 +71,7 @@ internal sealed partial class Backend(
         if (token is not null) {
             meta["progressToken"] = token;
         }
+        InputRelay.Declare(meta, canAsk);
         request.Meta = meta.Count == 0 ? null : meta;
         Connection? connection = null;
         try {
@@ -119,7 +121,7 @@ internal sealed partial class Backend(
             }
             var transportOptions = new HttpClientTransportOptions { Endpoint = url, Name = name };
 #pragma warning disable CA2000 // The client takes ownership of the transport and disposes it.
-            var transport = new HttpClientTransport(transportOptions, httpClient, loggers, ownsHttpClient: false);
+            var transport = new InputRelay.Transport(new HttpClientTransport(transportOptions, httpClient, loggers, ownsHttpClient: false));
 #pragma warning restore CA2000
             var client = await McpClient.CreateAsync(transport, new McpClientOptions {
                 ClientInfo = new Implementation { Name = "neti", Version = "1.0" },
