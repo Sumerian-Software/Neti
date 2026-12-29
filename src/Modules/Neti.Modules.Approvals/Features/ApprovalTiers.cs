@@ -5,7 +5,7 @@ using Wolverine.Runtime;
 
 namespace Neti.Modules.Approvals;
 
-/// <summary>Who must agree to a call, from the policy, the tool's rule and what the requester's roles allow.</summary>
+/// <summary>Who must agree to a call, from the policy, the tool's rule and what the requester's roles allow, asking the Access module.</summary>
 public sealed class ApprovalTiers(IWolverineRuntime runtime) {
     internal async ValueTask<ApprovalTier> ForAsync(
         SettingsRecord settings, ToolApprovalRule rule, RiskLevel risk, string? subject, CancellationToken cancellationToken) {
@@ -28,6 +28,10 @@ public sealed class ApprovalTiers(IWolverineRuntime runtime) {
         return tier == ApprovalTier.SecondPerson && rule != ToolApprovalRule.AlwaysApprove && await MayConfirmOwnAsync(subject, cancellationToken).ConfigureAwait(false)
             ? ApprovalTier.Requester : tier;
     }
+
+    internal async ValueTask<string?> GroupNameAsync(Guid id, CancellationToken cancellationToken) =>
+        (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<AccessGroups>(new ListAccessGroups(), cancellationToken).ConfigureAwait(false))
+            .Items.FirstOrDefault(g => g.Id == id)?.Name;
 
     private async ValueTask<bool> MayConfirmOwnAsync(string subject, CancellationToken cancellationToken) =>
         (await new Wolverine.Runtime.MessageBus(runtime).InvokeAsync<PersonPermissions>(new GetPermissions(subject), cancellationToken).ConfigureAwait(false))

@@ -10,6 +10,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 @inject OwnershipClient Owners
+@inject AccessDirectoryClient Access
 @inject PermissionsClient Roles
 @inject FreshSignIn Fresh
 
@@ -453,7 +454,9 @@
     private string? _reviewLink;
 
     private StandingApprovalInfo? CoveringFor(ApprovalInfo approval) =>
-        _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && (s.Tool == approval.Tool || s.Tool == ToolLabels.Label(approval.Tool, approval.Operation)) && (s.Subject == null || s.Subject == approval.Subject));
+        _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && (s.Tool == approval.Tool || s.Tool == ToolLabels.Label(approval.Tool, approval.Operation)) && (s.GroupId is { } id ? _reviewGroups.Contains(id) : s.Subject is null || s.Subject == approval.Subject));
+
+    private IReadOnlyList<Guid> _reviewGroups = [];
 
     private async Task DecideAsync(ApprovalInfo approval, string? intent) {
         _can = await Admin.CurrentAsync();
@@ -462,6 +465,9 @@
         _reviewIntent = intent;
         _reviewApprovers = own ? await ApproversAsync(_reviewActor.Subject) : null;
         _reviewLink = own ? Navigation.ToAbsoluteUri($"/admin/approvals/{approval.Id}").ToString() : null;
+        _reviewGroups = _standing.Any(s => s.GroupId is not null)
+            ? (await Access.ListPeopleAsync(CancellationToken.None)).FirstOrDefault(p => p.Subject == approval.Subject)?.GroupIds ?? []
+            : [];
         _review = approval;
         StateHasChanged();
     }
@@ -489,6 +495,7 @@
             if (await SendAsync(approval, decision)) {
                 Snackbar.Add(decision.Scope switch {
                     ApprovalScope.AlwaysForPerson => $"Approved {tool} for {who}, now and {Lasting(decision.StandingDays)}.",
+                    ApprovalScope.AlwaysForGroup => $"Approved {tool} for {who} now, and for the {decision.GroupName} group {Lasting(decision.StandingDays)}.",
                     ApprovalScope.AlwaysForEveryone => $"Approved {tool} for everyone, now and {Lasting(decision.StandingDays)}.",
                     _ => $"Approved {tool} for {who}. It can run once, with exactly these arguments.",
                 }, Severity.Success);
@@ -611,7 +618,7 @@
             var result = await Bus.InvokeAsync<ApprovalResult>(decision.Choice switch {
                 ApprovalChoice.Revoke => new RevokeApproval(approval.Id, decision.Comment, actor),
                 ApprovalChoice.Withdraw => new WithdrawApproval(approval.Id, actor.Subject),
-                _ => (object)new DecideApproval(approval.Id, decision.Choice == ApprovalChoice.Approve, decision.Comment, actor, decision.Scope, decision.StandingDays),
+                _ => (object)new DecideApproval(approval.Id, decision.Choice == ApprovalChoice.Approve, decision.Comment, actor, decision.Scope, decision.StandingDays, decision.GroupId),
             });
             if (!result.Succeeded) {
                 Snackbar.Add(result.Error ?? "The decision was refused.", Severity.Error);

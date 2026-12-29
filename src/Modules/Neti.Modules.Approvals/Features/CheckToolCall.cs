@@ -72,10 +72,11 @@ public static class CheckToolCallHandler {
             }
 
             var label = ToolLabels.Label(call.Tool, operation?.Name);
+            var groups = call.GroupIds ?? [];
             var standing = assessment.Risk == RiskLevel.High ? null : await db.Standing
                 .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && (s.Tool == call.Tool || s.Tool == label)
-                    && (s.Subject == null || s.Subject == call.Subject))
-                .OrderBy(s => s.Subject == null).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                    && (s.GroupId != null ? groups.Contains(s.GroupId.Value) : s.Subject == null || s.Subject == call.Subject))
+                .OrderBy(s => s.Subject == null).ThenBy(s => s.GroupId != null).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (standing is not null) {
                 standing.LastUsedAt = now;
                 standing.Uses++;

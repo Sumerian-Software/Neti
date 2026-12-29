@@ -89,11 +89,11 @@ public static class ToolLabels {
 
 /// <summary>
 /// The gateway asks before running a tool call. Neti assesses it, and either lets it run, finds an approval already
-/// granted for exactly this call, or opens an approval request. Replies <see cref="ToolCallCheck"/>.
+/// granted for exactly this call, or opens an approval request. GroupIds are the access groups the person is in now. Replies <see cref="ToolCallCheck"/>.
 /// </summary>
 public sealed record CheckToolCall(
     Guid ServerId, string Server, string Tool, string? Subject, string? PersonName, string? ClientName, ToolRiskHints Hints, string ArgumentsJson,
-    bool CanAskReason = false);
+    bool CanAskReason = false, IReadOnlyList<Guid>? GroupIds = null);
 
 /// <summary>What the gateway should do with a call.</summary>
 public enum ToolCallVerdict {
@@ -157,13 +157,14 @@ public sealed record ApprovalActor(string Subject, string? Name) : IAuditActor;
 
 /// <summary>An approver approves or denies a request. Nobody can decide their own request, and a denial needs a reason for the requester.</summary>
 public sealed record DecideApproval(
-    Guid Id, bool Approve, string? Comment, ApprovalActor Actor, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null) : IAuditedCommand {
+    Guid Id, bool Approve, string? Comment, ApprovalActor Actor, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null,
+    Guid? GroupId = null) : IAuditedCommand {
     string IAuditedCommand.AuditAction => Approve ? "approval.approved" : "approval.denied";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
 
     string? IAuditedCommand.RequiredPermission =>
-        Approve && Scope == ApprovalScope.AlwaysForEveryone ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
+        Approve && Scope is ApprovalScope.AlwaysForEveryone or ApprovalScope.AlwaysForGroup ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
 }
 
 /// <summary>How far an approval reaches.</summary>
@@ -176,15 +177,22 @@ public enum ApprovalScope {
 
     /// <summary>Every call of this tool, or of this operation when it's known, by anyone, whatever the arguments, until revoked.</summary>
     AlwaysForEveryone,
+
+    /// <summary>Every call of this tool, or of this operation when it's known, by whoever is in an access group at the time, until revoked.</summary>
+    AlwaysForGroup,
 }
 
 /// <summary>
-/// A standing approval: a tool on a server that runs without asking, for one person or everyone. <c>Tool</c> is a
-/// <see cref="ToolLabels.Label"/> when it covers one operation only.
+/// A standing approval: a tool on a server that runs without asking, for one person, an access group or everyone. <c>Tool</c>
+/// is a <see cref="ToolLabels.Label"/> when it covers one operation only. For a group, <c>PersonName</c> is the name it had when granted.
 /// </summary>
 public sealed record StandingApprovalInfo(
     Guid Id, Guid ServerId, string Server, string Tool, string? Subject, string? PersonName, string GrantedBy, string? GrantedByName,
-    DateTimeOffset GrantedAt, Guid? FromRequest, string? Comment, DateTimeOffset? LastUsedAt, int Uses, DateTimeOffset? ExpiresAt = null);
+    DateTimeOffset GrantedAt, Guid? FromRequest, string? Comment, DateTimeOffset? LastUsedAt, int Uses, DateTimeOffset? ExpiresAt = null,
+    Guid? GroupId = null) {
+    /// <summary>Whether it covers more than one person, which takes a higher permission to grant and revoke.</summary>
+    public bool Shared => GroupId is not null || Subject is null;
+}
 
 /// <summary>Every standing approval in force. Replies <see cref="StandingApprovals"/>.</summary>
 public sealed record ListStandingApprovals;
@@ -201,13 +209,13 @@ public sealed record ReopenApproval(Guid Id, ApprovalActor Actor) : IAuditedComm
     string? IAuditedCommand.RequiredPermission => NetiPermissions.ApprovalsDecide;
 }
 
-/// <summary>Ends a standing approval. Revoking one for everyone needs the same permission as granting it.</summary>
-public sealed record RevokeStandingApproval(Guid Id, bool ForEveryone, ApprovalActor Actor) : IAuditedCommand {
+/// <summary>Ends a standing approval. Revoking one for a group or everyone (<c>Shared</c>) needs the same permission as granting it.</summary>
+public sealed record RevokeStandingApproval(Guid Id, bool Shared, ApprovalActor Actor) : IAuditedCommand {
     string IAuditedCommand.AuditAction => "approval.standing.revoked";
 
     IAuditActor? IAuditedCommand.AuditActor => Actor;
 
-    string? IAuditedCommand.RequiredPermission => ForEveryone ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
+    string? IAuditedCommand.RequiredPermission => Shared ? NetiPermissions.ApprovalsManage : NetiPermissions.ApprovalsDecide;
 }
 
 /// <summary>

@@ -15,15 +15,17 @@ namespace Internal.Generated.WolverineHandlers
         private readonly Microsoft.Extensions.DependencyInjection.IServiceScopeFactory _serviceScopeFactory;
         private readonly Neti.Abstractions.Audit.IAuditWriter _auditWriter;
         private readonly Neti.Modules.Approvals.ApprovalPolicy _approvalPolicy;
+        private readonly Neti.Modules.Approvals.ApprovalTiers _approvalTiers;
         private readonly Neti.Modules.Approvals.ApprovalsStore _approvalsStore;
         private readonly System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> _domainEventScraperIEnumerable;
         private readonly Wolverine.Runtime.IWolverineRuntime _wolverineRuntime;
 
-        public DecideApprovalHandler1907079879(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory serviceScopeFactory, Neti.Abstractions.Audit.IAuditWriter auditWriter, Neti.Modules.Approvals.ApprovalPolicy approvalPolicy, Neti.Modules.Approvals.ApprovalsStore approvalsStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
+        public DecideApprovalHandler1907079879(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory serviceScopeFactory, Neti.Abstractions.Audit.IAuditWriter auditWriter, Neti.Modules.Approvals.ApprovalPolicy approvalPolicy, Neti.Modules.Approvals.ApprovalTiers approvalTiers, Neti.Modules.Approvals.ApprovalsStore approvalsStore, System.Collections.Generic.IEnumerable<Wolverine.EntityFrameworkCore.IDomainEventScraper> domainEventScraperIEnumerable, Wolverine.Runtime.IWolverineRuntime wolverineRuntime)
         {
             _serviceScopeFactory = serviceScopeFactory;
             _auditWriter = auditWriter;
             _approvalPolicy = approvalPolicy;
+            _approvalTiers = approvalTiers;
             _approvalsStore = approvalsStore;
             _domainEventScraperIEnumerable = domainEventScraperIEnumerable;
             _wolverineRuntime = wolverineRuntime;
@@ -57,7 +59,7 @@ namespace Internal.Generated.WolverineHandlers
                 Wolverine.Runtime.WolverineTracing.MessageActivity(context.Envelope)?.SetTag("handler.type", "Neti.Modules.Approvals.DecideApprovalHandler");
                 
                 // The actual message execution
-                var outgoing1 = await Neti.Modules.Approvals.DecideApprovalHandler.Handle(decideApproval, approvalsDbContext, _approvalPolicy, _approvalsStore, auditScope, context, cancellation).ConfigureAwait(false);
+                var outgoing1 = await Neti.Modules.Approvals.DecideApprovalHandler.Handle(decideApproval, approvalsDbContext, _approvalPolicy, _approvalTiers, _approvalsStore, auditScope, context, cancellation).ConfigureAwait(false);
 
                 
                 // Outgoing, cascaded message

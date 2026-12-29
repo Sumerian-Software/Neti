@@ -57,6 +57,9 @@ internal static class ApprovalView {
 
     public static string Person(ApprovalInfo approval) => approval.PersonName ?? approval.Subject ?? "Unknown person";
 
+    public static string Whom(StandingApprovalInfo s) =>
+        s.GroupId is not null ? $"the {s.PersonName} group" : s.Subject is null ? "everyone" : s.PersonName ?? s.Subject;
+
     public static string Tool(ApprovalInfo approval) => approval.QualifiedTool;
 
     public static Color Color(RiskLevel risk) => risk switch {
@@ -195,7 +198,8 @@ internal static class ApprovalView {
 }
 
 /// <summary>What an approver chose in the decision dialog; the page sends it, after an undo window for denials.</summary>
-public sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null);
+public sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null,
+    Guid? GroupId = null, string? GroupName = null);
 
 public enum ApprovalChoice {
     Approve,

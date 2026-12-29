@@ -81,7 +81,7 @@ public static class UseApprovalHandler {
 public static class DecideApprovalHandler {
     /// <summary>Wolverine handler.</summary>
     public static async Task<ApprovalResult> Handle(
-        DecideApproval command, ApprovalsDbContext db, ApprovalPolicy policy, ApprovalsStore store, AuditScope audit, IMessageContext messaging,
+        DecideApproval command, ApprovalsDbContext db, ApprovalPolicy policy, ApprovalTiers tiers, ApprovalsStore store, AuditScope audit, IMessageContext messaging,
         CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(db);
@@ -117,6 +117,13 @@ public static class DecideApprovalHandler {
         if (command.Approve && command.Scope != ApprovalScope.Once && string.IsNullOrWhiteSpace(command.Comment)) {
             return Refuse(audit, "Say why this can run without asking; it's recorded with the approval.", target);
         }
+        string? group = null;
+        if (command.Approve && command.Scope == ApprovalScope.AlwaysForGroup) {
+            group = command.GroupId is { } id ? await tiers.GroupNameAsync(id, cancellationToken).ConfigureAwait(false) : null;
+            if (group is null) {
+                return Refuse(audit, "Choose a group that still exists.", target);
+            }
+        }
         var (settings, _) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var state = command.Approve ? ApprovalState.Approved : ApprovalState.Denied;
         var comment = string.IsNullOrWhiteSpace(command.Comment) ? null : command.Comment.Trim();
@@ -132,7 +139,11 @@ public static class DecideApprovalHandler {
         var reach = "";
         var granted = false;
         if (command.Approve && command.Scope != ApprovalScope.Once) {
-            var subject = command.Scope == ApprovalScope.AlwaysForPerson ? record.Subject : null;
+            var subject = command.Scope switch {
+                ApprovalScope.AlwaysForPerson => record.Subject,
+                ApprovalScope.AlwaysForGroup => $"group:{command.GroupId}",
+                _ => null,
+            };
             var label = ToolLabels.Label(record.Tool, record.Operation);
             if (!await db.Standing.AnyAsync(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now) && x.ServerId == record.ServerId && (x.Tool == record.Tool || x.Tool == label)
                     && x.Subject == subject,
@@ -143,7 +154,8 @@ public static class DecideApprovalHandler {
                     Server = record.Server,
                     Tool = label,
                     Subject = subject,
-                    PersonName = subject is null ? null : record.PersonName,
+                    GroupId = group is null ? null : command.GroupId,
+                    PersonName = subject is null ? null : group ?? record.PersonName,
                     GrantedBy = command.Actor.Subject,
                     GrantedByName = command.Actor.Name,
                     GrantedAt = now,
@@ -153,7 +165,7 @@ public static class DecideApprovalHandler {
                 });
                 granted = true;
             }
-            reach = (subject is null ? "; always, for everyone" : $"; always, for {record.PersonName ?? record.Subject}")
+            reach = (group is not null ? $"; always, for the group {group}" : subject is null ? "; always, for everyone" : $"; always, for {record.PersonName ?? record.Subject}")
                 + (command.StandingDays is { } d ? $", for {d} days" : ", until revoked");
         }
         audit.Changed(target, $"request {record.Id}; requester {record.Subject}, approver {command.Actor.Subject}{reach}" + (comment is null ? "" : $": {comment}"));
@@ -298,8 +310,8 @@ public static class RevokeStandingApprovalHandler {
             audit.Refused("That standing approval was already revoked.");
             return ApprovalResult.Fail("That standing approval was already revoked.");
         }
-        var target = $"{record.Server}__{record.Tool} for {(record.Subject is null ? "everyone" : record.PersonName ?? record.Subject)}";
-        if ((record.Subject is null) != command.ForEveryone) {
+        var target = $"{record.Server}__{record.Tool} for {(record.GroupId is not null ? $"the group {record.PersonName}" : record.Subject is null ? "everyone" : record.PersonName ?? record.Subject)}";
+        if ((record.GroupId is not null || record.Subject is null) != command.Shared) {
             audit.Refused("the standing approval changed", target);
             return ApprovalResult.Fail("That standing approval changed. Reload and try again.");
         }
@@ -362,7 +374,7 @@ public static class RevokePersonApprovalsHandler {
             .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Revoked).SetProperty(a => a.RevokedBy, command.Actor.Subject)
                 .SetProperty(a => a.RevokedByName, command.Actor.Name).SetProperty(a => a.RevokedAt, now).SetProperty(a => a.RevokeComment, Reason), cancellationToken)
             .ConfigureAwait(false);
-        var standing = await db.Standing.Where(s => s.Subject == command.Subject && s.RevokedAt == null)
+        var standing = await db.Standing.Where(s => s.Subject == command.Subject && s.GroupId == null && s.RevokedAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.RevokedAt, now).SetProperty(s => s.RevokedBy, command.Actor.Subject), cancellationToken)
             .ConfigureAwait(false);
         foreach (var id in open) {

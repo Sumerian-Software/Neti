@@ -116,7 +116,10 @@ internal sealed class StandingApprovalRecord {
     /// <summary>The tool, or its label with one operation. Kept in one column so a node that doesn't know about operations never matches it.</summary>
     public string Tool { get; set; } = "";
 
+    /// <summary>Null for everyone. For a group it names the group, so a node that doesn't know about groups never takes it for everyone.</summary>
     public string? Subject { get; set; }
+
+    public Guid? GroupId { get; set; }
 
     public string? PersonName { get; set; }
 
@@ -253,6 +256,7 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
             e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(400);
+            e.Property(x => x.GroupId).HasColumnName("group_id");
             e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(300);
             e.Property(x => x.PersonName).HasColumnName("person_name").HasMaxLength(256);
             e.Property(x => x.GrantedBy).HasColumnName("granted_by").HasMaxLength(300);

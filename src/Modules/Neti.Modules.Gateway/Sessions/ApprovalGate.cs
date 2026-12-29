@@ -28,9 +28,10 @@ internal static class ApprovalGate {
         CallToolRequestParams request, ClaimsPrincipal? user, string? clientName, McpServer client, CancellationToken cancellationToken) {
         var subject = user?.FindFirst(NetiClaims.Subject)?.Value;
         var hints = await HintsAsync(policy, info, backend, forwarded.Name, cancellationToken).ConfigureAwait(false);
+        var groups = await policy.GroupsAsync(subject, cancellationToken).ConfigureAwait(false);
         var arguments = JsonSerializer.Serialize(forwarded.Arguments ?? new Dictionary<string, JsonElement>());
         var check = await approvals.CheckAsync(new CheckToolCall(info.Id, info.Name, forwarded.Name, subject, user?.FindFirst(NetiClaims.Name)?.Value,
-            clientName, hints, arguments, CanAskReason: CanAskForm(client)), cancellationToken).ConfigureAwait(false);
+            clientName, hints, arguments, CanAskReason: CanAskForm(client), GroupIds: groups), cancellationToken).ConfigureAwait(false);
         var requested = ToolLabels.Label(request.Name, check.Operation);
         if (check.Operation is not null) {
             ToolCallAudit.Target(requested);

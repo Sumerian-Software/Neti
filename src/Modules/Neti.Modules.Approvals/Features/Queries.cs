@@ -89,7 +89,7 @@ public static class ApprovalQueryHandler {
                 .ConfigureAwait(false);
             return new StandingApprovals([.. rows.Select(s => new StandingApprovalInfo(
                 s.Id, s.ServerId, s.Server, s.Tool, s.Subject, s.PersonName, s.GrantedBy, s.GrantedByName, s.GrantedAt, s.FromRequest, s.Comment, s.LastUsedAt, s.Uses,
-                s.ExpiresAt))]);
+                s.ExpiresAt, s.GroupId))]);
         }
     }
 
@@ -111,7 +111,7 @@ public static class CountPersonApprovalsHandler {
             .Where(a => a.Subject == query.Subject && a.ExpiresAt > now && (a.State == ApprovalState.Pending || a.State == ApprovalState.Approved))
             .GroupBy(a => a.State).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);
         var standing = await db.Standing.AsNoTracking()
-            .CountAsync(s => s.Subject == query.Subject && s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now), cancellationToken).ConfigureAwait(false);
+            .CountAsync(s => s.Subject == query.Subject && s.GroupId == null && s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now), cancellationToken).ConfigureAwait(false);
         return new(open.FirstOrDefault(o => o.Key == ApprovalState.Pending)?.Count ?? 0, open.FirstOrDefault(o => o.Key == ApprovalState.Approved)?.Count ?? 0, standing);
     }
 }

@@ -16,7 +16,7 @@
         <div tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"Approval request for {ApprovalView.Tool(Approval)}")">
             @if (Covering is { } covering && Approval.State == ApprovalState.Pending) {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this @(string.IsNullOrEmpty(Approval.Operation) ? "tool" : "operation") for @(covering.Subject is null ? "everyone" : "this person")@(Approval.Risk == RiskLevel.High ? ", but not high-risk calls like this one: it still needs a decision." : ", so running it again won't ask. This request was made before it.")
+                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this @(string.IsNullOrEmpty(Approval.Operation) ? "tool" : "operation") for @(covering.Shared ? ApprovalView.Whom(covering) : "this person")@(Approval.Risk == RiskLevel.High ? ", but not high-risk calls like this one: it still needs a decision." : ", so running it again won't ask. This request was made before it.")
                 </MudAlert>
             }
             @if (_changed is { } now) {
@@ -181,9 +181,10 @@
                          AriaLabel="More ways to approve" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.BottomRight" Dense="true">
                     <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForPerson)">Allow @ApprovalView.Person(Approval) without asking…</MudMenuItem>
                     @if (CanManage) {
+                        <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForGroup)">Allow a group without asking…</MudMenuItem>
                         <MudMenuItem OnClick="() => AlwaysAsync(ApprovalScope.AlwaysForEveryone)">Allow everyone without asking…</MudMenuItem>
                     } else {
-                        <MudMenuItem Disabled="true">Allow everyone without asking (needs @NetiPermissions.Display(NetiPermissions.ApprovalsManage))</MudMenuItem>
+                        <MudMenuItem Disabled="true">Allow a group or everyone without asking (needs @NetiPermissions.Display(NetiPermissions.ApprovalsManage))</MudMenuItem>
                     }
                 </MudMenu>
             </MudButtonGroup>
@@ -324,12 +325,12 @@
             await _alwaysMenu.CloseMenuAsync();
         }
         var dialog = await Dialogs.ShowAsync<AlwaysAllowDialog>("Allow without asking", new DialogParameters<AlwaysAllowDialog> {
-            { d => d.Approval, Approval }, { d => d.Everyone, scope == ApprovalScope.AlwaysForEveryone },
+            { d => d.Approval, Approval }, { d => d.Scope, scope },
         }, NetiDialogs.Options(MaxWidth.Small) with { DefaultFocus = DefaultFocus.None });
         if (await dialog.Result is not { Canceled: false, Data: AlwaysAllowDialog.Grant grant }) {
             return;
         }
-        await Done(new ApprovalDecision(ApprovalChoice.Approve, grant.Reason, scope, grant.Days));
+        await Done(new ApprovalDecision(ApprovalChoice.Approve, grant.Reason, scope, grant.Days, grant.Group?.Id, grant.Group?.Name));
     }
 
     private async Task WithdrawAsync() {

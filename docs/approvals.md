@@ -226,10 +226,11 @@ Open a request to see who made it, from which AI client, the client tenant it ac
 |---|---|---|
 | **Approve once** | This call, with exactly these arguments, can run once within the use window. High-risk calls ask you to confirm first, showing the risk and what it runs. | Approvals: Approve or deny |
 | **Allow \<person\> without asking...** | Approves this call and creates a [standing approval](#standing-approvals) for this tool, or this operation of a general-purpose tool, on this server for this person. | Approvals: Approve or deny |
+| **Allow a group without asking...** | Approves this call and creates a standing approval, of the same reach, for everyone in an [access group](access.md) you choose. | Approvals: Manage approvals |
 | **Allow everyone without asking...** | Approves this call and creates a standing approval for this tool, or this operation of a general-purpose tool, on this server for everyone. | Approvals: Manage approvals |
 | **Deny** | The call won't run. A reason is required; the requester and their AI are shown it. | Approvals: Approve or deny |
 
-The two "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They are refused for High-risk calls, and when Neti can't tell which operation a general-purpose tool runs: those can only be approved once.
+The "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They are refused for High-risk calls, and when Neti can't tell which operation a general-purpose tool runs: those can only be approved once.
 
 Nobody can decide their own request, whatever their permissions. An attempt is refused and audited with outcome Denied.
 
@@ -253,7 +254,7 @@ If the call was still held when the approval came in, it runs at once without a 
 
 ## Standing approvals
 
-A standing approval lets a tool on a server run without asking, for one person or for everyone, whatever its arguments and whichever client it's for. They are created only from a request, through **Allow ... without asking**, and they:
+A standing approval lets a tool on a server run without asking, for one person, for an access group or for everyone, whatever its arguments and whichever client it's for. They are created only from a request, through **Allow ... without asking**, and they:
 
 - cover Low and Medium-risk calls only; High-risk calls still ask every time;
 - last 7 days, 30 days, or until revoked;
@@ -261,9 +262,11 @@ A standing approval lets a tool on a server run without asking, for one person o
 
 For a [general-purpose tool](#general-purpose-tools), a standing approval covers only the operation in the request, whatever the other arguments. One granted before Neti knew the tool's operations covers all of them, including those that read secrets or delete. After you say which arguments name a tool's operation, review its standing approvals and revoke any shown without an operation.
 
-When both exist, a standing approval for the person is used before one for everyone.
+A standing approval for a group covers whoever is in the group when they make the call, by the same membership that decides which servers they can use. Someone who joins later is covered, and someone who leaves is asked again. If the group is deleted, the approval covers nobody. **Revoke all access** doesn't end group approvals; take the person out of the group.
 
-**Listing and revoking.** **Approvals → Standing** lists each one: the tool, who it's for, who granted it, when and why, when it ends, when it was last used and how many calls it has covered. **Revoke** ends it on every node; calls already run stay in History. Revoking one for a person needs **Approvals: Approve or deny**; revoking one for everyone needs **Approvals: Manage approvals**.
+When several exist, one for the person is used first, then one for a group, then one for everyone.
+
+**Listing and revoking.** **Approvals → Standing** lists each one: the tool, who it's for, who granted it, when and why, when it ends, when it was last used and how many calls it has covered. **Revoke** ends it on every node; calls already run stay in History. Revoking one for a person needs **Approvals: Approve or deny**; revoking one for a group or everyone needs **Approvals: Manage approvals**.
 
 The Hardened level in [security.md](security.md) suggests avoiding standing approvals on sensitive servers.
 
@@ -394,7 +397,7 @@ Both are read at startup. [security.md](security.md) recommends leaving the firs
 | `approvals.read` | Approvals: See approvals | See requests, decisions, the policy and notification channels, without call arguments. |
 | `approvals.arguments` | Approvals: See call arguments | See the arguments of held calls without deciding them. |
 | `approvals.decide` | Approvals: Approve or deny | Approve, deny and revoke other people's requests (seeing their arguments), allow a tool for one person, and revoke standing approvals for one person. |
-| `approvals.manage` | Approvals: Manage approvals | Change the policy, tool rules and notification channels, allow a tool for everyone, and revoke standing approvals for everyone. |
+| `approvals.manage` | Approvals: Manage approvals | Change the policy, tool rules and notification channels, allow a tool for a group or everyone, and revoke those standing approvals. |
 | `approvals.confirm.own` | Approvals: Confirm own high-risk calls | Confirm their own calls that would otherwise wait for a second person. It doesn't open the admin interface. |
 
 See [Access](access.md) for roles. Ending a person's approvals when they leave is part of **Revoke all access**; see [Offboarding](security.md#offboarding-and-lost-devices).
