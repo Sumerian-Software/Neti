@@ -6,7 +6,7 @@ namespace Neti.Modules.Admin.Components;
 
 internal static class AuditView {
     /// <summary>Reasons the gateway records while a call waits for, or is withdrawn from, an approval; not refusals.</summary>
-    public static readonly IReadOnlyList<string> ApprovalHolds = ["approval_pending", "approval_cancelled", "approval_withdrawn"];
+    public static readonly IReadOnlyList<string> ApprovalHolds = ["approval_pending", "approval_cancelled", "approval_withdrawn", "input_requested"];
 
     public static bool IsHold(AuditEntry entry) => entry.Outcome == AuditOutcome.Denied && entry.Reason is { } reason && ApprovalHolds.Contains(reason);
 
@@ -15,6 +15,7 @@ internal static class AuditView {
     private static readonly Dictionary<string, string> Codes = new(StringComparer.Ordinal) {
         ["approval_pending"] = "Held until it's confirmed or approved",
         ["approval_cancelled"] = "Cancelled by the person who made the call",
+        ["input_requested"] = "The MCP server asked the person a question first; the call runs again with their answer",
         ["approval_refused"] = "Refused before approval: too large to review, or too many requests waiting",
         ["approval_withdrawn"] = "Withdrawn by the person who made the call",
         ["approval_denied"] = "An approver denied this call",

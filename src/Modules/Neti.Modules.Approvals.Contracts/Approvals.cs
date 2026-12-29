@@ -143,6 +143,12 @@ public sealed record RevokeApproval(Guid Id, string? Comment, ApprovalActor Acto
 /// <summary>Uses an approval for the call it was granted for, once. Replies <see cref="ApprovalResult"/>.</summary>
 public sealed record UseApproval(Guid Id);
 
+/// <summary>
+/// Makes a used approval usable again, because the server asked the person a question instead of finishing the call.
+/// Replies <see cref="ApprovalResult"/>.
+/// </summary>
+public sealed record ReturnApproval(Guid Id);
+
 /// <summary>Outcome of an approval action, with a message for people when refused.</summary>
 public sealed record ApprovalResult(bool Succeeded, string? Error) {
     /// <summary>Success.</summary>

@@ -81,6 +81,36 @@ public static class UseApprovalHandler {
     }
 }
 
+/// <summary>Makes a used approval usable again until it expires. Calls covered by a standing approval need nothing back.</summary>
+public static class ReturnApprovalHandler {
+    /// <summary>Wolverine handler.</summary>
+    public static async Task<ApprovalResult> Handle(ReturnApproval command, ApprovalsStore store, IDbContextOutbox outbox, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(store);
+        var now = store.Time.GetUtcNow();
+        var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false)) {
+            var returned = await db.Approvals
+                .Where(a => a.Id == command.Id && a.State == ApprovalState.Used && a.StandingId == null && a.ExpiresAt > now)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, ApprovalState.Approved).SetProperty(a => a.UsedAt, (DateTimeOffset?)null), cancellationToken)
+                .ConfigureAwait(false);
+            if (returned == 0) {
+                return ApprovalResult.Fail("That approval can't be used again.");
+            }
+            var record = await db.Approvals.AsNoTracking().FirstAsync(a => a.Id == command.Id, cancellationToken).ConfigureAwait(false);
+            await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, new AuditRecorded(new AuditEvent {
+                Action = "approval.returned",
+                Outcome = AuditOutcome.Success,
+                Actor = record.Subject,
+                ActorName = record.PersonName,
+                Target = record.QualifiedTool,
+                Reason = $"request {record.Id}: the server asked the person a question first",
+            }), new ApprovalChanged(record.Id)).ConfigureAwait(false);
+            return ApprovalResult.Ok();
+        }
+    }
+}
+
 /// <summary>An approver approves or denies someone else's request.</summary>
 public static class DecideApprovalHandler {
     /// <summary>Wolverine handler.</summary>

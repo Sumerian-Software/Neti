@@ -210,7 +210,7 @@ The AI client always gets a plain answer it can relay, and is told not to retry 
 | The arguments are over 64 KB | It was not run because nobody could review it, and to split it into smaller calls. |
 | The person already has 20 requests waiting | It was not run, and to withdraw some or wait for decisions. |
 
-The tool-call audit entry (`mcp.tool.call`) records held calls as denied with a reason code such as `approval_pending`, `approval_cancelled`, `approval_withdrawn`, `approval_denied`, `approval_revoked`, `approval_expired` or `approval_refused`. A call that ran on an approval names it in its reason (`approval <id>`). The Audit log page hides the routine holds (`approval_pending`, `approval_cancelled`, `approval_withdrawn`) unless you untick **Hide approval holds**.
+The tool-call audit entry (`mcp.tool.call`) records held calls as denied with a reason code such as `approval_pending`, `approval_cancelled`, `approval_withdrawn`, `approval_denied`, `approval_revoked`, `approval_expired` or `approval_refused`. A call that ran on an approval names it in its reason (`approval <id>`). If the server asks the person a question instead of finishing the call, the approval is given back (`approval.returned`) and used again when the call is repeated with the answer. The Audit log page hides the routine holds (`approval_pending`, `approval_cancelled`, `approval_withdrawn`) unless you untick **Hide approval holds**.
 
 Claude Desktop doesn't offer forms yet (through `mcp-remote` it declares no elicitation support), so its users always get the confirm link, and the optional "why you need it" prompt doesn't appear there.
 

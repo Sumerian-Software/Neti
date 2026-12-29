@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using Neti.Abstractions.Security;
 using Neti.Modules.PromptSecurity.Contracts;
@@ -65,6 +66,26 @@ internal static class ContentScanning {
             }
         }
         return result;
+    }
+
+    /// <summary>Scans the questions a server asks the person, redacting their text; returns a refusal when one is blocked.</summary>
+    public static async ValueTask<CallToolResult?> ScanQuestionAsync(
+        ScannerClient scanner, McpServerInfo server, string tool, InputRequiredResult asked, Caller caller, CancellationToken ct) {
+        foreach (var request in asked.InputRequests?.Values ?? []) {
+            if (request.ElicitationParams is not { } form) {
+                continue;
+            }
+            var message = await scanner.ScanAsync(Request(ScanPoint.ToolResult, server, tool, form.Message, caller), ct).ConfigureAwait(false);
+            var schema = await scanner.ScanAsync(
+                Request(ScanPoint.ToolResult, server, tool, JsonSerializer.Serialize(form.RequestedSchema, McpJsonUtilities.DefaultOptions), caller), ct).ConfigureAwait(false);
+            if (message.Outcome == ScanAction.Block || schema.Outcome is ScanAction.Block or ScanAction.Redact) {
+                ToolCallAudit.Deny(ToolCallAudit.PromptSecurityResultBlocked);
+                return ConnectTools.Error(message.Message ?? schema.Message ?? "Neti prompt security blocked the server's question.");
+            }
+            form.Message = message.Content;
+            request.Params = JsonSerializer.SerializeToElement(form, McpJsonUtilities.DefaultOptions);
+        }
+        return null;
     }
 
     /// <summary>Scans tool descriptions: a blocked tool is left out of the list, a redacted one keeps the cleaned text.</summary>
