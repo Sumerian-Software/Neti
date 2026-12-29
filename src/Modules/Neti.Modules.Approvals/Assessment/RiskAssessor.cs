@@ -23,14 +23,18 @@ internal static partial class RiskAssessor {
 
     private static readonly string[] ReadVerbs = ["get", "list", "read", "search", "find", "query", "show", "describe", "fetch", "count", "lookup", "view"];
 
-    private static readonly string[] ScriptRunners = ["run_script", "runscript", "execute_script", "run_command", "invoke_command", "run_powershell", "shell", "exec"];
+    private static readonly string[] RunVerbs = ["run", "exec", "execute", "invoke"];
+
+    private static readonly string[] ScriptNouns = ["script", "scripts", "command", "commands", "code", "powershell", "bash", "cmd", "sql"];
+
+    private static readonly string[] JoiningWords = ["and", "or", "then", "write"];
 
     private static readonly string[] EverythingValues = ["*", "all", "everyone", "everything", "%", "any"];
 
     private static readonly string[] SqlStatementStarts =
         ["select", "insert", "update", "delete", "merge", "drop", "truncate", "create", "alter", "exec", "execute", "go", "begin", "commit", "declare", "set", "print", "grant", "revoke"];
 
-    public static Assessment Assess(string tool, ToolRiskHints hints, string argumentsJson, int bulkMedium, int bulkHigh) {
+    public static Assessment Assess(string tool, ToolRiskHints hints, string argumentsJson, int bulkMedium, int bulkHigh, ToolOperation? operation = null) {
         var reasons = new List<string>();
         var risk = RiskLevel.None;
         void Raise(RiskLevel level, string reason) {
@@ -51,14 +55,28 @@ internal static partial class RiskAssessor {
                 break;
         }
 
-        var words = NameWords(tool);
-        var destructiveName = DestructiveVerbs.FirstOrDefault(v => words.Any(w => w.StartsWith(v, StringComparison.Ordinal)));
+        // For a general-purpose tool, the operation is judged in place of the tool's own name and hints.
+        var words = NameWords(operation is null ? tool : operation.Name ?? "");
+        var says = operation is null ? "the tool's name says it" : "the operation's name says it";
+        var reads = operation is not null && Reads(operation, words);
+        var destructiveName = operation?.Method == "DELETE" ? "delete"
+            : DestructiveVerbs.FirstOrDefault(v => reads ? words.Contains(v) : words.Any(w => w.StartsWith(v, StringComparison.Ordinal)));
+        var destructive = hints.Destructive == true && (operation is null || operation.Name is null || destructiveName is not null);
         var bulkName = BulkWords.FirstOrDefault(b => words.Any(w => w == b || b != "all" && w.StartsWith(b, StringComparison.Ordinal)));
         var readName = words.Any(w => ReadVerbs.Contains(w));
-        var name = tool.ToLowerInvariant();
-        var runsScripts = ScriptRunners.Any(r => name.Contains(r, StringComparison.Ordinal));
-        if (runsScripts) {
-            Raise(RiskLevel.Medium, "the tool runs scripts or commands");
+        var runsScripts = !reads && RunsScripts(words, operation is not null ? [] : hints.ReadOnly == true ? ["exec"] : ["exec", "execute"]);
+        if (runsScripts && (operation is not null || hints.ReadOnly != true)) {
+            Raise(RiskLevel.Medium, $"{says} runs scripts or commands");
+        }
+        if (operation is { Problem: { } problem }) {
+            Raise(RiskLevel.Medium, $"Neti can't tell which operation it runs: \"{problem}\" is missing or unclear");
+        } else if (operation is { Method: not null } && !reads && destructiveName is null) {
+            Raise(RiskLevel.Medium, $"a {operation.Method} request can change things");
+        } else if (operation is not null && !reads && destructiveName is null && !runsScripts) {
+            Raise(RiskLevel.Medium, "Neti doesn't recognise the operation as a lookup");
+        }
+        if (operation?.Name is { } operationName && SecretName().IsMatch(operationName)) {
+            Raise(RiskLevel.Medium, "the operation's name suggests passwords, keys or other secrets");
         }
 
         var largest = 0;
@@ -116,15 +134,17 @@ internal static partial class RiskAssessor {
         }
         var scriptChanges = scriptResults.Any(r => r.Level > RiskLevel.None);
 
-        var readOnly = hints.ReadOnly == true;
-        if (readOnly) {
+        var readOnly = operation is null ? hints.ReadOnly == true : reads && !scriptChanges;
+        if (readOnly && operation is null) {
             string? mismatch = null;
             if (destructiveName is not null) {
                 mismatch = $"its name says it will {destructiveName}";
             } else if (hints.Destructive == true) {
                 mismatch = "it also marks it destructive";
-            } else if (runsScripts || scriptChanges) {
+            } else if (scriptChanges) {
                 mismatch = "it runs a script that changes things";
+            } else if (runsScripts) {
+                mismatch = "its name says it runs scripts or commands";
             } else if (bulkName is not null && !readName && (everything.Count > 0 || largest >= bulkHigh)) {
                 mismatch = $"its name says it works in {bulkName}";
             }
@@ -134,13 +154,15 @@ internal static partial class RiskAssessor {
             }
         }
 
-        if (hints.Destructive == true && !readOnly) {
+        if (destructive && !readOnly) {
             Raise(RiskLevel.High, "the server marks this tool as destructive");
         }
-        if (destructiveName is not null && hints.ReadOnly != true) {
-            Raise(RiskLevel.Medium, $"the tool's name says it will {destructiveName}");
+        if (operation?.Method == "DELETE") {
+            Raise(RiskLevel.Medium, "a DELETE request deletes something");
+        } else if (destructiveName is not null && (operation is not null || hints.ReadOnly != true)) {
+            Raise(RiskLevel.Medium, $"{says} will {destructiveName}");
         }
-        var changes = !readOnly && (destructiveName is not null || hints.Destructive == true || runsScripts || bulkName is not null || scriptChanges);
+        var changes = !readOnly && (destructiveName is not null || destructive || runsScripts || bulkName is not null || scriptChanges);
 
         if (largest >= bulkHigh) {
             Raise(changes ? RiskLevel.High : RiskLevel.Medium, $"it names {largest} items in \"{largestField}\"");
@@ -150,8 +172,8 @@ internal static partial class RiskAssessor {
         if (everything.Count > 0) {
             Raise(changes ? RiskLevel.High : RiskLevel.Medium, $"it targets everything (\"{everything[0]}\")");
         }
-        if (bulkName is not null && hints.ReadOnly != true) {
-            Raise(RiskLevel.Medium, $"the tool's name says it works in {bulkName}");
+        if (bulkName is not null && (operation is null ? hints.ReadOnly != true : !reads)) {
+            Raise(RiskLevel.Medium, $"{says} works in {bulkName}");
         }
         foreach (var (level, reason) in scriptResults.Where(r => r.Level > RiskLevel.None)) {
             Raise(level, reason);
@@ -160,6 +182,23 @@ internal static partial class RiskAssessor {
             reasons.Clear();
         }
         return new Assessment(risk, reasons);
+    }
+
+    private static bool RunsScripts(List<string> words, string[] alone) =>
+        words.Any(w => w is "shell" or "webshell" or "powershell" || w.StartsWith("runscript", StringComparison.Ordinal) || w.StartsWith("runcommand", StringComparison.Ordinal)
+            || w.StartsWith("executescript", StringComparison.Ordinal) || w.StartsWith("executecommand", StringComparison.Ordinal) || alone.Contains(w))
+        || words.Any(w => RunVerbs.Contains(w)) && words.Any(w => ScriptNouns.Contains(w));
+
+    /// <summary>Whether the operation is clearly a lookup: a reading HTTP method, or a name that starts by saying it reads.</summary>
+    private static bool Reads(ToolOperation operation, List<string> words) {
+        if (operation.Name is null || words.Any(w => DestructiveVerbs.Contains(w))) {
+            return false;
+        }
+        if (operation.Method is { } method) {
+            return method is "GET" or "HEAD" or "OPTIONS";
+        }
+        var last = operation.Name.Split(['.', '/', ':'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
+        return NameWords(last) is [var first, ..] && ReadVerbs.Contains(first) && !words.Any(w => JoiningWords.Contains(w));
     }
 
     private static List<(RiskLevel, string)> AssessScript(string script) {
@@ -388,6 +427,10 @@ internal static partial class RiskAssessor {
     [GeneratedRegex(@"\b(Remove|Clear|Disable|Stop|Set|Reset|Uninstall|Revoke|Restart)-[A-Z][A-Za-z]+|\bFormat-Volume\b|\brm\s+-[a-z]*r|(?<=(^|[|;{(\n])\s*)(?-i:ri)(?=\s+\S)|\b(rmdir|rd)\s+/s\b|\b(del|erase)\s+[^\r\n|;&]{0,200}?/[fqs]\b|\bformat(\.com)?\s+[a-z]:|\bdiskpart\b|\bcipher(\.exe)?\s+/w|\bDROP\s+(TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\s+TABLE\b|\bTRUNCATE\s+[\w.\[\]""`]+\s*(;|$)|\bDELETE\s+FROM\b|\bUPDATE\s+[\w.\[\]""`]+\s+(AS\s+\w+\s+)?SET\b|\bshutdown(\.exe)?\s+([/-][a-z]|now\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
     private static partial Regex DestructiveScript();
+
+    [GeneratedRegex(@"pass[_\- ]?(word|wd|phrase|code)|secret|credential|token|bitlocker|(?<![a-z])laps(?![a-z])|recovery[_\- ]?(key|code)|(api|private|access|encryption|product|license|signing)[_\- ]?keys?",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
+    private static partial Regex SecretName();
 
     [GeneratedRegex(@"\bUPDATE\s+[\w.\[\]""`]+(\s+(AS\s+)?\w+)?\s+SET\b|(?<!\bON\s+)\bDELETE\s+(\w+\s+)?FROM\s+[\w.\[\]""`]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
     private static partial Regex SqlChange();

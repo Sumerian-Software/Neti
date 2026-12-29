@@ -17,7 +17,7 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218121700_StandingExpiresColumn";
+    public override string LastMigrationId => "20261229160843_StandingGroups";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -84,6 +84,11 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("NotifiedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("notified_at");
+
+                b.Property<string>("Operation")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("operation");
 
                 b.Property<string>("PersonName")
                     .HasMaxLength(256)
@@ -378,8 +383,8 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Tool")
                     .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
                     .HasColumnName("tool");
 
                 b.Property<int>("Uses")

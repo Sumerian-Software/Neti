@@ -67,7 +67,8 @@ public sealed record ToolInfo(
 
 /// <summary>
 /// What clients see of a tool instead of what its server publishes. Null keeps the server's own value. A retired tool is
-/// hidden, and a call to it is answered with RetiredHint without reaching the server.
+/// hidden, and a call to it is answered with RetiredHint without reaching the server. OperationArgument isn't shown to
+/// clients: for a general-purpose tool, it's the arguments that name the operation, separated by commas.
 /// </summary>
 public sealed record ToolOverride(
     string? Title = null,
@@ -75,7 +76,8 @@ public sealed record ToolOverride(
     bool? ReadOnlyHint = null,
     bool? DestructiveHint = null,
     bool Retired = false,
-    string? RetiredHint = null) {
+    string? RetiredHint = null,
+    string? OperationArgument = null) {
     /// <summary>No changes.</summary>
     public static ToolOverride None { get; } = new();
 

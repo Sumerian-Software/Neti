@@ -22,6 +22,11 @@ internal sealed class ApprovalRecord {
 
     public string Tool { get; set; } = "";
 
+    /// <summary>Null when the tool isn't general-purpose, empty when its operation is unclear.</summary>
+    public string? Operation { get; set; }
+
+    public string QualifiedTool => $"{Server}__{ToolLabels.Label(Tool, Operation)}";
+
     public string ArgumentsJson { get; set; } = "{}";
 
     public string ArgumentsHash { get; set; } = "";
@@ -108,6 +113,7 @@ internal sealed class StandingApprovalRecord {
 
     public string Server { get; set; } = "";
 
+    /// <summary>The tool, or its label with one operation. Kept in one column so a node that doesn't know about operations never matches it.</summary>
     public string Tool { get; set; } = "";
 
     public string? Subject { get; set; }
@@ -189,6 +195,8 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
             e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Operation).HasColumnName("operation").HasMaxLength(ToolOperation.MaxLength);
+            e.Ignore(x => x.QualifiedTool);
             e.Property(x => x.ArgumentsJson).HasColumnName("arguments").HasColumnType("jsonb");
             e.Property(x => x.ArgumentsHash).HasColumnName("arguments_hash").HasMaxLength(64);
             e.Property(x => x.Client).HasColumnName("client").HasMaxLength(256);
@@ -244,7 +252,7 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
-            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(400);
             e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(300);
             e.Property(x => x.PersonName).HasColumnName("person_name").HasMaxLength(256);
             e.Property(x => x.GrantedBy).HasColumnName("granted_by").HasMaxLength(300);

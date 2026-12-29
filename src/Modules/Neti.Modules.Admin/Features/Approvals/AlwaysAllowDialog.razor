@@ -9,7 +9,7 @@
                 <MudText Typo="Typo.body2">@ApprovalView.Reasons(Approval)</MudText>
             </MudStack>
             <MudText Typo="Typo.body2" Class="mb-3">
-                This call runs now, and every later @Tool call @(Everyone ? "by anyone" : $"by {Whom}") runs without asking, whatever its arguments
+                This call runs now, and every later <code>@Tool</code> call @(Everyone ? "by anyone" : $"by {Whom}") runs without asking, whatever its @(string.IsNullOrEmpty(Approval.Operation) ? "arguments" : "other arguments")
                 and whichever client it's for.
             </MudText>
             <span class="neti-policy-label" id="standing-length">For how long</span>

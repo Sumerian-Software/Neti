@@ -44,7 +44,9 @@ A call's level is the highest level any check below gives it.
 **The tool's hints.** MCP tools can mark themselves destructive or read-only. An administrator can override either hint for a tool on the server's access page (see [MCP servers](servers.md)), and the override wins.
 
 - A destructive tool is High risk. Because high-risk calls can only be approved once, a destructive tool can never be covered by a standing approval.
-- A read-only hint is ignored, and the call is at least Medium, when something contradicts it: the tool's name says it deletes or removes something, it is also marked destructive, it runs a script that changes things, or its name says it works in bulk while the call targets everything or many items.
+- A read-only hint is ignored, and the call is at least Medium, when something contradicts it: the tool's name says it deletes or removes something, it is also marked destructive, its name says it runs scripts or commands, a script in the arguments changes things, or its name says it works in bulk while the call targets everything or many items.
+
+A [general-purpose tool](#general-purpose-tools) is assessed by the operation it runs instead of its own name and hints.
 
 **The tool's name.** Neti splits the name into words (`delete_users`, `deleteUsers` and `delete-users` all work):
 
@@ -52,7 +54,10 @@ A call's level is the highest level any check below gives it.
 |---|---|---|
 | delete, remove, purge, wipe, destroy, drop, erase, reset, disable, terminate, uninstall, revoke, deprovision, offboard | Medium | the tool is marked read-only |
 | bulk, mass, batch, all | Medium | the tool is marked read-only |
-| run_script, runscript, execute_script, run_command, invoke_command, run_powershell, shell, exec | Medium | |
+| shell, webshell, powershell or exec; or run, exec, execute or invoke together with script, command, code, powershell, bash, cmd or sql | Medium | |
+| execute, on its own | Medium | the tool is marked read-only |
+
+Only whole words count, so `get_executive_report` isn't taken for a tool that runs scripts.
 
 **How many items the call names.** Neti looks for the largest list in the arguments: an array, a comma, semicolon or line-separated list, or a run of identifiers such as email addresses, GUIDs, IP addresses, host names or IDs mixing letters and digits. The count is compared with the two bulk thresholds in the policy:
 
@@ -76,6 +81,32 @@ A call "changes things" when the tool isn't read-only and its name says it delet
 | runs commands on many machines in a loop | Medium |
 | runs encoded commands (`-EncodedCommand`, or Base64 decoded and executed) | Medium, or High in a loop or on remote machines |
 | is too large to assess (more than 256 KB of script text in one call) | High |
+
+### General-purpose tools
+
+Some tools run many different operations: CIPP's `ExecTool` runs whichever CIPP tool its `name` argument names, and an API tool sends whatever `method` and `endpoint` it's given. The tool's own name and hints say little about such a call, so tell Neti which arguments name the operation. Open the server's access page, choose the tool's edit button and fill in **Arguments that name the operation**, up to three, separated by commas:
+
+| Tool | Arguments |
+|---|---|
+| CIPP `ExecTool` | `name` |
+| An API tool such as `api_invoke` | `method, endpoint` |
+
+A server can declare them itself in the tool's `_meta`, as `io.neti/operationArgument`. What an administrator enters wins. Until one of them says so, Neti assesses the tool like any other.
+
+Neti then assesses the operation:
+
+| The operation | Risk |
+|---|---|
+| starts by saying it reads, such as `ListMessageTrace`, `get_ticket` or `users.list`, or is an HTTP `GET`, `HEAD` or `OPTIONS` | Low |
+| is an HTTP `DELETE`, or its name says it deletes something | Medium, or High when the tool is marked destructive |
+| is an HTTP `POST`, `PUT` or `PATCH` | Medium |
+| isn't recognised as a lookup, such as `ExecSendPush` | Medium, even when the tool is marked read-only |
+| has a name suggesting passwords, keys, tokens or other secrets, such as `ExecGetLocalAdminPassword` | at least Medium, even for a lookup |
+| can't be told, because an argument is missing, isn't text, is too long, or appears twice in different letter case | at least Medium; High when the tool is marked destructive |
+
+The number of items, "everything" and scripts in the arguments, and a level the server declares, still raise the risk as for any tool.
+
+The operation is shown after the tool's name, as in `cipp__ExecTool → ListMessageTrace`, in prompts, requests, History, notifications and the audit log. Anything after `?` or `#` in a path or URL is left out, since it can carry secrets; the full arguments are in the request. A tool rule still applies to every operation of its tool.
 
 ### Reasons
 
@@ -191,11 +222,11 @@ Open a request to see who made it, from which AI client, the client tenant it ac
 | Choice | Effect | Needs |
 |---|---|---|
 | **Approve once** | This call, with exactly these arguments, can run once within the use window. High-risk calls ask you to confirm first, showing the risk and what it runs. | Approvals: Approve or deny |
-| **Allow \<person\> without asking...** | Approves this call and creates a [standing approval](#standing-approvals) for this tool on this server for this person. | Approvals: Approve or deny |
-| **Allow everyone without asking...** | Approves this call and creates a standing approval for this tool on this server for everyone. | Approvals: Manage approvals |
+| **Allow \<person\> without asking...** | Approves this call and creates a [standing approval](#standing-approvals) for this tool, or this operation of a general-purpose tool, on this server for this person. | Approvals: Approve or deny |
+| **Allow everyone without asking...** | Approves this call and creates a standing approval for this tool, or this operation of a general-purpose tool, on this server for everyone. | Approvals: Manage approvals |
 | **Deny** | The call won't run. A reason is required; the requester and their AI are shown it. | Approvals: Approve or deny |
 
-The two "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They are refused for High-risk calls: a high-risk call can only be approved once.
+The two "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They are refused for High-risk calls, and when Neti can't tell which operation a general-purpose tool runs: those can only be approved once.
 
 Nobody can decide their own request, whatever their permissions. An attempt is refused and audited with outcome Denied.
 
@@ -224,6 +255,8 @@ A standing approval lets a tool on a server run without asking, for one person o
 - cover Low and Medium-risk calls only; High-risk calls still ask every time;
 - last 7 days, 30 days, or until revoked;
 - record every call they cover in History (marked "Ran · standing approval", filterable with **Covered by a standing approval**) and in the audit trail as `approval.standing.used`.
+
+For a [general-purpose tool](#general-purpose-tools), a standing approval covers only the operation in the request, whatever the other arguments. One granted before Neti knew the tool's operations covers all of them, including those that read secrets or delete. After you say which arguments name a tool's operation, review its standing approvals and revoke any shown without an operation.
 
 When both exist, a standing approval for the person is used before one for everyone.
 
@@ -295,7 +328,7 @@ Each notice is POSTed as JSON:
   "person": { "subject": "...", "name": "..." },
   "client": "<client tenant, when known>",
   "app": "<AI client name>",
-  "server": "...", "tool": "...",
+  "server": "...", "tool": "...", "operation": "...",
   "risk": "High",
   "reasons": ["..."],
   "requesterReason": "...",

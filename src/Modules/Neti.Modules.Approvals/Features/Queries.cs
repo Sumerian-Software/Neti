@@ -20,6 +20,7 @@ public static class ApprovalQueryHandler {
                     .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
                 rows = rows.Where(a => EF.Functions.ILike(a.Subject!, text, "\\") || EF.Functions.ILike(a.PersonName!, text, "\\")
                     || EF.Functions.ILike(a.Client!, text, "\\") || EF.Functions.ILike(a.Server, text, "\\") || EF.Functions.ILike(a.Tool, text, "\\")
+                    || EF.Functions.ILike(a.Operation!, text, "\\")
                     || EF.Functions.ILike(a.DecidedByName!, text, "\\"));
             }
             if (query.StandingOnly) {
@@ -94,7 +95,8 @@ public static class ApprovalQueryHandler {
 
     internal static ApprovalInfo Info(ApprovalRecord a) => new(
         a.Id, a.RequestedAt, a.Subject, a.PersonName, a.ClientName, a.ServerId, a.Server, a.Tool, a.ArgumentsJson, a.Risk, a.Tier, a.Reasons, a.State,
-        a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason, a.StandingId);
+        a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason, a.StandingId,
+        a.Operation);
 }
 
 /// <summary>Counts what a person could still run through approvals.</summary>

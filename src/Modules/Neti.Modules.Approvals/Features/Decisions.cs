@@ -44,7 +44,7 @@ public static class ConfirmApprovalHandler {
                 Outcome = AuditOutcome.Success,
                 Actor = record.Subject,
                 ActorName = record.PersonName,
-                Target = $"{record.Server}__{record.Tool}",
+                Target = record.QualifiedTool,
                 Reason = $"request {record.Id}{(record.Risk == RiskLevel.High ? "; high risk" : "")}",
             })).ConfigureAwait(false);
             return ApprovalResult.Ok();
@@ -69,7 +69,7 @@ public static class UseApprovalHandler {
                 Outcome = AuditOutcome.Success,
                 Actor = record.Subject,
                 ActorName = record.PersonName,
-                Target = $"{record.Server}__{record.Tool}",
+                Target = record.QualifiedTool,
                 Reason = $"request {record.Id}",
             }), new ApprovalChanged(record.Id)).ConfigureAwait(false);
             return ApprovalResult.Ok();
@@ -91,7 +91,7 @@ public static class DecideApprovalHandler {
         if (record is null) {
             return Refuse(audit, "That request no longer exists.");
         }
-        var target = $"{record.Server}__{record.Tool} for {record.PersonName ?? record.Subject}";
+        var target = $"{record.QualifiedTool} for {record.PersonName ?? record.Subject}";
         if (record.State != ApprovalState.Pending || record.ExpiresAt <= now) {
             return Refuse(audit, "That request is no longer waiting for a decision.", target);
         }
@@ -104,6 +104,9 @@ public static class DecideApprovalHandler {
         }
         if (command.Approve && command.Scope != ApprovalScope.Once && record.Risk == RiskLevel.High) {
             return Refuse(audit, "A high-risk call can only be approved once.", target);
+        }
+        if (command.Approve && command.Scope != ApprovalScope.Once && record.Operation is "") {
+            return Refuse(audit, "Neti can't tell which operation this call runs, so it can only be approved once.", target);
         }
         if (command.StandingDays is < 1 or > 365) {
             return Refuse(audit, "A standing approval lasts 1 to 365 days, or until revoked.", target);
@@ -130,14 +133,15 @@ public static class DecideApprovalHandler {
         var granted = false;
         if (command.Approve && command.Scope != ApprovalScope.Once) {
             var subject = command.Scope == ApprovalScope.AlwaysForPerson ? record.Subject : null;
-            if (!await db.Standing.AnyAsync(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now) && x.ServerId == record.ServerId && x.Tool == record.Tool
+            var label = ToolLabels.Label(record.Tool, record.Operation);
+            if (!await db.Standing.AnyAsync(x => x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now) && x.ServerId == record.ServerId && (x.Tool == record.Tool || x.Tool == label)
                     && x.Subject == subject,
                     cancellationToken).ConfigureAwait(false)) {
                 db.Standing.Add(new StandingApprovalRecord {
                     Id = Guid.CreateVersion7(),
                     ServerId = record.ServerId,
                     Server = record.Server,
-                    Tool = record.Tool,
+                    Tool = label,
                     Subject = subject,
                     PersonName = subject is null ? null : record.PersonName,
                     GrantedBy = command.Actor.Subject,
@@ -159,7 +163,7 @@ public static class DecideApprovalHandler {
                 Outcome = AuditOutcome.Success,
                 Actor = command.Actor.Subject,
                 ActorName = command.Actor.Name,
-                Target = $"{record.Server}__{record.Tool}",
+                Target = record.QualifiedTool,
                 Reason = $"from request {record.Id}{reach}" + (comment is null ? "" : $": {comment}"),
             })).ConfigureAwait(false);
         }
@@ -194,7 +198,7 @@ public static class SubmitApprovalReasonHandler {
                     Outcome = AuditOutcome.Success,
                     Actor = record.Subject,
                     ActorName = record.PersonName,
-                    Target = $"{record.Server}__{record.Tool}",
+                    Target = record.QualifiedTool,
                     Reason = $"request {record.Id}: {record.RequesterReason}",
                 }));
             }
@@ -231,7 +235,7 @@ public static class WithdrawApprovalHandler {
                 Outcome = AuditOutcome.Success,
                 Actor = record.Subject,
                 ActorName = record.PersonName,
-                Target = $"{record.Server}__{record.Tool}",
+                Target = record.QualifiedTool,
                 Reason = $"request {record.Id}",
             })).ConfigureAwait(false);
             return ApprovalResult.Ok();
@@ -253,7 +257,7 @@ public static class RevokeApprovalHandler {
             audit.Refused("That request no longer exists.");
             return ApprovalResult.Fail("That request no longer exists.");
         }
-        var target = $"{record.Server}__{record.Tool} for {record.PersonName ?? record.Subject}";
+        var target = $"{record.QualifiedTool} for {record.PersonName ?? record.Subject}";
         if (record.State != ApprovalState.Approved || record.ExpiresAt <= now) {
             audit.Refused("only an approval that hasn't been used can be revoked", target);
             return ApprovalResult.Fail(record.State == ApprovalState.Used ? "It has already run, so it can't be revoked." : "Only an approval that hasn't been used can be revoked.");
@@ -321,7 +325,7 @@ public static class ReopenApprovalHandler {
         ArgumentNullException.ThrowIfNull(messaging);
         var now = store.Time.GetUtcNow();
         var record = await db.Approvals.AsNoTracking().FirstOrDefaultAsync(a => a.Id == command.Id, cancellationToken).ConfigureAwait(false);
-        var target = record is null ? null : $"{record.Server}__{record.Tool} for {record.PersonName ?? record.Subject}";
+        var target = record is null ? null : $"{record.QualifiedTool} for {record.PersonName ?? record.Subject}";
         var since = now - Window;
         var changed = await db.Approvals.Where(a => a.Id == command.Id && a.State == ApprovalState.Denied && a.DecidedBy == command.Actor.Subject
                 && a.DecidedAt > since && a.ExpiresAt > now)

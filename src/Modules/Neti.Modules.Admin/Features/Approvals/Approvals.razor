@@ -481,7 +481,7 @@
     private string? _reviewLink;
 
     private StandingApprovalInfo? CoveringFor(ApprovalInfo approval) =>
-        _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && s.Tool == approval.Tool && (s.Subject == null || s.Subject == approval.Subject));
+        _standing.FirstOrDefault(s => s.ServerId == approval.ServerId && (s.Tool == approval.Tool || s.Tool == ToolLabels.Label(approval.Tool, approval.Operation)) && (s.Subject == null || s.Subject == approval.Subject));
 
     private async Task DecideAsync(ApprovalInfo approval, string? intent) {
         _can = await Admin.CurrentAsync();

@@ -86,6 +86,7 @@ Choose a tool's edit button to change how it's presented, or to retire it:
 - **Title**: replaces the title the server publishes.
 - **Description**: replaces the server's description, and with it anything the server hid in it. Use this when prompt security flags a description, or when a description misleads the model.
 - **Read-only hint** and **Destructive hint**: override the server's hints. Clients use them to decide when to ask before running a tool, and Neti's approvals use them to assess risk ([approvals.md](approvals.md)).
+- **Arguments that name the operation**: for a general-purpose tool that runs many operations, so approvals assess the operation and not the tool. For example `name`, or `method, endpoint`. Clients don't see this. See [General-purpose tools](approvals.md#general-purpose-tools).
 - **Retire this tool**, with a **Note for callers**, for example "Use the ticketing server instead." A retired tool is hidden from everyone. A call to it doesn't reach the server: the AI is told the tool has been retired and was not run, followed by your note, and the call is audited as `Denied` with `tool_retired`.
 
 Tool changes are audited as `access.tool.override`.

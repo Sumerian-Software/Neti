@@ -57,7 +57,7 @@ internal static class ApprovalView {
 
     public static string Person(ApprovalInfo approval) => approval.PersonName ?? approval.Subject ?? "Unknown person";
 
-    public static string Tool(ApprovalInfo approval) => $"{approval.Server}__{approval.Tool}";
+    public static string Tool(ApprovalInfo approval) => approval.QualifiedTool;
 
     public static Color Color(RiskLevel risk) => risk switch {
         RiskLevel.High => MudBlazor.Color.Error,

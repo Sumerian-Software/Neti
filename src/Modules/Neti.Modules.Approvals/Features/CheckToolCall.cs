@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,10 +32,15 @@ public static class CheckToolCallHandler {
         ArgumentNullException.ThrowIfNull(tiers);
         ArgumentNullException.ThrowIfNull(store);
         var (settings, rules) = await policy.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        if (settings.Mode == ApprovalMode.Off) {
-            return Run();
-        }
-        var assessment = RiskAssessor.Assess(call.Tool, call.Hints, call.ArgumentsJson, settings.BulkMedium, settings.BulkHigh);
+        var operation = ToolOperation.Find(call.ArgumentsJson, call.Hints.OperationArgument);
+        return (settings.Mode == ApprovalMode.Off ? Run() : await CheckAsync(call, operation, settings, rules, tiers, store, outbox, links, cancellationToken).ConfigureAwait(false))
+            with { Operation = operation?.Name };
+    }
+
+    private static async Task<ToolCallCheck> CheckAsync(
+        CheckToolCall call, ToolOperation? operation, SettingsRecord settings, FrozenDictionary<(Guid, string), ToolApprovalRule> rules, ApprovalTiers tiers,
+        ApprovalsStore store, IDbContextOutbox outbox, ApprovalLinks links, CancellationToken cancellationToken) {
+        var assessment = RiskAssessor.Assess(call.Tool, call.Hints, call.ArgumentsJson, settings.BulkMedium, settings.BulkHigh, operation);
         var reasons = assessment.Reasons.ToList();
         var rule = rules.GetValueOrDefault((call.ServerId, call.Tool));
         var tier = await tiers.ForAsync(settings, rule, assessment.Risk, call.Subject, cancellationToken).ConfigureAwait(false);
@@ -51,9 +57,9 @@ public static class CheckToolCallHandler {
         var db = await store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (db.ConfigureAwait(false)) {
             if (settings.Mode == ApprovalMode.Monitor) {
-                var monitored = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Monitored, now, now);
+                var monitored = NewRecord(call, operation, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Monitored, now, now);
                 db.Approvals.Add(monitored);
-                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.monitored", call, tier, reasons), new ApprovalChanged(monitored.Id)).ConfigureAwait(false);
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.monitored", call, operation, tier, reasons), new ApprovalChanged(monitored.Id)).ConfigureAwait(false);
                 return Run(assessment.Risk, reasons);
             }
 
@@ -61,18 +67,19 @@ public static class CheckToolCallHandler {
                 .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Approved && a.ExpiresAt > now && a.Tier >= tier)
                 .OrderBy(a => a.RequestedAt).Select(a => a.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (used != Guid.Empty && await UseAsync(db, used, now, cancellationToken).ConfigureAwait(false)) {
-                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, tier, reasons, used), new ApprovalChanged(used)).ConfigureAwait(false);
+                await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.used", call, operation, tier, reasons, used), new ApprovalChanged(used)).ConfigureAwait(false);
                 return new ToolCallCheck(ToolCallVerdict.Run, used, assessment.Risk, reasons, null, null);
             }
 
+            var label = ToolLabels.Label(call.Tool, operation?.Name);
             var standing = assessment.Risk == RiskLevel.High ? null : await db.Standing
-                .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && s.Tool == call.Tool
+                .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && (s.Tool == call.Tool || s.Tool == label)
                     && (s.Subject == null || s.Subject == call.Subject))
                 .OrderBy(s => s.Subject == null).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             if (standing is not null) {
                 standing.LastUsedAt = now;
                 standing.Uses++;
-                var covered = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Used, now, now);
+                var covered = NewRecord(call, operation, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Used, now, now);
                 covered.StandingId = standing.Id;
                 (covered.DecidedBy, covered.DecidedByName, covered.DecidedAt, covered.UsedAt) = (standing.GrantedBy, standing.GrantedByName, standing.GrantedAt, now);
                 db.Approvals.Add(covered);
@@ -82,7 +89,7 @@ public static class CheckToolCallHandler {
                     Actor = call.Subject,
                     ActorName = call.PersonName,
                     ClientId = call.ClientName,
-                    Target = $"{call.Server}__{call.Tool}",
+                    Target = $"{call.Server}__{ToolLabels.Label(call.Tool, operation?.Name)}",
                     Reason = $"standing {standing.Id}: request {covered.Id}",
                 }), new ApprovalChanged(covered.Id)).ConfigureAwait(false);
                 return new ToolCallCheck(ToolCallVerdict.Run, covered.Id, assessment.Risk, reasons, null, null);
@@ -105,12 +112,13 @@ public static class CheckToolCallHandler {
                 .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var channels = await db.Channels.CountAsync(c => c.Enabled && c.LastError == null, cancellationToken).ConfigureAwait(false);
             if (pending is not null) {
-                if (assessment.Risk > pending.Risk || tier < pending.Tier) {
-                    if (assessment.Risk > pending.Risk) {
+                if (assessment.Risk > pending.Risk || tier < pending.Tier || pending.Operation != operation?.Stored) {
+                    if (assessment.Risk >= pending.Risk) {
                         (pending.Risk, pending.Reasons) = (assessment.Risk, reasons);
                     }
                     pending.Tier = tier;
-                    await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.reassessed", call, pending.Tier, reasons, pending.Id),
+                    pending.Operation = operation?.Stored;
+                    await ModuleOutbox.SaveAsync(outbox, db, cancellationToken, Audit("approval.reassessed", call, operation, pending.Tier, reasons, pending.Id),
                         new ApprovalChanged(pending.Id)).ConfigureAwait(false);
                 }
                 return Waiting(pending.Id, pending.Tier, pending.Risk, pending.Reasons, pending.ExpiresAt, links, settings.HoldSeconds, channels);
@@ -122,9 +130,9 @@ public static class CheckToolCallHandler {
                     $"you already have {MaxPendingPerPerson} requests waiting for a decision. Withdraw some, or wait for them to be decided");
             }
             var expires = now.AddHours(settings.ValidHours);
-            var record = NewRecord(call, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Pending, now, expires);
+            var record = NewRecord(call, operation, arguments, hash, assessment.Risk, tier, reasons, ApprovalState.Pending, now, expires);
             db.Approvals.Add(record);
-            List<object> messages = [Audit("approval.requested", call, tier, reasons, record.Id), new ApprovalChanged(record.Id)];
+            List<object> messages = [Audit("approval.requested", call, operation, tier, reasons, record.Id), new ApprovalChanged(record.Id)];
             var askReason = tier == ApprovalTier.SecondPerson && call.CanAskReason && call.Subject is not null;
             if (tier == ApprovalTier.SecondPerson) {
                 messages.Add(askReason ? new DelayedMessage(new ApprovalRequested(record.Id), ReasonWait) : new ApprovalRequested(record.Id));
@@ -154,7 +162,7 @@ public static class CheckToolCallHandler {
             : new(ToolCallVerdict.AwaitApproval, id, risk, reasons, links.Review(id).ToString(), expires, holdSeconds, channels, links.Confirm(id).ToString());
 
     private static ApprovalRecord NewRecord(
-        CheckToolCall call, string arguments, string hash, RiskLevel risk, ApprovalTier tier, List<string> reasons, ApprovalState state,
+        CheckToolCall call, ToolOperation? operation, string arguments, string hash, RiskLevel risk, ApprovalTier tier, List<string> reasons, ApprovalState state,
         DateTimeOffset now, DateTimeOffset expires) => new() {
             Id = Guid.CreateVersion7(),
             RequestedAt = now,
@@ -164,6 +172,7 @@ public static class CheckToolCallHandler {
             ServerId = call.ServerId,
             Server = call.Server,
             Tool = Trim(call.Tool, 128)!,
+            Operation = operation?.Stored,
             ArgumentsJson = arguments.Length <= MaxArguments ? Mask(arguments) : JsonSerializer.Serialize(new { truncated = Mask(arguments)[..4000] }),
             ArgumentsHash = hash,
             Client = ClientFinder.Find(arguments, call.Hints.ClientArgument),
@@ -174,13 +183,13 @@ public static class CheckToolCallHandler {
             ExpiresAt = expires,
         };
 
-    private static AuditRecorded Audit(string action, CheckToolCall call, ApprovalTier tier, IReadOnlyList<string> reasons, Guid? id = null) => new(new AuditEvent {
+    private static AuditRecorded Audit(string action, CheckToolCall call, ToolOperation? operation, ApprovalTier tier, IReadOnlyList<string> reasons, Guid? id = null) => new(new AuditEvent {
         Action = action,
         Outcome = AuditOutcome.Success,
         Actor = call.Subject,
         ActorName = call.PersonName,
         ClientId = call.ClientName,
-        Target = $"{call.Server}__{call.Tool}",
+        Target = $"{call.Server}__{ToolLabels.Label(call.Tool, operation?.Name)}",
         Reason = $"{(id is null ? "" : $"request {id}: ")}{(tier == ApprovalTier.Requester ? "requester confirms" : "second person approves")}; {string.Join("; ", reasons)}",
     });
 

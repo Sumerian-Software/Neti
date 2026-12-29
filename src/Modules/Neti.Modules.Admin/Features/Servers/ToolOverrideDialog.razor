@@ -4,7 +4,7 @@
     </TitleContent>
     <DialogContent>
         <div tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"Edit or retire {ServerName}__{Tool.Name}")">
-            <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool. Empty fields keep what the server publishes. Nothing is saved until you save this page.</MudText>
+            <MudText Typo="Typo.body2" Class="mb-3">What clients see of this tool, and how approvals assess it. Empty fields keep what the server publishes. Nothing is saved until you save this page.</MudText>
             <MudTextField @bind-Value="_title" Label="Title" Placeholder="@Tool.ServerTitle" HelperText="@(Tool.ServerTitle is { } own ? $"The server's own: “{own}”" : "The server publishes no title.")" MaxLength="100" Variant="Variant.Outlined" Class="mb-3" />
             <MudTextField @bind-Value="_description" Label="Description" Lines="4" MaxLength="4000" Variant="Variant.Outlined" Class="mb-1"
                           HelperText="Replacing it also replaces any instructions hidden in the server's own." />
@@ -31,6 +31,10 @@
                 </MudSelect>
             </MudStack>
             <MudText Typo="Typo.caption" Class="d-block mb-4">Clients use these hints to decide when to ask before running a tool.</MudText>
+
+            <MudTextField @ref="_operationField" @bind-Value="_operation" Label="Arguments that name the operation" MaxLength="200" Variant="Variant.Outlined" Class="mb-4 neti-mono-input"
+                          Error="_operationError" ErrorText="Name up to three arguments, separated by commas."
+                          HelperText="For a general-purpose tool, so approvals assess what it runs. For example: name, or method, endpoint. Leave it empty for other tools." />
 
             <div class="neti-danger-panel">
                 <MudCheckBox @bind-Value="_retired" Color="Color.Error" Dense="true"
@@ -89,14 +93,25 @@
     private bool? _destructive;
     private bool _retired;
     private string? _retiredHint;
+    private string? _operation;
+    private bool _operationError;
+    private MudTextField<string?>? _operationField;
     private bool _noteMissing;
     private MudTextField<string?>? _noteField;
 
     protected override void OnInitialized() =>
-        (_title, _description, _readOnly, _destructive, _retired, _retiredHint) =
-            (Current.Title, Current.Description ?? StartDescription, Current.ReadOnlyHint, Current.DestructiveHint, Current.Retired, Current.RetiredHint);
+        (_title, _description, _readOnly, _destructive, _retired, _retiredHint, _operation) =
+            (Current.Title, Current.Description ?? StartDescription, Current.ReadOnlyHint, Current.DestructiveHint, Current.Retired, Current.RetiredHint, Current.OperationArgument);
 
     private async Task DoneAsync() {
+        var operation = (_operation ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        _operationError = operation.Length > 3 || operation.Any(a => a.Length > 64 || a.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.' or '$')));
+        if (_operationError) {
+            if (_operationField is not null) {
+                await _operationField.FocusAsync();
+            }
+            return;
+        }
         if (_retired && string.IsNullOrWhiteSpace(_retiredHint)) {
             _noteMissing = true;
             if (_noteField is not null) {
@@ -104,7 +119,8 @@
             }
             return;
         }
-        MudDialog.Close(DialogResult.Ok(new ToolOverride(Blank(_title), Blank(_description), _readOnly, _destructive, _retired, _retired ? _retiredHint!.Trim() : null)));
+        MudDialog.Close(DialogResult.Ok(new ToolOverride(Blank(_title), Blank(_description), _readOnly, _destructive, _retired, _retired ? _retiredHint!.Trim() : null,
+            operation.Length == 0 ? null : string.Join(", ", operation))));
     }
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

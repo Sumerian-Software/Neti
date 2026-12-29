@@ -1450,6 +1450,7 @@ button:focus-visible,
 .neti-approvals-wide th.neti-col-decided { width: 24ch; }
 .neti-approvals-wide th.neti-col-expires { width: 13ch; }
 .neti-approvals-wide th.neti-col-actions { width: 12ch; }
+.neti-approvals-wide td.neti-col-tool code { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .neti-approvals-wide td {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -74,10 +74,18 @@ public enum ApprovalState {
 }
 
 /// <summary>
-/// What an MCP server said about a tool: its annotations, a risk level in its metadata if it sent one, and which argument
-/// names the client tenant the call acts on, if it said.
+/// What an MCP server said about a tool: its annotations, a risk level in its metadata if it sent one, which argument
+/// names the client tenant the call acts on, if it said, and for a general-purpose tool the arguments that name the
+/// operation, separated by commas.
 /// </summary>
-public sealed record ToolRiskHints(bool? ReadOnly, bool? Destructive, bool? OpenWorld, string? DeclaredRisk, string? ClientArgument = null);
+public sealed record ToolRiskHints(
+    bool? ReadOnly, bool? Destructive, bool? OpenWorld, string? DeclaredRisk, string? ClientArgument = null, string? OperationArgument = null);
+
+/// <summary>How a tool and the operation it runs are named to people, and how standing approvals tell operations apart.</summary>
+public static class ToolLabels {
+    /// <summary>The tool, with its operation when that's known.</summary>
+    public static string Label(string tool, string? operation) => string.IsNullOrEmpty(operation) ? tool : $"{tool} → {operation}";
+}
 
 /// <summary>
 /// The gateway asks before running a tool call. Neti assesses it, and either lets it run, finds an approval already
@@ -104,11 +112,12 @@ public enum ToolCallVerdict {
 
 /// <summary>
 /// The gateway's answer for a call, with the request it opened or used. <c>Link</c> is where the requester confirms, or
-/// where an approver reviews; <c>HoldSeconds</c> is how long the gateway waits for an approver before answering.
+/// where an approver reviews; <c>HoldSeconds</c> is how long the gateway waits for an approver before answering;
+/// <c>Operation</c> is what a general-purpose tool runs, when that's known.
 /// </summary>
 public sealed record ToolCallCheck(
     ToolCallVerdict Verdict, Guid? ApprovalId, RiskLevel Risk, IReadOnlyList<string> Reasons, string? Link, DateTimeOffset? ExpiresAt, int HoldSeconds = 0,
-    int NotifiedChannels = 0, string? StatusLink = null, bool AskReason = false);
+    int NotifiedChannels = 0, string? StatusLink = null, bool AskReason = false, string? Operation = null);
 
 /// <summary>The requester confirms their own call, from their AI client or the confirm page. Replies <see cref="ApprovalResult"/>.</summary>
 public sealed record ConfirmApproval(Guid Id, string Subject, bool Confirm);
@@ -162,14 +171,17 @@ public enum ApprovalScope {
     /// <summary>This call, with exactly these arguments, once.</summary>
     Once,
 
-    /// <summary>Every call of this tool on this server by this person, whatever the arguments, until revoked.</summary>
+    /// <summary>Every call of this tool, or of this operation when it's known, by this person, whatever the arguments, until revoked.</summary>
     AlwaysForPerson,
 
-    /// <summary>Every call of this tool on this server by anyone, whatever the arguments, until revoked.</summary>
+    /// <summary>Every call of this tool, or of this operation when it's known, by anyone, whatever the arguments, until revoked.</summary>
     AlwaysForEveryone,
 }
 
-/// <summary>A standing approval: a tool on a server that runs without asking, for one person or everyone.</summary>
+/// <summary>
+/// A standing approval: a tool on a server that runs without asking, for one person or everyone. <c>Tool</c> is a
+/// <see cref="ToolLabels.Label"/> when it covers one operation only.
+/// </summary>
 public sealed record StandingApprovalInfo(
     Guid Id, Guid ServerId, string Server, string Tool, string? Subject, string? PersonName, string GrantedBy, string? GrantedByName,
     DateTimeOffset GrantedAt, Guid? FromRequest, string? Comment, DateTimeOffset? LastUsedAt, int Uses, DateTimeOffset? ExpiresAt = null);
@@ -228,12 +240,19 @@ public sealed record ApprovalChanged(Guid Id) : IBroadcastMessage;
 /// <summary>A request needs a second person; the Approvals module notifies approvers.</summary>
 public sealed record ApprovalRequested(Guid Id);
 
-/// <summary>An approval request as people see it.</summary>
+/// <summary>
+/// An approval request as people see it. <c>Operation</c> is what a general-purpose tool runs: null when the tool isn't
+/// one, empty when Neti couldn't tell.
+/// </summary>
 public sealed record ApprovalInfo(
     Guid Id, DateTimeOffset RequestedAt, string? Subject, string? PersonName, string? ClientName, Guid ServerId, string Server, string Tool,
     string ArgumentsJson, RiskLevel Risk, ApprovalTier Tier, IReadOnlyList<string> Reasons, ApprovalState State, DateTimeOffset ExpiresAt,
     string? DecidedBy, string? DecidedByName, DateTimeOffset? DecidedAt, string? Comment, string? Client = null,
-    string? RevokedByName = null, DateTimeOffset? RevokedAt = null, string? RevokeComment = null, string? RequesterReason = null, Guid? StandingId = null);
+    string? RevokedByName = null, DateTimeOffset? RevokedAt = null, string? RevokeComment = null, string? RequesterReason = null, Guid? StandingId = null,
+    string? Operation = null) {
+    /// <summary>The server and tool, with the operation when that's known.</summary>
+    public string QualifiedTool => $"{Server}__{ToolLabels.Label(Tool, Operation)}";
+}
 
 /// <summary>A page of requests, newest first. Replies <see cref="ApprovalPage"/>.</summary>
 public sealed record ListApprovals(

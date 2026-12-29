@@ -77,7 +77,7 @@
             }
         </MudTd>
         <MudTd DataLabel="Tool and risk" Class="neti-col-tool">
-            <code>@context.Server&#95;&#95;<wbr />@context.Tool</code>
+            <code>@context.Server&#95;&#95;<wbr />@ToolLabels.Label(context.Tool, context.Operation)</code>
             <span class="d-block mt-1"><RiskChip Risk="context.Risk" /></span>
         </MudTd>
         <MudTd DataLabel="Why" Class="@(History || CanRevoke ? "neti-col-why" : null)">
