@@ -209,11 +209,14 @@ For a call that needs a second person, the same link shows the request's status 
 
 ## Approving someone else's call
 
-Approvers work on **Approvals → Pending**, which has three lists:
+The **Approvals** tab of the Approvals page has four lists, each with the number in it:
 
-- **Waiting for an approver**: requests you can decide. Your own requests appear here but you can't decide them.
-- **Approved, not run yet**: approvals waiting to be used. You can revoke one.
-- **Waiting for the requester**: requests their requester confirms in their AI client. Shown for information; nobody else decides them.
+- **Needs approver**: requests you can decide. Your own requests appear here but you can't decide them.
+- **Needs requester**: requests their requester confirms in their AI client. Shown for information; nobody else decides them.
+- **Approved**: approvals waiting to be used. You can revoke one.
+- **Standing**: [standing approvals](#standing-approvals), which let a tool run without asking.
+
+Requests that ran, were denied or withdrawn, expired, or were only monitored are in the **History** tab.
 
 Open a request to see who made it, from which AI client, the client tenant it acts on when Neti can tell, the risk and reasons, the requester's own reason if they gave one, and the full arguments. Values under secret-looking keys (password, passphrase, secret, token, API key, private key, credential, connection string) are shown as `[hidden by Neti]`; the approval still covers the original values.
 
@@ -234,9 +237,9 @@ After a denial, exactly the same call by the same person is refused straight awa
 
 **Undo.** Right after denying, the admin shows **Undo** for 10 seconds; after that Neti refuses to undo the denial. Undoing puts the request back to waiting for a decision (audited as `approval.reopened`). Only the approver who denied it can undo it.
 
-**Several at once.** Select requests in the Waiting list and choose **Approve** or **Deny**. Approving several approves each once and leaves out High-risk requests, which must be opened and approved one by one. Denying several needs one reason for all of them.
+**Several at once.** Select requests under **Needs approver** and choose **Approve** or **Deny**. Approving several approves each once and leaves out High-risk requests, which must be opened and approved one by one. Denying several needs one reason for all of them.
 
-**Revoking.** An approval that hasn't been used can be revoked from its request or from the Approved list, with an optional reason. The call can then no longer run; running it again needs a new approval.
+**Revoking.** An approval that hasn't been used can be revoked from its request or from the **Approved** list, with an optional reason. The call can then no longer run; running it again needs a new approval.
 
 ### Approve and Deny links in notifications
 
@@ -260,7 +263,7 @@ For a [general-purpose tool](#general-purpose-tools), a standing approval covers
 
 When both exist, a standing approval for the person is used before one for everyone.
 
-**Listing and revoking.** **Approvals → Policy → Standing approvals** lists each one: the tool, who it's for, who granted it, when and why, when it ends, when it was last used and how many calls it has covered. **Revoke** ends it on every node; calls already run stay in History. Revoking one for a person needs **Approvals: Approve or deny**; revoking one for everyone needs **Approvals: Manage approvals**.
+**Listing and revoking.** **Approvals → Standing** lists each one: the tool, who it's for, who granted it, when and why, when it ends, when it was last used and how many calls it has covered. **Revoke** ends it on every node; calls already run stay in History. Revoking one for a person needs **Approvals: Approve or deny**; revoking one for everyone needs **Approvals: Manage approvals**.
 
 The Hardened level in [security.md](security.md) suggests avoiding standing approvals on sensitive servers.
 

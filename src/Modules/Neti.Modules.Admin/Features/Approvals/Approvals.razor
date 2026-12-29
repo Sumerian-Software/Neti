@@ -70,92 +70,63 @@
     </MudAlert>
 }
 
-<div class="neti-summary" role="group" aria-label="Pending requests">
-    <button type="button" class="@($"neti-summary-item{(ForYou == 0 ? " quiet" : "")}")" @onclick="@(() => ShowSectionAsync("approvals-waiting"))">
-        <span class="@($"neti-summary-count{(ForYou > 0 && CanDecide ? " mud-warning-text" : "")}")">@ForYou</span>
-        <span>@(CanDecide ? "waiting for you to decide" : "waiting for an approver")</span>
-    </button>
-    @if (Yours > 0) {
-        <button type="button" class="neti-summary-item" @onclick="@(() => ShowSectionAsync("approvals-waiting"))">
-            <span class="neti-summary-count">@Yours</span>
-            <span>@(Yours == 1 ? "of yours waiting" : "of yours waiting")@(_noOtherApprover ? " · nobody else can approve" : "")</span>
-        </button>
-    }
-    <button type="button" class="@($"neti-summary-item{(_live.Count == 0 ? " quiet" : "")}")" @onclick="@(() => ShowSectionAsync("approvals-live"))">
-        <span class="neti-summary-count">@_live.Count</span>
-        <span>approved, not run yet</span>
-    </button>
-    <button type="button" class="@($"neti-summary-item{(_awaitingRequester.Count == 0 ? " quiet" : "")}")" @onclick="@(() => ShowSectionAsync("approvals-requester"))">
-        <span class="neti-summary-count">@_awaitingRequester.Count</span>
-        <span>waiting for the requester</span>
-    </button>
-    <button type="button" class="@($"neti-summary-item{(_standing.Count == 0 ? " quiet" : "")}")" @onclick="ShowStandingAsync">
-        <span class="neti-summary-count">@_standing.Count</span>
-        <span>@(_standing.Count == 1 ? "standing approval" : "standing approvals")</span>
-    </button>
-</div>
-
 <MudSelect T="int" @bind-Value="_tab" Label="Show" Variant="Variant.Outlined" Dense="true" Class="neti-tab-select mb-2" AnchorOrigin="Origin.BottomLeft">
-    <MudSelectItem T="int" Value="0">Pending</MudSelectItem>
-    <MudSelectItem T="int" Value="1">History</MudSelectItem>
-    <MudSelectItem T="int" Value="2">Policy</MudSelectItem>
-    <MudSelectItem T="int" Value="3">Notifications</MudSelectItem>
+    <MudSelectItem T="int" Value="RequestsTab">Approvals</MudSelectItem>
+    <MudSelectItem T="int" Value="HistoryTab">History</MudSelectItem>
+    <MudSelectItem T="int" Value="PolicyTab">Policy</MudSelectItem>
+    <MudSelectItem T="int" Value="NotificationsTab">Notifications</MudSelectItem>
 </MudSelect>
 <div @ref="_rows">
 <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" Outlined="true" Rounded="false" TabPanelsClass="pa-0" Class="neti-tabs neti-tabs-collapsible" KeepPanelsAlive="true">
-    <MudTabPanel Text="Pending">
-        <MudStack Row="true" AlignItems="AlignItems.Center" Class="px-3 pt-3 pb-1">
-            <MudText Typo="Typo.h6" HtmlTag="h2" id="approvals-waiting" tabindex="-1">Waiting for an approver</MudText>
+    <MudTabPanel Text="Approvals">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="px-3 pt-3 pb-2">
+            <nav class="neti-segmented" aria-label="Approval lists">
+                @foreach (var (list, name, count) in Lists) {
+                    <button type="button" class="@($"neti-segment{(list == _list ? " selected" : "")}")" aria-current="@(list == _list ? "true" : null)"
+                            @onclick="() => _list = list">@name@(count == 0 ? "" : $" · {count}")</button>
+                }
+            </nav>
             <MudSpacer />
-            <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh pending requests" OnClick="LoadPendingAsync" />
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Refresh approvals" OnClick="LoadPendingAsync" />
         </MudStack>
-        <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-            @if (CanDecide) {
-                <span>Open one to approve or deny it, or select several to decide them together. Nobody can decide their own request.</span>
-            } else {
-                <span>Someone with <b>@NetiPermissions.Display(NetiPermissions.ApprovalsDecide)</b> approves or denies these.</span>
-            }
-        </MudText>
-        @if (_selected.Count > 0) {
-            <div class="neti-bulkbar" role="region" aria-label="Selected requests">
-                <span>@_selected.Count selected</span>
-                <MudSpacer />
-                <MudButton OnClick="() => _selected = new HashSet<Guid>()">Clear</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="() => BulkAsync(approve: false)">Deny @_selected.Count @(_selected.Count == 1 ? "request" : "requests")</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => BulkAsync(approve: true)">Approve @_selected.Count @(_selected.Count == 1 ? "request" : "requests")</MudButton>
-            </div>
-        }
-        <ApprovalTable Items="_awaitingApprover" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for an approver" Viewer="@_me"
-                       Selectable="CanDecide" @bind-Selected="_selected" Empty="Nothing is waiting for an approver."
-                       OwnNote="@(_noOtherApprover ? "nobody else can approve" : null)" />
-
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1" id="approvals-live" tabindex="-1">
-            Approved, not run yet
-            @if (_live.Count == 0 && !_loadingPending) {
-                <span class="neti-heading-note"> · none</span>
-            }
-        </MudText>
-        @if (_live.Count > 0 || _loadingPending) {
+        @if (_list == ApprovalList.Approver) {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Waiting for an approver</MudText>
             <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-                Each can run once, with exactly its arguments, until it expires. Revoke one you no longer want to run.
+                @if (CanDecide) {
+                    <span>Open one to approve or deny it, or select several to decide them together. Nobody can decide their own request@(Yours == 0 ? "." : $", and {Yours} of these {(Yours == 1 ? "is" : "are")} yours.")</span>
+                } else {
+                    <span>Someone with <b>@NetiPermissions.Display(NetiPermissions.ApprovalsDecide)</b> approves or denies these.</span>
+                }
             </MudText>
-            <ApprovalTable Items="_live" Loading="_loadingPending" OnOpen="OpenAsync" Label="Approved, not run yet" Viewer="@_me"
-                           OnRevoke="RevokeFromListAsync" CanRevoke="CanDecide"
-                           Empty="No approval is waiting to be used." />
-        }
-
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="px-3 pt-6 pb-1" id="approvals-requester" tabindex="-1">
-            Waiting for the requester
-            @if (_awaitingRequester.Count == 0 && !_loadingPending) {
-                <span class="neti-heading-note"> · none</span>
+            @if (_selected.Count > 0) {
+                <div class="neti-bulkbar" role="region" aria-label="Selected requests">
+                    <span>@_selected.Count selected</span>
+                    <MudSpacer />
+                    <MudButton OnClick="() => _selected = new HashSet<Guid>()">Clear</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="() => BulkAsync(approve: false)">Deny @_selected.Count @(_selected.Count == 1 ? "request" : "requests")</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => BulkAsync(approve: true)">Approve @_selected.Count @(_selected.Count == 1 ? "request" : "requests")</MudButton>
+                </div>
             }
-        </MudText>
-        @if (_awaitingRequester.Count > 0 || _loadingPending) {
+            <ApprovalTable Items="_awaitingApprover" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for an approver" Viewer="@_me"
+                           Selectable="CanDecide" @bind-Selected="_selected" Empty="Nothing is waiting for an approver."
+                           OwnNote="@(_noOtherApprover ? "nobody else can approve" : null)" />
+        } else if (_list == ApprovalList.Requester) {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Waiting for the requester</MudText>
             <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
                 The person making the call confirms or cancels these with a button in their AI client. Shown for information.
             </MudText>
             <ApprovalTable Items="_awaitingRequester" Loading="_loadingPending" OnOpen="OpenAsync" Label="Waiting for the requester" Viewer="@_me"
                            Empty="Nothing is waiting for a requester to confirm." />
+        } else if (_list == ApprovalList.Approved) {
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="neti-visually-hidden">Approved, not run yet</MudText>
+            <MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
+                Each can run once, with exactly its arguments, until it expires. Revoke one you no longer want to run. Once it runs, it moves to History.
+            </MudText>
+            <ApprovalTable Items="_live" Loading="_loadingPending" OnOpen="OpenAsync" Label="Approved, not run yet" Viewer="@_me"
+                           OnRevoke="RevokeFromListAsync" CanRevoke="CanDecide"
+                           Empty="No approval is waiting to be used." />
+        } else {
+            <StandingApprovalsPanel CanDecide="CanDecide" CanManage="CanManage" Actor="ActorAsync" />
         }
     </MudTabPanel>
 
@@ -212,7 +183,6 @@
                 }
             </MudPaper>
             <ApprovalPolicy @ref="_policy" Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
-            <StandingApprovalsPanel CanDecide="CanDecide" CanManage="CanManage" Actor="ActorAsync" />
         }
     </MudTabPanel>
 
@@ -221,7 +191,7 @@
     </MudTabPanel>
 </MudTabs>
 </div>
-@if (_tab is PendingTab or HistoryTab) {
+@if (_tab == HistoryTab || (_tab == RequestsTab && _list != ApprovalList.Standing)) {
     <MudText Typo="Typo.caption" Class="d-block mt-2 neti-keys mud-text-secondary">Keys: <kbd>j</kbd>/<kbd>k</kbd> move between requests, <kbd>Enter</kbd> opens one.</MudText>
 }
 }
@@ -229,7 +199,7 @@
 @code {
     private const int PageSize = 50;
     private static readonly TimeSpan DenyUndoWindow = TimeSpan.FromSeconds(10);
-    private const int PendingTab = 0;
+    private const int RequestsTab = 0;
     private const int HistoryTab = 1;
     private const int PolicyTab = 2;
     private const int NotificationsTab = 3;
@@ -260,7 +230,16 @@
     private List<ApprovalInfo> _live = [];
     private PendingApprovalCounts? _counts;
 
-    private int ForYou => _awaitingApprover.Count(a => a.Subject != _me);
+    private enum ApprovalList { Approver, Requester, Approved, Standing }
+
+    private ApprovalList _list;
+
+    private (ApprovalList List, string Name, int Count)[] Lists => [
+        (ApprovalList.Approver, "Needs approver", _awaitingApprover.Count),
+        (ApprovalList.Requester, "Needs requester", _awaitingRequester.Count),
+        (ApprovalList.Approved, "Approved", _live.Count),
+        (ApprovalList.Standing, "Standing", _standing.Count),
+    ];
 
     private int Yours => _awaitingApprover.Count(a => a.Subject == _me);
     private List<ApprovalInfo> _awaitingRequester = [];
@@ -332,7 +311,8 @@
             return;
         }
         _me = await Admin.SubjectAsync();
-        _tab = InitialTab switch { "history" => 1, "policy" => PolicyTab, "notifications" => NotificationsTab, _ => _tab };
+        _tab = InitialTab switch { "history" => HistoryTab, "policy" => PolicyTab, "notifications" => NotificationsTab, _ => _tab };
+        _list = InitialTab switch { "requester" => ApprovalList.Requester, "approved" => ApprovalList.Approved, "standing" => ApprovalList.Standing, _ => _list };
         _search ??= string.IsNullOrWhiteSpace(InitialSearch) ? null : InitialSearch;
         await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync(), LoadSettingsAsync());
         _updates = Live.Subscribe([LiveTopic.Approvals], () => InvokeAsync(async () => {
@@ -407,14 +387,6 @@
     private string HistoryEmpty =>
         !string.IsNullOrWhiteSpace(_search) || _days > 0 || _standingOnly ? "No requests match these filters."
         : _state is { } s ? $"No requests are {ApprovalView.Label(s).ToLowerInvariant()}." : "No decided, expired or monitored requests yet.";
-
-    private async Task ShowSectionAsync(string id) {
-        _tab = PendingTab;
-        try {
-            await Js.InvokeVoidAsync("netiDialogs.showSection", id);
-        } catch (JSException) {
-        }
-    }
 
     private async Task SearchChangedAsync(string? search) {
         _search = search;
@@ -569,14 +541,6 @@
     }
 
     private IReadOnlyList<StandingApprovalInfo> _standing = [];
-
-    private async Task ShowStandingAsync() {
-        _tab = PolicyTab;
-        try {
-            await Js.InvokeVoidAsync("netiDialogs.showSection", "standing-heading");
-        } catch (JSException) {
-        }
-    }
 
     private static string Lasting(int? days) => days is { } d ? $"for the next {d} days" : "until revoked";
 

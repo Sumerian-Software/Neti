@@ -20,11 +20,11 @@
             </MudRadioGroup>
             <MudTextField @ref="_reasonField" @bind-Value="_reason" Label="Reason (required)" Lines="2" MaxLength="1000" Variant="Variant.Outlined" Class="mt-3"
                           Error="_reasonMissing" ErrorText="Say why this can run without asking; it's recorded with the approval."
-                          HelperText="Recorded with the standing approval and shown under Policy → Standing approvals." />
+                          HelperText="Recorded with the standing approval and shown under Approvals → Standing." />
             <ul class="neti-help mt-3">
                 <li>High-risk calls still ask every time; this covers low and medium ones.</li>
                 <li>Every covered call is recorded in History and the audit log.</li>
-                <li>It can be revoked at any time under Policy → Standing approvals.</li>
+                <li>It can be revoked at any time under Approvals → Standing.</li>
             </ul>
         </div>
     </DialogContent>
