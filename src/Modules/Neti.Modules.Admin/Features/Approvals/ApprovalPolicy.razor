@@ -11,7 +11,20 @@
     @if (!CanManage) {
         <ReadOnlyNote Permission="@NetiPermissions.ApprovalsManage" />
     }
-    <MudText Typo="Typo.body2" Class="neti-measure mb-4">@ModeEffect(_mode)</MudText>
+    <MudText Typo="Typo.body2" Class="neti-measure mb-4">
+        @ModeEffect(_mode)
+        <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _howRisk = !_howRisk" aria-expanded="@(_howRisk ? "true" : "false")">How risk is assessed</MudButton>
+    </MudText>
+    <MudCollapse Expanded="_howRisk">
+        <ul class="neti-help neti-measure mb-4">
+            <li><b>The server's word first.</b> A tool's <code>_meta</code> can declare <code>"io.neti/risk": "high"</code> or <code>"medium"</code>, and MCP's <code>destructiveHint</code> makes it high, so it is only ever approved once. Override the hint on the server's tools page if a server marks a harmless tool destructive. <code>readOnlyHint</code> stops the name and bulk rules below from treating it as a change, unless the name says delete or similar, or the call runs a script that changes things; approvers then see the mismatch. A read-only or destructive override under MCP servers → Access and tools replaces the server's hint.</li>
+            <li><b>The tool's name.</b> Words like delete, remove, purge, wipe, reset, disable, revoke or offboard make it medium, in any style such as <code>delete_user</code> or <code>bulkDeleteUsers</code>; so do bulk, mass and batch, and tools that run scripts or commands.</li>
+            <li><b>How many things it touches.</b> An argument listing at least <i>Medium risk from</i> items is medium; at least <i>High risk from</i> items is high when the tool changes things, medium when it only reads. Lists can be arrays or text separated by commas, lines or spaces, such as email addresses, IDs, host names or IP addresses.</li>
+            <li><b>Everything at once.</b> A value like <code>*</code>, <code>all</code> or <code>everyone</code>, or a flag such as <code>allDevices: true</code>, is high for a tool that changes things.</li>
+            <li><b>Scripts.</b> A destructive command in a script argument, such as <code>Remove-…</code>, <code>rm -r</code>, <code>DROP TABLE</code> or <code>UPDATE … SET</code>, is medium, and so are encoded commands. In a loop, on remote machines or on everything a query finds it's high, and so is SQL that changes every row (no <code>WHERE</code>) and more script text than Neti can check.</li>
+            <li><b>The client.</b> Neti reads the customer tenant from arguments such as tenant, customer, org or domain, and shows it to approvers. When a server names the argument in <code>"io.neti/clientArgument"</code>, only that one is used; otherwise Neti guesses only when one such argument is present and marks the client as guessed.</li>
+        </ul>
+    </MudCollapse>
 
     @if (CanManage) {
     <div class="neti-policy mb-4" role="group" aria-label="Who agrees">
@@ -97,66 +110,6 @@
     </div>
 }
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="px-3 pt-6 pb-1" Wrap="Wrap.Wrap">
-    <MudText Typo="Typo.h6" HtmlTag="h2" id="tool-rules-heading">Tool rules</MudText>
-    <MudSpacer />
-    @if (CanManage) {
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" Href="/admin/approvals/rules/new">Add rule</MudButton>
-    }
-</MudStack>
-<MudText Typo="Typo.body2" Class="px-3 pb-2 mud-text-secondary neti-measure">
-    A rule replaces the assessment for a tool, or only for calls that match its conditions. A rule with conditions beats the tool's own, and the strictest match applies. Changes apply immediately.
-    <MudButton Variant="Variant.Text" Size="Size.Small" Class="neti-linkbtn neti-inline" OnClick="() => _howRisk = !_howRisk" aria-expanded="@(_howRisk ? "true" : "false")">How risk is assessed</MudButton>
-</MudText>
-<MudCollapse Expanded="_howRisk">
-    <ul class="neti-help neti-measure px-3">
-        <li><b>The server's word first.</b> A tool's <code>_meta</code> can declare <code>"io.neti/risk": "high"</code> or <code>"medium"</code>, and MCP's <code>destructiveHint</code> makes it high, so it is only ever approved once. Override the hint on the server's tools page if a server marks a harmless tool destructive. <code>readOnlyHint</code> stops the name and bulk rules below from treating it as a change, unless the name says delete or similar, or the call runs a script that changes things; approvers then see the mismatch. A read-only or destructive override under MCP servers → Access and tools replaces the server's hint.</li>
-        <li><b>The tool's name.</b> Words like delete, remove, purge, wipe, reset, disable, revoke or offboard make it medium, in any style such as <code>delete_user</code> or <code>bulkDeleteUsers</code>; so do bulk, mass and batch, and tools that run scripts or commands.</li>
-        <li><b>How many things it touches.</b> An argument listing at least <i>Medium risk from</i> items is medium; at least <i>High risk from</i> items is high when the tool changes things, medium when it only reads. Lists can be arrays or text separated by commas, lines or spaces, such as email addresses, IDs, host names or IP addresses.</li>
-        <li><b>Everything at once.</b> A value like <code>*</code>, <code>all</code> or <code>everyone</code>, or a flag such as <code>allDevices: true</code>, is high for a tool that changes things.</li>
-        <li><b>Scripts.</b> A destructive command in a script argument, such as <code>Remove-…</code>, <code>rm -r</code>, <code>DROP TABLE</code> or <code>UPDATE … SET</code>, is medium, and so are encoded commands. In a loop, on remote machines or on everything a query finds it's high, and so is SQL that changes every row (no <code>WHERE</code>) and more script text than Neti can check.</li>
-        <li><b>The client.</b> Neti reads the customer tenant from arguments such as tenant, customer, org or domain, and shows it to approvers. When a server names the argument in <code>"io.neti/clientArgument"</code>, only that one is used; otherwise Neti guesses only when one such argument is present and marks the client as guessed.</li>
-    </ul>
-</MudCollapse>
-<MudTable Items="Rows" Dense="true" Elevation="0" Class="neti-left-empty" aria-labelledby="tool-rules-heading">
-    <HeaderContent>
-        <MudTh>Tool</MudTh>
-        <MudTh>When</MudTh>
-        <MudTh>Rule</MudTh>
-        <MudTh>Changed</MudTh>
-        <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
-    </HeaderContent>
-    <RowTemplate>
-        <MudTd DataLabel="Tool"><code>@context.Server&#95;&#95;<wbr />@context.Tool</code></MudTd>
-        <MudTd DataLabel="When"><span class="neti-rule-when">@Label(context)</span></MudTd>
-        <MudTd DataLabel="Rule">
-            @if (context.NeverHigh) {
-                <span class="neti-rule-never"><MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" Class="neti-rule-icon" /><b>Never ask, even high risk</b></span>
-            } else {
-                @(context.Some is { } some ? ApprovalView.Label(some) : ApprovalView.Label(context.Rule))
-            }
-        </MudTd>
-        <MudTd DataLabel="Changed">
-            <span>
-                @if (context.UpdatedAt is { } at) {
-                    <span title="@ApprovalView.Exact(at)">@ApprovalView.Ago(at)</span>
-                    @($" by {context.UpdatedBy}")
-                }
-                @if (context.Some?.FromRequest is { } from) {
-                    <span>&nbsp;· <MudLink Href="@($"/admin/approvals/{from}")" Underline="Underline.Always" Class="neti-same-size" aria-label="@($"From a request: see the one the rule for {context.Name} came from")">from a request</MudLink></span>
-                }
-            </span>
-        </MudTd>
-        <MudTd Class="neti-row-actions">
-            @if (CanManage) {
-                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Change the rule for {context.Name}: {Label(context)}")" Href="@context.Edit" />
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Class="neti-delete" aria-label="@($"Remove the rule for {context.Name}: {Label(context)}")"
-                               OnClick="() => RemoveRuleAsync(context)" />
-            }
-        </MudTd>
-    </RowTemplate>
-    <NoRecordsContent><MudText Typo="Typo.body2" Class="mud-text-secondary">No tool rules. Every call is assessed from its tool and arguments.</MudText></NoRecordsContent>
-</MudTable>
 
 @code {
     [CascadingParameter]
@@ -281,52 +234,5 @@
         } finally {
             _saving = false;
         }
-    }
-
-    /// <summary>A rule as listed: <c>Whole</c> for every call to its tool, <c>Some</c> when it has conditions.</summary>
-    private sealed record RuleRow(string Server, string Tool, ToolApprovalRule Rule, ToolRuleInfo? Whole, ConditionalRuleInfo? Some) {
-        public string Name => $"{Server}__{Tool}";
-
-        public bool NeverHigh => Rule == ToolApprovalRule.Never && Some is not { CoversHigh: false };
-
-        public DateTimeOffset? UpdatedAt => Some?.UpdatedAt ?? Whole?.UpdatedAt;
-
-        public string? UpdatedBy => Some?.UpdatedBy ?? Whole?.UpdatedBy;
-
-        public string Edit => Some is not null ? $"/admin/approvals/rules/{Some.Id}" : $"/admin/approvals/rules/new?server={Whole!.ServerId}&tool={Uri.EscapeDataString(Tool)}";
-    }
-
-    private List<RuleRow> Rows => [.. (Settings.ConditionalRules ?? []).Select(r => new RuleRow(r.Server, r.Tool, r.Rule, null, r))
-        .Concat(Settings.ToolRules.Select(r => new RuleRow(r.Server, r.Tool, r.Rule, r, null)))
-        .OrderBy(r => r.Server, StringComparer.Ordinal).ThenBy(r => r.Tool, StringComparer.Ordinal).ThenBy(r => r.Some is null)];
-
-    [Parameter]
-    public bool CanSeeArguments { get; set; }
-
-    private string Label(RuleRow row) => row.Some is { } rule ? string.Join("; ", rule.Conditions.Describe(CanManage || CanSeeArguments)) : "Every call";
-
-    private async Task RemoveRuleAsync(RuleRow row) {
-        if (!await AllowedAsync()) {
-            return;
-        }
-        var actor = await Actor();
-        object remove = row.Some is { } some ? new RemoveConditionalRule(some.Id, actor)
-            : new SetToolApprovalRule(row.Whole!.ServerId, row.Server, row.Tool, ToolApprovalRule.Assess, actor);
-        object restore = row.Some is { } was ? new SaveConditionalRule(null, was.ServerId, was.Server, was.Tool, was.Rule, was.Conditions, was.CoversHigh, was.FromRequest, actor)
-            : new SetToolApprovalRule(row.Whole!.ServerId, row.Server, row.Tool, row.Rule, actor);
-        if (!await RunAsync(remove)) {
-            return;
-        }
-        Snackbar.Add($"Removed the rule for {row.Name}{(row.Some is null ? ": its calls are assessed again" : "")}.", Severity.Info, o => {
-            o.Action = "Undo";
-            o.ActionColor = Color.Primary;
-            o.OnClick = _ => InvokeAsync(async () => {
-                if (await RunAsync(restore)) {
-                    Snackbar.Add("Undone.", Severity.Info);
-                    await OnChanged.InvokeAsync();
-                }
-            });
-        });
-        await OnChanged.InvokeAsync();
     }
 }

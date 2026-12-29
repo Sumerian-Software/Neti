@@ -128,7 +128,7 @@ By default Medium risk is confirmed by the requester and High risk needs a secon
 
 ### Tool rules
 
-A tool rule replaces the assessment for a tool on one server, for every call or only for calls that match its conditions. Add them under **Approvals → Policy → Tool rules**. You can pick a tool the server lists, or type the name of one it doesn't list yet (without the server prefix).
+A tool rule replaces the assessment for a tool on one server, for every call or only for calls that match its conditions. Add them under **Approvals → Rules**. You can pick a tool the server lists, or type the name of one it doesn't list yet (without the server prefix).
 
 | Rule | Effect |
 |---|---|

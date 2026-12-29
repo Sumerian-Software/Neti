@@ -15,7 +15,7 @@
 <PageTitle>@Title · Approvals · Neti admin</PageTitle>
 
 <MudLink Href="@Back" Typo="Typo.body2" Class="neti-back d-inline-flex align-center mb-2">
-    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />@(RequestId is null ? "Approvals policy" : "Back to the request")
+    <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="mr-1" />@(RequestId is null ? "Rules" : "Back to the request")
 </MudLink>
 
 @if (_can is null || (CanManage && !_loaded)) {
@@ -28,7 +28,7 @@
     <MudText Typo="Typo.body1">It may have been removed.</MudText>
 } else if (RequestId is not null && _source is null) {
     <MudText Typo="Typo.h4" HtmlTag="h1">Request not found</MudText>
-    <MudText Typo="Typo.body1">Add the rule under Approvals → Policy instead.</MudText>
+    <MudText Typo="Typo.body1">Add the rule under Approvals → Rules instead.</MudText>
 } else {
     <LeaveGuard @ref="_guard" Changed="Changed" OnLeave="ConfirmLeaveAsync" />
     <MudText Typo="Typo.h4" HtmlTag="h1" Class="mb-1">@Title</MudText>
@@ -335,7 +335,7 @@
 
     private string Title => _editing is not null || _editingWhole ? "Change a rule" : RequestId is not null ? "Create a rule from this request" : "Add a rule";
 
-    private string Back => RequestId is { } id ? $"/admin/approvals/{id}" : "/admin/approvals?tab=policy";
+    private string Back => RequestId is { } id ? $"/admin/approvals/{id}" : "/admin/approvals?tab=rules";
 
     private string Snapshot => string.Join('\u001f', _serverId, _tool, _some, _rule, _coversHigh, System.Text.Json.JsonSerializer.Serialize(Conditions(_arguments.Where(a => !a.Blank))));
 
@@ -672,7 +672,7 @@
             return;
         }
         var view = _some && _settings.ConditionalRules?.FirstOrDefault(r => r.ServerId == _serverId && r.Tool == tool && r.Conditions.SameAs(conditions)) is { } saved
-            ? $"/admin/approvals/rules/{saved.Id}" : "/admin/approvals?tab=policy";
+            ? $"/admin/approvals/rules/{saved.Id}" : "/admin/approvals?tab=rules";
         Snackbar.Add($"Saved the rule for {name}. Every node uses it within seconds."
             + (RequestId is not null && _source is { State: ApprovalState.Pending } ? " This request still needs a decision." : ""), Severity.Success, o => {
                 if (RequestId is not null) {

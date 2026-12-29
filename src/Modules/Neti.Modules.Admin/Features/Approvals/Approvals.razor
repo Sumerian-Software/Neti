@@ -74,6 +74,7 @@
 <MudSelect T="int" @bind-Value="_tab" Label="Show" Variant="Variant.Outlined" Dense="true" Class="neti-tab-select mb-2" AnchorOrigin="Origin.BottomLeft">
     <MudSelectItem T="int" Value="RequestsTab">Approvals</MudSelectItem>
     <MudSelectItem T="int" Value="HistoryTab">History</MudSelectItem>
+    <MudSelectItem T="int" Value="RulesTab">Rules</MudSelectItem>
     <MudSelectItem T="int" Value="PolicyTab">Policy</MudSelectItem>
     <MudSelectItem T="int" Value="NotificationsTab">Notifications</MudSelectItem>
 </MudSelect>
@@ -170,11 +171,19 @@
         </MudStack>
     </MudTabPanel>
 
+    <MudTabPanel Text="Rules">
+        @if (_settings is null) {
+            <MudProgressLinear Indeterminate="true" />
+        } else {
+            <ApprovalRulesPanel Settings="_settings" CanManage="CanManage" CanSeeArguments="@(CanDecide || _can.Has(NetiPermissions.ApprovalsArguments))" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
+        }
+    </MudTabPanel>
+
     <MudTabPanel Text="Policy">
         @if (_settings is null) {
             <MudProgressLinear Indeterminate="true" />
         } else {
-            <MudPaper Outlined="true" Elevation="0" Class="pa-3 ma-3">
+            <div class="pa-3 neti-panel-ruled">
                 <MudText Typo="Typo.h6" HtmlTag="h2" id="approval-mode-label" Class="mb-1">Approval mode</MudText>
                 @if (CanManage) {
                     <ApprovalModeSwitch Value="_settings.Mode" ValueChanged="ChangeModeAsync" />
@@ -182,8 +191,8 @@
                 } else {
                     <MudText Typo="Typo.body1"><b>@_settings.Mode</b></MudText>
                 }
-            </MudPaper>
-            <ApprovalPolicy @ref="_policy" Settings="_settings" CanManage="CanManage" CanSeeArguments="@(CanDecide || _can.Has(NetiPermissions.ApprovalsArguments))" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
+            </div>
+            <ApprovalPolicy @ref="_policy" Settings="_settings" CanManage="CanManage" Actor="ActorAsync" OnChanged="LoadSettingsAsync" />
         }
     </MudTabPanel>
 
@@ -202,8 +211,9 @@
     private static readonly TimeSpan DenyUndoWindow = TimeSpan.FromSeconds(10);
     private const int RequestsTab = 0;
     private const int HistoryTab = 1;
-    private const int PolicyTab = 2;
-    private const int NotificationsTab = 3;
+    private const int RulesTab = 2;
+    private const int PolicyTab = 3;
+    private const int NotificationsTab = 4;
     private static readonly ApprovalState[] HistoryStates =
         [ApprovalState.Used, ApprovalState.Denied, ApprovalState.Revoked, ApprovalState.Withdrawn, ApprovalState.Expired,
             ApprovalState.Monitored];
@@ -312,7 +322,7 @@
             return;
         }
         _me = await Admin.SubjectAsync();
-        _tab = InitialTab switch { "history" => HistoryTab, "policy" => PolicyTab, "notifications" => NotificationsTab, _ => _tab };
+        _tab = InitialTab switch { "history" => HistoryTab, "rules" => RulesTab, "policy" => PolicyTab, "notifications" => NotificationsTab, _ => _tab };
         _list = InitialTab switch { "requester" => ApprovalList.Requester, "approved" => ApprovalList.Approved, "standing" => ApprovalList.Standing, _ => _list };
         _search ??= string.IsNullOrWhiteSpace(InitialSearch) ? null : InitialSearch;
         await Task.WhenAll(LoadPendingAsync(), LoadHistoryAsync(), LoadSettingsAsync());
