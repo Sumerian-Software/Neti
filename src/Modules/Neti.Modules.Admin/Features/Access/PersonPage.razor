@@ -460,6 +460,9 @@
             if (_approvals.Standing > 0) {
                 lines.Add($"{Plural(_approvals.Standing, "standing approval")} for {(Self ? "you" : "them")} alone");
             }
+            if (_approvals.Rules > 0) {
+                lines.Add($"a place in {Plural(_approvals.Rules, "rule")} that never ask{(_approvals.Rules == 1 ? "s" : "")}");
+            }
             return lines;
         }
     }

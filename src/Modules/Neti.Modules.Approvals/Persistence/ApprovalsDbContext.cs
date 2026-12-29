@@ -22,6 +22,11 @@ internal sealed class ApprovalRecord {
 
     public string Tool { get; set; } = "";
 
+    /// <summary>Null when the tool isn't general-purpose, empty when its operation is unclear.</summary>
+    public string? Operation { get; set; }
+
+    public string QualifiedTool => $"{Server}__{ToolLabels.Label(Tool, Operation)}";
+
     public string ArgumentsJson { get; set; } = "{}";
 
     public string ArgumentsHash { get; set; } = "";
@@ -101,7 +106,8 @@ internal sealed class ToolRuleRecord {
     public string UpdatedBy { get; set; } = "";
 }
 
-internal sealed class StandingApprovalRecord {
+/// <summary>Kept apart from tool_rules, so a node that doesn't know about conditions never applies one to the whole tool.</summary>
+internal sealed class ConditionalRuleRecord {
     public Guid Id { get; set; }
 
     public Guid ServerId { get; set; }
@@ -110,7 +116,35 @@ internal sealed class StandingApprovalRecord {
 
     public string Tool { get; set; } = "";
 
+    public ToolApprovalRule Rule { get; set; }
+
+    public string Conditions { get; set; } = "{}";
+
+    public RuleConditions Parsed => System.Text.Json.JsonSerializer.Deserialize<RuleConditions>(Conditions)!;
+
+    public bool CoversHigh { get; set; }
+
+    public Guid? FromRequest { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+}
+
+internal sealed class StandingApprovalRecord {
+    public Guid Id { get; set; }
+
+    public Guid ServerId { get; set; }
+
+    public string Server { get; set; } = "";
+
+    /// <summary>The tool, or its label with one operation. Kept in one column so a node that doesn't know about operations never matches it.</summary>
+    public string Tool { get; set; } = "";
+
+    /// <summary>Null for everyone. For a group it names the group, so a node that doesn't know about groups never takes it for everyone.</summary>
     public string? Subject { get; set; }
+
+    public Guid? GroupId { get; set; }
 
     public string? PersonName { get; set; }
 
@@ -171,6 +205,8 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
 
     internal DbSet<ToolRuleRecord> ToolRules => Set<ToolRuleRecord>();
 
+    internal DbSet<ConditionalRuleRecord> ConditionalRules => Set<ConditionalRuleRecord>();
+
     internal DbSet<ChannelRecord> Channels => Set<ChannelRecord>();
 
     internal DbSet<StandingApprovalRecord> Standing => Set<StandingApprovalRecord>();
@@ -189,6 +225,8 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
             e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Operation).HasColumnName("operation").HasMaxLength(ToolOperation.MaxLength);
+            e.Ignore(x => x.QualifiedTool);
             e.Property(x => x.ArgumentsJson).HasColumnName("arguments").HasColumnType("jsonb");
             e.Property(x => x.ArgumentsHash).HasColumnName("arguments_hash").HasMaxLength(64);
             e.Property(x => x.Client).HasColumnName("client").HasMaxLength(256);
@@ -238,13 +276,30 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
         });
+        modelBuilder.Entity<ConditionalRuleRecord>(e => {
+            e.ToTable("conditional_rules");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.ServerId).HasColumnName("server_id");
+            e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
+            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Rule).HasColumnName("rule").HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Conditions).HasColumnName("conditions").HasColumnType("jsonb");
+            e.Ignore(x => x.Parsed);
+            e.Property(x => x.CoversHigh).HasColumnName("covers_high");
+            e.Property(x => x.FromRequest).HasColumnName("from_request");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
+            e.HasIndex(x => new { x.ServerId, x.Tool });
+        });
         modelBuilder.Entity<StandingApprovalRecord>(e => {
             e.ToTable("standing");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.ServerId).HasColumnName("server_id");
             e.Property(x => x.Server).HasColumnName("server").HasMaxLength(32);
-            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(128);
+            e.Property(x => x.Tool).HasColumnName("tool").HasMaxLength(400);
+            e.Property(x => x.GroupId).HasColumnName("group_id");
             e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(300);
             e.Property(x => x.PersonName).HasColumnName("person_name").HasMaxLength(256);
             e.Property(x => x.GrantedBy).HasColumnName("granted_by").HasMaxLength(300);

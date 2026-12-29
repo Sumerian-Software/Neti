@@ -17,6 +17,10 @@ public static class SetToolOverrideHandler {
         if (Unprintable(o.Title) || Unprintable(o.RetiredHint) || (o.Description?.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) ?? false)) {
             return audit.Refuse("Remove control characters from the text.");
         }
+        var operation = (o.OperationArgument ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (operation.Length > 3 || operation.Any(a => a.Length > 64 || a.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.' or '$')))) {
+            return audit.Refuse("Name up to three arguments that hold the operation, separated by commas, for example: method, endpoint.");
+        }
         var tool = await db.Tools.FirstOrDefaultAsync(t => t.ServerId == command.ServerId && t.Name == command.Tool, cancellationToken).ConfigureAwait(false);
         if (tool is null) {
             return audit.Refuse("Neti hasn't seen that tool; list the server's tools first.");
@@ -25,6 +29,7 @@ public static class SetToolOverrideHandler {
         tool.DescriptionOverride = Blank(o.Description);
         tool.ReadOnlyHint = o.ReadOnlyHint;
         tool.DestructiveHint = o.DestructiveHint;
+        tool.OperationArgument = operation.Length == 0 ? null : string.Join(", ", operation);
         tool.RetiredAt = o.Retired ? tool.RetiredAt ?? store.Time.GetUtcNow() : null;
         tool.RetiredHint = o.Retired ? Blank(o.RetiredHint) : null;
         var changes = new[] {
@@ -32,6 +37,7 @@ public static class SetToolOverrideHandler {
             tool.DescriptionOverride is not null ? $"description replaced ({tool.DescriptionOverride.Length} chars)" : null,
             tool.ReadOnlyHint is { } ro ? $"readOnlyHint={ro}" : null,
             tool.DestructiveHint is { } de ? $"destructiveHint={de}" : null,
+            tool.OperationArgument is not null ? $"operation in {tool.OperationArgument}" : null,
             tool.RetiredAt is not null ? $"retired{(tool.RetiredHint is null ? "" : $": {tool.RetiredHint}")}" : null,
         }.OfType<string>().ToList();
         audit.Changed($"{command.ServerName}__{command.Tool}", changes.Count == 0 ? "server's own" : string.Join("; ", changes));

@@ -12,7 +12,7 @@ namespace Neti.Modules.Approvals;
 internal sealed record ApprovalNotice(
     Guid Id, DateTimeOffset RequestedAt, DateTimeOffset ExpiresAt, string? Subject, string? PersonName, string? ClientName, string Server, string Tool,
     RiskLevel Risk, IReadOnlyList<string> Reasons, string ArgumentsJson, Uri ReviewUrl, bool IsTest, string? Tenant = null, Uri? ApproveUrl = null,
-    Uri? DenyUrl = null, string? RequesterReason = null) {
+    Uri? DenyUrl = null, string? RequesterReason = null, string? Operation = null) {
     private const int ShownArguments = 2000;
 
     private static readonly JsonWriterOptions Pretty = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -20,14 +20,14 @@ internal sealed record ApprovalNotice(
     public static ApprovalNotice From(ApprovalRecord r, ApprovalLinks links) => new(
         r.Id, r.RequestedAt, r.ExpiresAt, r.Subject, r.PersonName, r.ClientName, r.Server, r.Tool, r.Risk, r.Reasons, r.ArgumentsJson,
         links.Review(r.Id), IsTest: false, r.Client, links.Decide(r.Id, approve: true), links.Decide(r.Id, approve: false),
-        r.RequesterReason);
+        r.RequesterReason, r.Operation);
 
     public static ApprovalNotice Test(ApprovalActor actor, ApprovalLinks links, DateTimeOffset now) => new(
         Guid.Empty, now, now.AddHours(1), actor.Subject, actor.Name, "Neti test", "example", "delete_users", RiskLevel.High,
         ["Test notification sent from the admin UI; no call is waiting."], """{"users":["alice@example.com","bob@example.com"]}""",
         new Uri(links.Review(Guid.Empty), "."), IsTest: true);
 
-    public string QualifiedTool => $"{Server}__{Tool}";
+    public string QualifiedTool => $"{Server}__{ToolLabels.Label(Tool, Inert(Operation))}";
 
     public string Person => Inert(PersonName) is { Length: > 0 } name
         ? Inert(Subject) is { Length: > 0 } subject && subject != name ? $"{name} ({subject})" : name
@@ -101,6 +101,7 @@ internal sealed record ApprovalNotice(
             w.WriteString("app", Inert(ClientName));
             w.WriteString("server", Server);
             w.WriteString("tool", Tool);
+            w.WriteString("operation", Inert(Operation) is { Length: > 0 } operation ? operation : null);
             w.WriteString("risk", Risk.Label());
             w.WriteStartArray("reasons");
             foreach (var reason in Reasons) {

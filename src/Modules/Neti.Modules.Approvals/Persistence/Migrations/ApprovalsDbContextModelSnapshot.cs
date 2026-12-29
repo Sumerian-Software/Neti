@@ -17,7 +17,7 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218121700_StandingExpiresColumn";
+    public override string LastMigrationId => "20261229162535_ConditionalRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -84,6 +84,11 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("NotifiedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("notified_at");
+
+                b.Property<string>("Operation")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("operation");
 
                 b.Property<string>("PersonName")
                     .HasMaxLength(256)
@@ -248,6 +253,65 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("channels", "approvals");
             });
 
+        modelBuilder.Entity("Neti.Modules.Approvals.ConditionalRuleRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Conditions")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("conditions");
+
+                b.Property<bool>("CoversHigh")
+                    .HasColumnType("boolean")
+                    .HasColumnName("covers_high");
+
+                b.Property<Guid?>("FromRequest")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_request");
+
+                b.Property<string>("Rule")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("rule");
+
+                b.Property<string>("Server")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("server");
+
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("server_id");
+
+                b.Property<string>("Tool")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("tool");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UpdatedBy")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("updated_by");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ServerId", "Tool");
+
+                b.ToTable("conditional_rules", "approvals");
+            });
+
         modelBuilder.Entity("Neti.Modules.Approvals.SettingsRecord", b =>
             {
                 b.Property<int>("Id")
@@ -343,6 +407,10 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(256)")
                     .HasColumnName("granted_by_name");
 
+                b.Property<Guid?>("GroupId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("group_id");
+
                 b.Property<DateTimeOffset?>("LastUsedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_used_at");
@@ -378,8 +446,8 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Tool")
                     .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
                     .HasColumnName("tool");
 
                 b.Property<int>("Uses")

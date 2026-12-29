@@ -34,6 +34,12 @@ public sealed class AccessRules(IWolverineRuntime runtime, TimeProvider time) : 
         };
     }
 
+    /// <summary>The access groups the person is in now.</summary>
+    public async ValueTask<IReadOnlyList<Guid>> GroupsAsync(string? subject, CancellationToken cancellationToken) {
+        var rules = await CurrentAsync(cancellationToken).ConfigureAwait(false);
+        return subject is not null && rules.MemberGroups.TryGetValue(subject, out var held) ? [.. held] : [];
+    }
+
     /// <summary>Whether the tool is offered: retired tools never are; otherwise the admin's choice, or the server's default.</summary>
     public async ValueTask<bool> IsOfferedAsync(Guid serverId, string tool, CancellationToken cancellationToken) {
         var rules = await CurrentAsync(cancellationToken).ConfigureAwait(false);

@@ -234,7 +234,7 @@ public sealed partial class AccessPolicy : IAccessPolicy, IPermissions, IDisposa
 
 internal static class ToolOverrides {
     public static ToolOverride From(ToolRecord t) =>
-        new(t.TitleOverride, t.DescriptionOverride, t.ReadOnlyHint, t.DestructiveHint, t.RetiredAt is not null, t.RetiredHint);
+        new(t.TitleOverride, t.DescriptionOverride, t.ReadOnlyHint, t.DestructiveHint, t.RetiredAt is not null, t.RetiredHint, t.OperationArgument);
 }
 
 internal static class AccessJson {

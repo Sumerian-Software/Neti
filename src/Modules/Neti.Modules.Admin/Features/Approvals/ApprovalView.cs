@@ -57,7 +57,10 @@ internal static class ApprovalView {
 
     public static string Person(ApprovalInfo approval) => approval.PersonName ?? approval.Subject ?? "Unknown person";
 
-    public static string Tool(ApprovalInfo approval) => $"{approval.Server}__{approval.Tool}";
+    public static string Whom(StandingApprovalInfo s) =>
+        s.GroupId is not null ? $"the {s.PersonName} group" : s.Subject is null ? "everyone" : s.PersonName ?? s.Subject;
+
+    public static string Tool(ApprovalInfo approval) => approval.QualifiedTool;
 
     public static Color Color(RiskLevel risk) => risk switch {
         RiskLevel.High => MudBlazor.Color.Error,
@@ -109,6 +112,9 @@ internal static class ApprovalView {
         ToolApprovalRule.Never => "Never ask",
         _ => "Follow the assessment",
     };
+
+    public static string Label(ConditionalRuleInfo rule) =>
+        Label(rule.Rule) + (rule.Rule != ToolApprovalRule.Never ? "" : rule.CoversHigh ? ", even high risk" : ", except high risk");
 
     public static string Label(NotificationKind kind) => kind switch {
         NotificationKind.Smtp => "Email (SMTP)",
@@ -195,7 +201,8 @@ internal static class ApprovalView {
 }
 
 /// <summary>What an approver chose in the decision dialog; the page sends it, after an undo window for denials.</summary>
-public sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null);
+public sealed record ApprovalDecision(ApprovalChoice Choice, string? Comment, ApprovalScope Scope = ApprovalScope.Once, int? StandingDays = null,
+    Guid? GroupId = null, string? GroupName = null);
 
 public enum ApprovalChoice {
     Approve,

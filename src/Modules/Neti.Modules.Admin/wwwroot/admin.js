@@ -85,15 +85,6 @@ window.netiDialogs = {
     }
     document.querySelector(selector)?.focus();
   },
-  showSection(id, tries = 20) {
-    const section = document.getElementById(id);
-    if (section) {
-      section.scrollIntoView({ block: "start" });
-      section.focus({ preventScroll: true });
-    } else if (tries > 0) {
-      setTimeout(() => this.showSection(id, tries - 1), 50);
-    }
-  },
   returnFocus(id, tries = 40) {
     const visible = el => el && el.offsetParent !== null;
     if (document.querySelector(".mud-dialog-container") && tries > 0) {

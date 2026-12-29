@@ -1,3 +1,5 @@
+@inject AccessDirectoryClient Access
+
 <MudDialog>
     <TitleContent>
         <MudText Typo="Typo.h6" HtmlTag="h2">Let @Whom run <code>@Tool</code> without asking?</MudText>
@@ -9,9 +11,21 @@
                 <MudText Typo="Typo.body2">@ApprovalView.Reasons(Approval)</MudText>
             </MudStack>
             <MudText Typo="Typo.body2" Class="mb-3">
-                This call runs now, and every later @Tool call @(Everyone ? "by anyone" : $"by {Whom}") runs without asking, whatever its arguments
+                This call runs now, and every later <code>@Tool</code> call @(Everyone ? "by anyone" : ForGroup ? $"by anyone in {Whom}" : $"by {Whom}") runs without asking, whatever its @(string.IsNullOrEmpty(Approval.Operation) ? "arguments" : "other arguments")
                 and whichever client it's for.
             </MudText>
+            @if (Scope == ApprovalScope.AlwaysForGroup) {
+                @if (_groups is { Count: 0 }) {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">There are no groups yet. <MudLink Href="/admin/access" Typo="Typo.inherit">Add one on Access</MudLink>, then come back.</MudAlert>
+                } else {
+                    <MudSelect T="AccessGroupInfo" @ref="_groupField" @bind-Value="_group" Label="Group" Variant="Variant.Outlined" Class="mb-3" Disabled="_groups is null"
+                               ToStringFunc="@(g => g?.Name ?? "")" Error="@(_groupMissing && _group is null)" ErrorText="Choose a group." HelperText="@GroupNote" AnchorOrigin="Origin.BottomLeft">
+                        @foreach (var group in _groups ?? []) {
+                            <MudSelectItem T="AccessGroupInfo" Value="group">@group.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+            }
             <span class="neti-policy-label" id="standing-length">For how long</span>
             <MudRadioGroup T="int" @bind-Value="_days" aria-labelledby="standing-length">
                 <MudRadio T="int" Value="7" Color="Color.Primary">7 days</MudRadio>
@@ -20,22 +34,23 @@
             </MudRadioGroup>
             <MudTextField @ref="_reasonField" @bind-Value="_reason" Label="Reason (required)" Lines="2" MaxLength="1000" Variant="Variant.Outlined" Class="mt-3"
                           Error="_reasonMissing" ErrorText="Say why this can run without asking; it's recorded with the approval."
-                          HelperText="Recorded with the standing approval and shown under Policy → Standing approvals." />
+                          HelperText="Recorded with the standing approval and shown under Approvals → Standing." />
             <ul class="neti-help mt-3">
                 <li>High-risk calls still ask every time; this covers low and medium ones.</li>
+                <li>So do calls that a rule says always need a second person.</li>
                 <li>Every covered call is recorded in History and the audit log.</li>
-                <li>It can be revoked at any time under Policy → Standing approvals.</li>
+                <li>It can be revoked at any time under Approvals → Standing.</li>
             </ul>
         </div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConfirmAsync">@(_days == 0 ? "Allow until revoked" : $"Allow for {_days} days")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConfirmAsync" Disabled="@(ForGroup && _groups is not { Count: > 0 })">@(_days == 0 ? "Allow until revoked" : $"Allow for {_days} days")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
-    public sealed record Grant(int? Days, string Reason);
+    public sealed record Grant(int? Days, string Reason, AccessGroupInfo? Group);
 
     [CascadingParameter]
     private IMudDialogInstance Dialog { get; set; } = default!;
@@ -43,8 +58,18 @@
     [Parameter, EditorRequired]
     public ApprovalInfo Approval { get; set; } = default!;
 
-    [Parameter]
-    public bool Everyone { get; set; }
+    [Parameter, EditorRequired]
+    public ApprovalScope Scope { get; set; }
+
+    private bool Everyone => Scope == ApprovalScope.AlwaysForEveryone;
+
+    private bool ForGroup => Scope == ApprovalScope.AlwaysForGroup;
+
+    private IReadOnlyList<AccessGroupInfo>? _groups;
+    private IReadOnlyList<PersonInfo> _people = [];
+    private AccessGroupInfo? _group;
+    private MudSelect<AccessGroupInfo>? _groupField;
+    private bool _groupMissing;
 
     private ElementReference _content;
     private MudTextField<string?>? _reasonField;
@@ -54,7 +79,28 @@
 
     private string Tool => ApprovalView.Tool(Approval);
 
-    private string Whom => Everyone ? "everyone" : ApprovalView.Person(Approval);
+    private string Whom => Everyone ? "everyone" : !ForGroup ? ApprovalView.Person(Approval) : _group is null ? "a group" : $"the {_group.Name} group";
+
+    private bool RequesterIn(AccessGroupInfo group) => _people.Any(p => p.Subject == Approval.Subject && p.GroupIds.Contains(group.Id));
+
+    private string GroupNote {
+        get {
+            if (_group is not { } group) {
+                return "Whoever is in the group when they make the call is covered.";
+            }
+            var count = _people.Count(p => p.GroupIds.Contains(group.Id));
+            return $"{(count == 1 ? "1 person" : $"{count} people")} now, and anyone who joins later."
+                + (RequesterIn(group) ? "" : $" {ApprovalView.Person(Approval)} isn't in it, so their next call still asks.");
+        }
+    }
+
+    protected override async Task OnInitializedAsync() {
+        if (!ForGroup) {
+            return;
+        }
+        _people = await Access.ListPeopleAsync(CancellationToken.None);
+        _groups = [.. (await Access.ListGroupsAsync(CancellationToken.None)).OrderBy(g => !RequesterIn(g)).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase)];
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (firstRender) {
@@ -66,6 +112,13 @@
     }
 
     private async Task ConfirmAsync() {
+        _groupMissing = ForGroup && _group is null;
+        if (_groupMissing) {
+            if (_groupField is not null) {
+                await _groupField.FocusAsync();
+            }
+            return;
+        }
         if (string.IsNullOrWhiteSpace(_reason)) {
             _reasonMissing = true;
             if (_reasonField is not null) {
@@ -73,6 +126,6 @@
             }
             return;
         }
-        Dialog.Close(DialogResult.Ok(new Grant(_days == 0 ? null : _days, _reason.Trim())));
+        Dialog.Close(DialogResult.Ok(new Grant(_days == 0 ? null : _days, _reason.Trim(), _group)));
     }
 }

@@ -44,7 +44,9 @@ A call's level is the highest level any check below gives it.
 **The tool's hints.** MCP tools can mark themselves destructive or read-only. An administrator can override either hint for a tool on the server's access page (see [MCP servers](servers.md)), and the override wins.
 
 - A destructive tool is High risk. Because high-risk calls can only be approved once, a destructive tool can never be covered by a standing approval.
-- A read-only hint is ignored, and the call is at least Medium, when something contradicts it: the tool's name says it deletes or removes something, it is also marked destructive, it runs a script that changes things, or its name says it works in bulk while the call targets everything or many items.
+- A read-only hint is ignored, and the call is at least Medium, when something contradicts it: the tool's name says it deletes or removes something, it is also marked destructive, its name says it runs scripts or commands, a script in the arguments changes things, or its name says it works in bulk while the call targets everything or many items.
+
+A [general-purpose tool](#general-purpose-tools) is assessed by the operation it runs instead of its own name and hints.
 
 **The tool's name.** Neti splits the name into words (`delete_users`, `deleteUsers` and `delete-users` all work):
 
@@ -52,7 +54,10 @@ A call's level is the highest level any check below gives it.
 |---|---|---|
 | delete, remove, purge, wipe, destroy, drop, erase, reset, disable, terminate, uninstall, revoke, deprovision, offboard | Medium | the tool is marked read-only |
 | bulk, mass, batch, all | Medium | the tool is marked read-only |
-| run_script, runscript, execute_script, run_command, invoke_command, run_powershell, shell, exec | Medium | |
+| shell, webshell, powershell or exec; or run, exec, execute or invoke together with script, command, code, powershell, bash, cmd or sql | Medium | |
+| execute, on its own | Medium | the tool is marked read-only |
+
+Only whole words count, so `get_executive_report` isn't taken for a tool that runs scripts.
 
 **How many items the call names.** Neti looks for the largest list in the arguments: an array, a comma, semicolon or line-separated list, or a run of identifiers such as email addresses, GUIDs, IP addresses, host names or IDs mixing letters and digits. The count is compared with the two bulk thresholds in the policy:
 
@@ -77,9 +82,35 @@ A call "changes things" when the tool isn't read-only and its name says it delet
 | runs encoded commands (`-EncodedCommand`, or Base64 decoded and executed) | Medium, or High in a loop or on remote machines |
 | is too large to assess (more than 256 KB of script text in one call) | High |
 
+### General-purpose tools
+
+Some tools run many different operations: CIPP's `ExecTool` runs whichever CIPP tool its `name` argument names, and an API tool sends whatever `method` and `endpoint` it's given. The tool's own name and hints say little about such a call, so tell Neti which arguments name the operation. Open the server's access page, choose the tool's edit button and fill in **Arguments that name the operation**, up to three, separated by commas:
+
+| Tool | Arguments |
+|---|---|
+| CIPP `ExecTool` | `name` |
+| An API tool such as `api_invoke` | `method, endpoint` |
+
+A server can declare them itself in the tool's `_meta`, as `io.neti/operationArgument`. What an administrator enters wins. Until one of them says so, Neti assesses the tool like any other.
+
+Neti then assesses the operation:
+
+| The operation | Risk |
+|---|---|
+| starts by saying it reads, such as `ListMessageTrace`, `get_ticket` or `users.list`, or is an HTTP `GET`, `HEAD` or `OPTIONS` | Low |
+| is an HTTP `DELETE`, or its name says it deletes something | Medium, or High when the tool is marked destructive |
+| is an HTTP `POST`, `PUT` or `PATCH` | Medium |
+| isn't recognised as a lookup, such as `ExecSendPush` | Medium, even when the tool is marked read-only |
+| has a name suggesting passwords, keys, tokens or other secrets, such as `ExecGetLocalAdminPassword` | at least Medium, even for a lookup |
+| can't be told, because an argument is missing, isn't text, is too long, or appears twice in different letter case | at least Medium; High when the tool is marked destructive |
+
+The number of items, "everything" and scripts in the arguments, and a level the server declares, still raise the risk as for any tool.
+
+The operation is shown after the tool's name, as in `cipp__ExecTool → ListMessageTrace`, in prompts, requests, History, notifications and the audit log. Anything after `?` or `#` in a path or URL is left out, since it can carry secrets; the full arguments are in the request. A [tool rule](#tool-rules) can cover one operation or the whole tool.
+
 ### Reasons
 
-Each check adds a reason in plain words, for example `the tool's name says it will delete`, `it names 120 items in "userIds"`, `its script runs "Remove-Mailbox" in a loop` or `the server marks this tool as destructive`. A tool rule that requires approval adds `an administrator requires approval for this tool`. The requester, approvers and notifications all see the same reasons.
+Each check adds a reason in plain words, for example `the tool's name says it will delete`, `it names 120 items in "userIds"`, `its script runs "Remove-Mailbox" in a loop` or `the server marks this tool as destructive`. A tool rule that asks the requester adds `an administrator requires approval for this tool`, or for a rule with conditions `an administrator's rule requires approval for calls like this`. One that needs a second person says `requires a second person` instead of `requires approval`. The requester, approvers and notifications all see the same reasons.
 
 ## Who agrees
 
@@ -97,7 +128,7 @@ By default Medium risk is confirmed by the requester and High risk needs a secon
 
 ### Tool rules
 
-A tool rule replaces the assessment for one tool on one server, whatever its arguments. Add them under **Approvals → Policy → Tool rules**. You can pick a tool the server lists, or type the name of one it doesn't list yet (without the server prefix).
+A tool rule replaces the assessment for a tool on one server, for every call or only for calls that match its conditions. Add them under **Approvals → Rules**. You can pick a tool the server lists, or type the name of one it doesn't list yet (without the server prefix).
 
 | Rule | Effect |
 |---|---|
@@ -107,6 +138,29 @@ A tool rule replaces the assessment for one tool on one server, whatever its arg
 | Always need a second person | Every call waits until someone else approves it, whatever the requester's permissions. |
 
 Use "Always need a second person" for tools you never want run on one person's say-so, and "Never ask" sparingly, for tools whose names or arguments mislead the assessment.
+
+**Conditions.** A rule can cover only some of a tool's calls. A call has to match every condition you fill in:
+
+| Condition | Matches |
+|---|---|
+| Operation | What a [general-purpose tool](#general-purpose-tools) runs, such as `ListMessageTrace` or `POST /users`. |
+| People and groups | Calls made by one of the people, or by anyone in one of the groups when they make the call. |
+| Arguments | The argument is the value, or one of several. For one inside another argument, put a dot between the names, such as `body.action`. Lists, and arguments whose names look like secrets or contain a dot, can't be compared. |
+
+A rule with conditions beats the rule for the whole tool, so a tool can always need a second person except in one known case. If several match, the strictest applies. If none match, the tool's own rule or the assessment decides.
+
+- **Arguments a rule doesn't check can be anything.** A "Never ask" rule on `action` still applies when the call names a thousand devices instead of one, unless that makes it High risk.
+- **High risk.** A "Never ask" rule with conditions leaves out High-risk calls unless you tick **Cover high-risk calls too**. A "Never ask" rule for the whole tool always covers them.
+- **Unclear calls.** A "Never ask" rule needs an exact match, including letter case and type, and never applies when Neti can't tell which operation a general-purpose tool runs. A rule that asks also applies to calls that come close: a value in other letter case or in a list, an argument given twice, or an operation Neti can't tell. If only a close match says to ask the requester, the policy can still ask for a second person.
+- **Standing approvals** don't cover calls that a rule says always need a second person. They still cover Low and Medium-risk calls when the rule asks the requester; revoke them if it should always ask.
+
+**From a request.** **Create a rule from this request…** on a request, waiting or decided, fills in the server, tool and operation, and offers its person and arguments as conditions. Values Neti hid or redacted aren't offered. Creating a rule doesn't decide the request, and the request then links to the rule.
+
+**Before you save**, **What it covers** shows the calls the rule applies to, the arguments it doesn't or can't check, the tool's other rules, and the requests from the last 30 days it would have covered.
+
+**A "Never ask" rule that covers High-risk calls**, including one for the whole tool, asks you to confirm and needs a [recent sign-in](#policy-settings), like lowering the policy.
+
+**Revoke all access** also takes the person out of every "Never ask" rule that names them, and removes the rule if it named nobody else.
 
 ## Policy settings
 
@@ -178,11 +232,14 @@ For a call that needs a second person, the same link shows the request's status 
 
 ## Approving someone else's call
 
-Approvers work on **Approvals → Pending**, which has three lists:
+The **Approvals** tab of the Approvals page has four lists, each with the number in it:
 
-- **Waiting for an approver**: requests you can decide. Your own requests appear here but you can't decide them.
-- **Approved, not run yet**: approvals waiting to be used. You can revoke one.
-- **Waiting for the requester**: requests their requester confirms in their AI client. Shown for information; nobody else decides them.
+- **Needs approver**: requests you can decide. Your own requests appear here but you can't decide them.
+- **Needs requester**: requests their requester confirms in their AI client. Shown for information; nobody else decides them.
+- **Approved**: approvals waiting to be used. You can revoke one.
+- **Standing**: [standing approvals](#standing-approvals), which let a tool run without asking.
+
+Requests that ran, were denied or withdrawn, expired, or were only monitored are in the **History** tab.
 
 Open a request to see who made it, from which AI client, the client tenant it acts on when Neti can tell, the risk and reasons, the requester's own reason if they gave one, and the full arguments. Values under secret-looking keys (password, passphrase, secret, token, API key, private key, credential, connection string) are shown as `[hidden by Neti]`; the approval still covers the original values.
 
@@ -191,11 +248,12 @@ Open a request to see who made it, from which AI client, the client tenant it ac
 | Choice | Effect | Needs |
 |---|---|---|
 | **Approve once** | This call, with exactly these arguments, can run once within the use window. High-risk calls ask you to confirm first, showing the risk and what it runs. | Approvals: Approve or deny |
-| **Allow \<person\> without asking...** | Approves this call and creates a [standing approval](#standing-approvals) for this tool on this server for this person. | Approvals: Approve or deny |
-| **Allow everyone without asking...** | Approves this call and creates a standing approval for this tool on this server for everyone. | Approvals: Manage approvals |
+| **Allow \<person\> without asking...** | Approves this call and creates a [standing approval](#standing-approvals) for this tool, or this operation of a general-purpose tool, on this server for this person. | Approvals: Approve or deny |
+| **Allow a group without asking...** | Approves this call and creates a standing approval, of the same reach, for everyone in an [access group](access.md) you choose. | Approvals: Manage approvals |
+| **Allow everyone without asking...** | Approves this call and creates a standing approval for this tool, or this operation of a general-purpose tool, on this server for everyone. | Approvals: Manage approvals |
 | **Deny** | The call won't run. A reason is required; the requester and their AI are shown it. | Approvals: Approve or deny |
 
-The two "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They are refused for High-risk calls: a high-risk call can only be approved once.
+The "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They aren't offered for High-risk calls, for calls that a rule says always need a second person, or when Neti can't tell which operation a general-purpose tool runs: those can only be approved once.
 
 Nobody can decide their own request, whatever their permissions. An attempt is refused and audited with outcome Denied.
 
@@ -203,9 +261,9 @@ After a denial, exactly the same call by the same person is refused straight awa
 
 **Undo.** Right after denying, the admin shows **Undo** for 10 seconds; after that Neti refuses to undo the denial. Undoing puts the request back to waiting for a decision (audited as `approval.reopened`). Only the approver who denied it can undo it.
 
-**Several at once.** Select requests in the Waiting list and choose **Approve** or **Deny**. Approving several approves each once and leaves out High-risk requests, which must be opened and approved one by one. Denying several needs one reason for all of them.
+**Several at once.** Select requests under **Needs approver** and choose **Approve** or **Deny**. Approving several approves each once and leaves out High-risk requests, which must be opened and approved one by one. Denying several needs one reason for all of them.
 
-**Revoking.** An approval that hasn't been used can be revoked from its request or from the Approved list, with an optional reason. The call can then no longer run; running it again needs a new approval.
+**Revoking.** An approval that hasn't been used can be revoked from its request or from the **Approved** list, with an optional reason. The call can then no longer run; running it again needs a new approval.
 
 ### Approve and Deny links in notifications
 
@@ -219,15 +277,20 @@ If the call was still held when the approval came in, it runs at once without a 
 
 ## Standing approvals
 
-A standing approval lets a tool on a server run without asking, for one person or for everyone, whatever its arguments and whichever client it's for. They are created only from a request, through **Allow ... without asking**, and they:
+A standing approval lets a tool on a server run without asking, for one person, for an access group or for everyone, whatever its arguments and whichever client it's for. They are created only from a request, through **Allow ... without asking**, and they:
 
 - cover Low and Medium-risk calls only; High-risk calls still ask every time;
+- don't cover calls that a [tool rule](#tool-rules) says always need a second person;
 - last 7 days, 30 days, or until revoked;
 - record every call they cover in History (marked "Ran · standing approval", filterable with **Covered by a standing approval**) and in the audit trail as `approval.standing.used`.
 
-When both exist, a standing approval for the person is used before one for everyone.
+For a [general-purpose tool](#general-purpose-tools), a standing approval covers only the operation in the request, whatever the other arguments. One granted before Neti knew the tool's operations covers all of them, including those that read secrets or delete. After you say which arguments name a tool's operation, review its standing approvals and revoke any shown without an operation.
 
-**Listing and revoking.** **Approvals → Policy → Standing approvals** lists each one: the tool, who it's for, who granted it, when and why, when it ends, when it was last used and how many calls it has covered. **Revoke** ends it on every node; calls already run stay in History. Revoking one for a person needs **Approvals: Approve or deny**; revoking one for everyone needs **Approvals: Manage approvals**.
+A standing approval for a group covers whoever is in the group when they make the call, by the same membership that decides which servers they can use. Someone who joins later is covered, and someone who leaves is asked again. If the group is deleted, the approval covers nobody. **Revoke all access** doesn't end group approvals; take the person out of the group.
+
+When several exist, one for the person is used first, then one for a group, then one for everyone.
+
+**Listing and revoking.** **Approvals → Standing** lists each one: the tool, who it's for, who granted it, when and why, when it ends, when it was last used and how many calls it has covered. **Revoke** ends it on every node; calls already run stay in History. Revoking one for a person needs **Approvals: Approve or deny**; revoking one for a group or everyone needs **Approvals: Manage approvals**.
 
 The Hardened level in [security.md](security.md) suggests avoiding standing approvals on sensitive servers.
 
@@ -295,7 +358,7 @@ Each notice is POSTed as JSON:
   "person": { "subject": "...", "name": "..." },
   "client": "<client tenant, when known>",
   "app": "<AI client name>",
-  "server": "...", "tool": "...",
+  "server": "...", "tool": "...", "operation": "...",
   "risk": "High",
   "reasons": ["..."],
   "requesterReason": "...",
@@ -358,7 +421,7 @@ Both are read at startup. [security.md](security.md) recommends leaving the firs
 | `approvals.read` | Approvals: See approvals | See requests, decisions, the policy and notification channels, without call arguments. |
 | `approvals.arguments` | Approvals: See call arguments | See the arguments of held calls without deciding them. |
 | `approvals.decide` | Approvals: Approve or deny | Approve, deny and revoke other people's requests (seeing their arguments), allow a tool for one person, and revoke standing approvals for one person. |
-| `approvals.manage` | Approvals: Manage approvals | Change the policy, tool rules and notification channels, allow a tool for everyone, and revoke standing approvals for everyone. |
+| `approvals.manage` | Approvals: Manage approvals | Change the policy, tool rules and notification channels, allow a tool for a group or everyone, and revoke those standing approvals. |
 | `approvals.confirm.own` | Approvals: Confirm own high-risk calls | Confirm their own calls that would otherwise wait for a second person. It doesn't open the admin interface. |
 
 See [Access](access.md) for roles. Ending a person's approvals when they leave is part of **Revoke all access**; see [Offboarding](security.md#offboarding-and-lost-devices).
@@ -385,7 +448,7 @@ See [Access](access.md) for roles. Ending a person's approvals when they leave i
 | `approval.standing.revoked` | A standing approval was revoked. |
 | `approval.person_revoked` | A person's requests, approvals and standing approvals were ended by Revoke all access. |
 | `approval.settings.changed` | The policy changed; the reason shows before and after. |
-| `approval.rule.changed` | A tool rule was set or removed. |
+| `approval.rule.changed` | A tool rule was set or removed, with its conditions and the request it came from. |
 | `approval.channel.created`, `approval.channel.changed`, `approval.channel.deleted` | A notification channel was added, changed or removed. Secret and URL changes are noted, never their values. |
 | `approval.channel.tested` | A test notice was sent. |
 | `approval.notification.sent` | A notice was delivered, or an attempt failed. |

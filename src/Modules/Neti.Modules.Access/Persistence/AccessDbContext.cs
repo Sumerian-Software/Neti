@@ -152,6 +152,8 @@ internal sealed class ToolRecord {
 
     public bool? DestructiveHint { get; set; }
 
+    public string? OperationArgument { get; set; }
+
     public DateTimeOffset? RetiredAt { get; set; }
 
     public string? RetiredHint { get; set; }
@@ -284,6 +286,7 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             e.Property(x => x.DescriptionOverride).HasColumnName("description_override").HasMaxLength(4000);
             e.Property(x => x.ReadOnlyHint).HasColumnName("read_only_hint");
             e.Property(x => x.DestructiveHint).HasColumnName("destructive_hint");
+            e.Property(x => x.OperationArgument).HasColumnName("operation_argument").HasMaxLength(200);
             e.Property(x => x.RetiredAt).HasColumnName("retired_at");
             e.Property(x => x.RetiredHint).HasColumnName("retired_hint").HasMaxLength(500);
         });

@@ -79,7 +79,7 @@ internal static class ConfirmPage {
         }
         return ServerPages.Render<ConfirmToolCallPage>(http, new Dictionary<string, object?> {
             [nameof(ConfirmToolCallPage.Server)] = approval.Server,
-            [nameof(ConfirmToolCallPage.Tool)] = approval.Tool,
+            [nameof(ConfirmToolCallPage.Tool)] = ToolLabels.Label(approval.Tool, approval.Operation),
             [nameof(ConfirmToolCallPage.Reasons)] = Capitalize(string.Join("; ", approval.Reasons)),
             [nameof(ConfirmToolCallPage.Client)] = approval.Client,
             [nameof(ConfirmToolCallPage.ClientName)] = approval.ClientName,
@@ -121,13 +121,13 @@ internal static class ConfirmPage {
         }
         var approval = (await bus.InvokeAsync<ApprovalDetail>(new GetApproval(id), http.RequestAborted).ConfigureAwait(false)).Approval;
         return ServerPages.Message(http, confirm ? "Confirmed" : "Cancelled", confirm
-            ? $"Go back to your AI and say \"Run the same {(approval is null ? "" : $"{approval.Server}__{approval.Tool} ")}call again\"{(approval is null ? "" : $" before {Utc(approval.ExpiresAt)}")}. "
+            ? $"Go back to your AI and say \"Run the same {(approval is null ? "" : $"{approval.QualifiedTool} ")}call again\"{(approval is null ? "" : $" before {Utc(approval.ExpiresAt)}")}. "
                 + "It runs once, with exactly those arguments. You can close this page."
             : "The call won't run.", StatusCodes.Status200OK);
     }
 
     private static IResult Status(HttpContext http, ApprovalInfo approval, bool notified, Uri review) {
-        var tool = $"{approval.Server}__{approval.Tool}";
+        var tool = approval.QualifiedTool;
         var decider = approval.DecidedByName ?? approval.DecidedBy ?? "an approver";
         var waiting = approval.State == ApprovalState.Pending && approval.ExpiresAt > DateTimeOffset.UtcNow;
         var (title, line) = approval.State switch {

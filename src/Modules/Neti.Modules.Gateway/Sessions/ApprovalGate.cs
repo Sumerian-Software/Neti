@@ -18,6 +18,7 @@ internal static class ApprovalGate {
     private static readonly TimeSpan ProgressEvery = TimeSpan.FromSeconds(15);
     private static readonly string[] RiskKeys = ["io.neti/risk", "risk", "impact", "riskLevel"];
     private static readonly string[] ClientKeys = ["io.neti/clientArgument", "clientArgument", "tenantArgument"];
+    private static readonly string[] OperationKeys = ["io.neti/operationArgument", "operationArgument"];
     private const int SummaryLength = 300;
     private const int UntrackedHoldSeconds = 45;
 
@@ -25,12 +26,16 @@ internal static class ApprovalGate {
     public static async Task<CallToolResult?> CheckAsync(
         ApprovalsClient approvals, ApprovalWaiters waiters, AccessRules policy, McpServerInfo info, Backend backend, CallToolRequestParams forwarded,
         CallToolRequestParams request, ClaimsPrincipal? user, string? clientName, McpServer client, CancellationToken cancellationToken) {
-        var requested = request.Name;
         var subject = user?.FindFirst(NetiClaims.Subject)?.Value;
         var hints = await HintsAsync(policy, info, backend, forwarded.Name, cancellationToken).ConfigureAwait(false);
+        var groups = await policy.GroupsAsync(subject, cancellationToken).ConfigureAwait(false);
         var arguments = JsonSerializer.Serialize(forwarded.Arguments ?? new Dictionary<string, JsonElement>());
         var check = await approvals.CheckAsync(new CheckToolCall(info.Id, info.Name, forwarded.Name, subject, user?.FindFirst(NetiClaims.Name)?.Value,
-            clientName, hints, arguments, CanAskReason: CanAskForm(client)), cancellationToken).ConfigureAwait(false);
+            clientName, hints, arguments, CanAskReason: CanAskForm(client), GroupIds: groups), cancellationToken).ConfigureAwait(false);
+        var requested = ToolLabels.Label(request.Name, check.Operation);
+        if (check.Operation is not null) {
+            ToolCallAudit.Target(requested);
+        }
         var why = check.Reasons.Count > 0 ? string.Join("; ", check.Reasons) : "it could have wide impact";
         switch (check.Verdict) {
             case ToolCallVerdict.Run:
@@ -39,10 +44,10 @@ internal static class ApprovalGate {
                 }
                 return null;
             case ToolCallVerdict.Confirm when check.ApprovalId is { } id && subject is not null:
-                return await ConfirmAsync(approvals, client, request, id, subject, check.Risk, why, Summary(arguments), check.Link!, cancellationToken).ConfigureAwait(false);
+                return await ConfirmAsync(approvals, client, request, requested, id, subject, check.Risk, why, Summary(arguments), check.Link!, cancellationToken).ConfigureAwait(false);
             case ToolCallVerdict.AwaitApproval when check.ApprovalId is { } id:
                 if (subject is not null) {
-                    await AskReasonAsync(approvals, request, check.AskReason, id, subject, why).ConfigureAwait(false);
+                    await AskReasonAsync(approvals, request, requested, check.AskReason, id, subject, why).ConfigureAwait(false);
                 }
                 return await AwaitAsync(approvals, waiters, client, id, requested, why, check, request.ProgressToken, cancellationToken).ConfigureAwait(false);
             default:
@@ -53,9 +58,8 @@ internal static class ApprovalGate {
     }
 
     private static async Task<CallToolResult?> ConfirmAsync(
-        ApprovalsClient approvals, McpServer client, CallToolRequestParams request, Guid id, string subject, RiskLevel risk, string why, string summary, string link,
+        ApprovalsClient approvals, McpServer client, CallToolRequestParams request, string requested, Guid id, string subject, RiskLevel risk, string why, string summary, string link,
         CancellationToken ct) {
-        var requested = request.Name;
         var warning = risk == RiskLevel.High ? "High risk. " : "";
         if (CanAskForm(client)) {
             var question = $"confirm-{id:N}";
@@ -120,14 +124,14 @@ internal static class ApprovalGate {
     }
 
     private static async Task AskReasonAsync(
-        ApprovalsClient approvals, CallToolRequestParams request, bool ask, Guid id, string subject, string why) {
+        ApprovalsClient approvals, CallToolRequestParams request, string requested, bool ask, Guid id, string subject, string why) {
         var question = $"reason-{id:N}";
         if (Answer(request, question) is not { } answer) {
             if (!ask) {
                 return;
             }
             throw Ask(question, new ElicitRequestParams {
-                Message = $"\"{request.Name}\" needs an approver's OK because {why}. Tell them why you need it, if you like; they see it with the request.",
+                Message = $"\"{requested}\" needs an approver's OK because {why}. Tell them why you need it, if you like; they see it with the request.",
                 RequestedSchema = new ElicitRequestParams.RequestSchema {
                     Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition> {
                         ["reason"] = new ElicitRequestParams.StringSchema {
@@ -217,7 +221,8 @@ internal static class ApprovalGate {
             changed.DestructiveHint ?? definition?.Annotations?.DestructiveHint,
             definition?.Annotations?.OpenWorldHint,
             MetaText(definition, RiskKeys),
-            MetaText(definition, ClientKeys));
+            MetaText(definition, ClientKeys),
+            changed.OperationArgument ?? MetaText(definition, OperationKeys));
     }
 
     private static string? MetaText(Tool? definition, string[] keys) {

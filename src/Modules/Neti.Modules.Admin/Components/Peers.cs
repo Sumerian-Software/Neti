@@ -154,6 +154,9 @@ internal sealed class ApprovalsClient(IWolverineRuntime runtime) : PeerClient(ru
     public async ValueTask<ApprovalSettings> SettingsAsync(CancellationToken cancellationToken) =>
         await AskAsync<ApprovalSettings>(new GetApprovalSettings(), cancellationToken).ConfigureAwait(false);
 
+    public async ValueTask<ConditionalRulePreview> PreviewAsync(PreviewConditionalRule query, CancellationToken cancellationToken) =>
+        await AskAsync<ConditionalRulePreview>(query, cancellationToken).ConfigureAwait(false);
+
     public async ValueTask<IReadOnlyList<NotificationChannelInfo>> ChannelsAsync(CancellationToken cancellationToken) =>
         (await AskAsync<NotificationChannels>(new ListNotificationChannels(), cancellationToken).ConfigureAwait(false)).Items;
 }

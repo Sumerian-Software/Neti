@@ -17,7 +17,7 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228194847_PeopleImports";
+    public override string LastMigrationId => "20261229155114_ToolOperationArgument";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -371,6 +371,11 @@ partial class AccessDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("FirstSeenAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("first_seen_at");
+
+                b.Property<string>("OperationArgument")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("operation_argument");
 
                 b.Property<bool?>("ReadOnlyHint")
                     .HasColumnType("boolean")

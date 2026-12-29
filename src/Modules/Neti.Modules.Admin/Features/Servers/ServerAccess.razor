@@ -635,7 +635,8 @@
         if (destructive is { } de && readOnly != true) {
             parts.Add(de ? "destructive" : "not destructive");
         }
-        return parts.Count == 0 ? "" : string.Join(" · ", parts) + (change.ReadOnlyHint is null && change.DestructiveHint is null ? " (the server's hints)" : "");
+        var hints = parts.Count == 0 ? "" : string.Join(" · ", parts) + (change.ReadOnlyHint is null && change.DestructiveHint is null ? " (the server's hints)" : "");
+        return change.OperationArgument is not { } operation ? hints : $"{hints}{(hints.Length == 0 ? "" : " · ")}operation in {operation}";
     }
 
     private static string Names(IReadOnlyList<string> names) => names.Count <= 4 ? string.Join(", ", names) : $"{string.Join(", ", names.Take(3))} and {names.Count - 3} more";
@@ -716,7 +717,7 @@
             list.Add($"{retiring} {(retiring == 1 ? "tool" : "tools")} retired");
         }
         if (_pending.Where(p => !p.Value.Retired).Select(p => p.Key).ToList() is { Count: > 0 } edited) {
-            list.Add($"what clients see changed: {Names(edited)}");
+            list.Add($"tools edited: {Names(edited)}");
         }
         if (list.Count == 0) {
             list.Add("which tools keep your choice");
@@ -864,12 +865,12 @@
             foreach (var (tool, change) in _pending.ToList()) {
                 var result = await Bus.InvokeAsync<AccessResult>(new SetToolOverride(server.Id, server.Name, tool, change, who));
                 if (!result.Succeeded) {
-                    Failed(saved, $"what clients see of {tool}", result.Error);
+                    Failed(saved, $"the edit to {tool}", result.Error);
                     return;
                 }
                 _pending.Remove(tool);
                 _tools = [.. _tools!.Select(t => t.Name == tool ? t with { Override = change } : t)];
-                saved.Add($"what clients see of {tool}");
+                saved.Add($"the edit to {tool}");
             }
             Snackbar.Add($"Saved access and tools for {server.Name}. Clients' tool lists update within seconds.", Severity.Success);
             await LoadAsync();

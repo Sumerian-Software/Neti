@@ -20,6 +20,7 @@ public static class ApprovalQueryHandler {
                     .Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
                 rows = rows.Where(a => EF.Functions.ILike(a.Subject!, text, "\\") || EF.Functions.ILike(a.PersonName!, text, "\\")
                     || EF.Functions.ILike(a.Client!, text, "\\") || EF.Functions.ILike(a.Server, text, "\\") || EF.Functions.ILike(a.Tool, text, "\\")
+                    || EF.Functions.ILike(a.Operation!, text, "\\")
                     || EF.Functions.ILike(a.DecidedByName!, text, "\\"));
             }
             if (query.StandingOnly) {
@@ -72,8 +73,10 @@ public static class ApprovalQueryHandler {
         await using (db.ConfigureAwait(false)) {
             var s = await db.Settings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, cancellationToken).ConfigureAwait(false) ?? new SettingsRecord();
             var rules = await db.ToolRules.AsNoTracking().OrderBy(r => r.Server).ThenBy(r => r.Tool).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var conditional = await db.ConditionalRules.AsNoTracking().OrderBy(r => r.Server).ThenBy(r => r.Tool).ThenBy(r => r.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
             return new ApprovalSettings(s.Mode, s.MediumTier, s.HighTier, s.BulkMedium, s.BulkHigh, s.HoldSeconds, s.ValidHours,
-                [.. rules.Select(r => new ToolRuleInfo(r.ServerId, r.Server, r.Tool, r.Rule))], s.ChangedAt, s.ChangedBy, s.UseHours);
+                [.. rules.Select(r => new ToolRuleInfo(r.ServerId, r.Server, r.Tool, r.Rule, r.UpdatedAt, r.UpdatedBy))], s.ChangedAt, s.ChangedBy, s.UseHours,
+                [.. conditional.Select(Info)]);
         }
     }
 
@@ -88,13 +91,17 @@ public static class ApprovalQueryHandler {
                 .ConfigureAwait(false);
             return new StandingApprovals([.. rows.Select(s => new StandingApprovalInfo(
                 s.Id, s.ServerId, s.Server, s.Tool, s.Subject, s.PersonName, s.GrantedBy, s.GrantedByName, s.GrantedAt, s.FromRequest, s.Comment, s.LastUsedAt, s.Uses,
-                s.ExpiresAt))]);
+                s.ExpiresAt, s.GroupId))]);
         }
     }
 
+    internal static ConditionalRuleInfo Info(ConditionalRuleRecord r) => new(
+        r.Id, r.ServerId, r.Server, r.Tool, r.Rule, r.Parsed, r.CoversHigh, r.FromRequest, r.UpdatedAt, r.UpdatedBy);
+
     internal static ApprovalInfo Info(ApprovalRecord a) => new(
         a.Id, a.RequestedAt, a.Subject, a.PersonName, a.ClientName, a.ServerId, a.Server, a.Tool, a.ArgumentsJson, a.Risk, a.Tier, a.Reasons, a.State,
-        a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason, a.StandingId);
+        a.ExpiresAt, a.DecidedBy, a.DecidedByName, a.DecidedAt, a.Comment, a.Client, a.RevokedByName, a.RevokedAt, a.RevokeComment, a.RequesterReason, a.StandingId,
+        a.Operation);
 }
 
 /// <summary>Counts what a person could still run through approvals.</summary>
@@ -109,7 +116,9 @@ public static class CountPersonApprovalsHandler {
             .Where(a => a.Subject == query.Subject && a.ExpiresAt > now && (a.State == ApprovalState.Pending || a.State == ApprovalState.Approved))
             .GroupBy(a => a.State).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);
         var standing = await db.Standing.AsNoTracking()
-            .CountAsync(s => s.Subject == query.Subject && s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now), cancellationToken).ConfigureAwait(false);
-        return new(open.FirstOrDefault(o => o.Key == ApprovalState.Pending)?.Count ?? 0, open.FirstOrDefault(o => o.Key == ApprovalState.Approved)?.Count ?? 0, standing);
+            .CountAsync(s => s.Subject == query.Subject && s.GroupId == null && s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now), cancellationToken).ConfigureAwait(false);
+        var rules = (await db.ConditionalRules.AsNoTracking().Where(r => r.Rule == ToolApprovalRule.Never).ToListAsync(cancellationToken).ConfigureAwait(false))
+            .Count(r => r.Parsed.People.Any(p => p.Id == query.Subject));
+        return new(open.FirstOrDefault(o => o.Key == ApprovalState.Pending)?.Count ?? 0, open.FirstOrDefault(o => o.Key == ApprovalState.Approved)?.Count ?? 0, standing, rules);
     }
 }

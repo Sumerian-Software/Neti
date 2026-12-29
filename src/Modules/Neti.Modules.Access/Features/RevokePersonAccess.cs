@@ -40,8 +40,8 @@ public static class RevokePersonAccessHandler {
             parts.Add(await RunAsync("approvals", async () => {
                 var result = await bus.InvokeAsync<PersonApprovalsRevoked>(
                     new RevokePersonApprovals(command.Subject, new ApprovalActor(command.Actor.Subject, command.Actor.Name)), cancellationToken).ConfigureAwait(false);
-                return (result.Requests + result.Standing == 0 ? "none to end"
-                    : $"{Count(result.Requests, "request")} ended, {Count(result.Standing, "standing approval")} revoked", []);
+                return (result.Requests + result.Standing + result.Rules == 0 ? "none to end"
+                    : $"{Count(result.Requests, "request")} ended, {Count(result.Standing, "standing approval")} revoked{(result.Rules == 0 ? "" : $", taken out of {Count(result.Rules, "rule")} that never ask")}", []);
             }).ConfigureAwait(false));
         }
         audit.Changed(command.Subject, string.Join("; ", parts.Select(p => $"{p.Part}: {(p.Succeeded ? p.Summary : "failed")}")));
