@@ -112,6 +112,9 @@ public static class DecideApprovalHandler {
         if (command.Approve && command.Scope != ApprovalScope.Once && record.Operation is "") {
             return Refuse(audit, "Neti can't tell which operation this call runs, so it can only be approved once.", target);
         }
+        if (command.Approve && command.Scope != ApprovalScope.Once && SecondPersonReasons.Any(record.Reasons)) {
+            return Refuse(audit, "A rule always needs a second person for calls like this, so it can only be approved once.", target);
+        }
         if (command.StandingDays is < 1 or > 365) {
             return Refuse(audit, "A standing approval lasts 1 to 365 days, or until revoked.", target);
         }

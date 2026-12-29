@@ -261,6 +261,21 @@ public sealed record ApprovalInfo(
     string? Operation = null) {
     /// <summary>The server and tool, with the operation when that's known.</summary>
     public string QualifiedTool => $"{Server}__{ToolLabels.Label(Tool, Operation)}";
+
+    /// <summary>Whether a rule held it for a second person, which a standing approval can't replace.</summary>
+    public bool SecondPersonRule => SecondPersonReasons.Any(Reasons);
+}
+
+/// <summary>The reasons a request carries when a rule always needs a second person for it.</summary>
+public static class SecondPersonReasons {
+    /// <summary>The rule covers every call to the tool.</summary>
+    public const string Tool = "an administrator requires a second person for this tool";
+
+    /// <summary>The rule has conditions the call matches.</summary>
+    public const string Calls = "an administrator's rule requires a second person for calls like this";
+
+    /// <summary>Whether one of them is there.</summary>
+    public static bool Any(IReadOnlyList<string> reasons) => reasons.Contains(Tool) || reasons.Contains(Calls);
 }
 
 /// <summary>A page of requests, newest first. Replies <see cref="ApprovalPage"/>.</summary>

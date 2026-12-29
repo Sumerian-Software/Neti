@@ -110,7 +110,7 @@ The operation is shown after the tool's name, as in `cipp__ExecTool → ListMess
 
 ### Reasons
 
-Each check adds a reason in plain words, for example `the tool's name says it will delete`, `it names 120 items in "userIds"`, `its script runs "Remove-Mailbox" in a loop` or `the server marks this tool as destructive`. A tool rule that requires approval adds `an administrator requires approval for this tool`, or for a rule with conditions `an administrator's rule requires approval for calls like this`. The requester, approvers and notifications all see the same reasons.
+Each check adds a reason in plain words, for example `the tool's name says it will delete`, `it names 120 items in "userIds"`, `its script runs "Remove-Mailbox" in a loop` or `the server marks this tool as destructive`. A tool rule that asks the requester adds `an administrator requires approval for this tool`, or for a rule with conditions `an administrator's rule requires approval for calls like this`. One that needs a second person says `requires a second person` instead of `requires approval`. The requester, approvers and notifications all see the same reasons.
 
 ## Who agrees
 
@@ -152,7 +152,7 @@ A rule with conditions beats the rule for the whole tool, so a tool can always n
 - **Arguments a rule doesn't check can be anything.** A "Never ask" rule on `action` still applies when the call names a thousand devices instead of one, unless that makes it High risk.
 - **High risk.** A "Never ask" rule with conditions leaves out High-risk calls unless you tick **Cover high-risk calls too**. A "Never ask" rule for the whole tool always covers them.
 - **Unclear calls.** A "Never ask" rule needs an exact match, including letter case and type, and never applies when Neti can't tell which operation a general-purpose tool runs. A rule that asks also applies to calls that come close: a value in other letter case or in a list, an argument given twice, or an operation Neti can't tell. If only a close match says to ask the requester, the policy can still ask for a second person.
-- **Standing approvals** still cover Low and Medium-risk calls that a rule asks about. Revoke them if the rule should always ask.
+- **Standing approvals** don't cover calls that a rule says always need a second person. They still cover Low and Medium-risk calls when the rule asks the requester; revoke them if it should always ask.
 
 **From a request.** **Create a rule from this request…** on a request, waiting or decided, fills in the server, tool and operation, and offers its person and arguments as conditions. Values Neti hid or redacted aren't offered. Creating a rule doesn't decide the request, and the request then links to the rule.
 
@@ -253,7 +253,7 @@ Open a request to see who made it, from which AI client, the client tenant it ac
 | **Allow everyone without asking...** | Approves this call and creates a standing approval for this tool, or this operation of a general-purpose tool, on this server for everyone. | Approvals: Manage approvals |
 | **Deny** | The call won't run. A reason is required; the requester and their AI are shown it. | Approvals: Approve or deny |
 
-The "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They are refused for High-risk calls, and when Neti can't tell which operation a general-purpose tool runs: those can only be approved once.
+The "Allow ... without asking" choices ask for how long (7 days, 30 days or until revoked) and a reason, which is required and recorded with the standing approval. They aren't offered for High-risk calls, for calls that a rule says always need a second person, or when Neti can't tell which operation a general-purpose tool runs: those can only be approved once.
 
 Nobody can decide their own request, whatever their permissions. An attempt is refused and audited with outcome Denied.
 
@@ -280,6 +280,7 @@ If the call was still held when the approval came in, it runs at once without a 
 A standing approval lets a tool on a server run without asking, for one person, for an access group or for everyone, whatever its arguments and whichever client it's for. They are created only from a request, through **Allow ... without asking**, and they:
 
 - cover Low and Medium-risk calls only; High-risk calls still ask every time;
+- don't cover calls that a [tool rule](#tool-rules) says always need a second person;
 - last 7 days, 30 days, or until revoked;
 - record every call they cover in History (marked "Ran · standing approval", filterable with **Covered by a standing approval**) and in the audit trail as `approval.standing.used`.
 

@@ -48,7 +48,10 @@ public static class CheckToolCallHandler {
         if (tier == ApprovalTier.None) {
             return Run(assessment.Risk, reasons);
         }
-        if (match.Rule is ToolApprovalRule.AlwaysConfirm or ToolApprovalRule.AlwaysApprove) {
+        var secondPerson = match.Rule == ToolApprovalRule.AlwaysApprove;
+        if (secondPerson) {
+            reasons.Insert(0, match.Conditional ? SecondPersonReasons.Calls : SecondPersonReasons.Tool);
+        } else if (match.Rule == ToolApprovalRule.AlwaysConfirm) {
             reasons.Insert(0, match.Conditional ? "an administrator's rule requires approval for calls like this" : "an administrator requires approval for this tool");
         }
 
@@ -73,7 +76,7 @@ public static class CheckToolCallHandler {
             }
 
             var label = ToolLabels.Label(call.Tool, operation?.Name);
-            var standing = assessment.Risk == RiskLevel.High ? null : await db.Standing
+            var standing = assessment.Risk == RiskLevel.High || secondPerson ? null : await db.Standing
                 .Where(s => s.RevokedAt == null && (s.ExpiresAt == null || s.ExpiresAt > now) && s.ServerId == call.ServerId && (s.Tool == call.Tool || s.Tool == label)
                     && (s.GroupId != null ? groups.Contains(s.GroupId.Value) : s.Subject == null || s.Subject == call.Subject))
                 .OrderBy(s => s.Subject == null).ThenBy(s => s.GroupId != null).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);

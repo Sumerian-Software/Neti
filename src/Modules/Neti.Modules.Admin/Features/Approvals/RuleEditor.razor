@@ -390,7 +390,7 @@
 
     private string RuleHelp => _rule switch {
         ToolApprovalRule.AlwaysConfirm => "The person making the call confirms it, with a button in their AI client.",
-        ToolApprovalRule.AlwaysApprove => $"The call waits until someone else approves it. They need the \"{NetiPermissions.Display(NetiPermissions.ApprovalsDecide)}\" permission.",
+        ToolApprovalRule.AlwaysApprove => $"The call waits until someone else approves it. They need the \"{NetiPermissions.Display(NetiPermissions.ApprovalsDecide)}\" permission. Standing approvals don't skip this.",
         _ => "The call runs without asking. It's still audited.",
     };
 

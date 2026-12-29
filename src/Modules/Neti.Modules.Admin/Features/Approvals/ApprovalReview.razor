@@ -16,7 +16,8 @@
         <div tabindex="-1" @ref="_content" class="neti-dialog-body" role="group" aria-label="@($"Approval request for {ApprovalView.Tool(Approval)}")">
             @if (Covering is { } covering && Approval.State == ApprovalState.Pending) {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
-                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this @(string.IsNullOrEmpty(Approval.Operation) ? "tool" : "operation") for @(covering.Shared ? ApprovalView.Whom(covering) : "this person")@(Approval.Risk == RiskLevel.High ? ", but not high-risk calls like this one: it still needs a decision." : ", so running it again won't ask. This request was made before it.")
+                    A standing approval from @(covering.GrantedByName ?? covering.GrantedBy) now covers this @(string.IsNullOrEmpty(Approval.Operation) ? "tool" : "operation") for @(covering.Shared ? ApprovalView.Whom(covering) : "this person")@(Approval.Risk == RiskLevel.High ? ", but not high-risk calls like this one: it still needs a decision."
+                        : Approval.SecondPersonRule ? ", but a rule always needs a second person for calls like this one: it still needs a decision." : ", so running it again won't ask. This request was made before it.")
                 </MudAlert>
             }
             @if (_changed is { } now) {
@@ -186,7 +187,7 @@
             <MudButton OnClick="() => Done(null)">Cancel</MudButton>
             <MudButton Variant="@(Intent == "deny" ? Variant.Filled : Variant.Outlined)" Color="Color.Error" OnClick="Deny"
                        Class="@(Intent == "deny" ? "neti-intent" : null)">Deny</MudButton>
-            @if (Approval.Risk == RiskLevel.High || Approval.Operation is "") {
+            @if (Approval.Risk == RiskLevel.High || Approval.Operation is "" || Approval.SecondPersonRule) {
                 <MudButton Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OnClick="ApproveAsync" Class="@(Intent == "approve" ? "neti-intent" : null)">@(Approval.Risk == RiskLevel.High ? "Approve once…" : "Approve once")</MudButton>
             } else {
             <MudButtonGroup Variant="@(Intent == "deny" ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" OverrideStyles="false">
@@ -306,6 +307,7 @@
     private string Coverage => "Approve once covers exactly these arguments, once. " + (Approval switch {
         { Risk: RiskLevel.High } => "High-risk calls can only be approved once.",
         { Operation: "" } => "Neti can't tell which operation this runs, so it can only be approved once.",
+        { SecondPersonRule: true } => "A rule always needs a second person for calls like this, so it can only be approved once.",
         { Operation: not null } => "Allowing without asking covers this operation's low- and medium-risk calls, whatever their other arguments.",
         _ => "Allowing without asking covers this tool's low- and medium-risk calls, whatever their arguments.",
     });
