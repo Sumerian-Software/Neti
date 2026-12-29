@@ -162,7 +162,8 @@ internal static partial class RiskAssessor {
         } else if (destructiveName is not null && (operation is not null || hints.ReadOnly != true)) {
             Raise(RiskLevel.Medium, $"{says} will {destructiveName}");
         }
-        var changes = !readOnly && (destructiveName is not null || destructive || runsScripts || bulkName is not null || scriptChanges);
+        var operationChanges = operation is not null && !reads && (operation.Method is not null || hints.Destructive == true);
+        var changes = !readOnly && (operationChanges || destructiveName is not null || destructive || runsScripts || bulkName is not null || scriptChanges);
 
         if (largest >= bulkHigh) {
             Raise(changes ? RiskLevel.High : RiskLevel.Medium, $"it names {largest} items in \"{largestField}\"");
