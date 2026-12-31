@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Neti.Modules.Approvals.Contracts;
+using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Persistence;
 
 namespace Neti.Modules.Approvals;
@@ -184,6 +185,14 @@ internal sealed class ChannelRecord {
 
     public string? ProtectedUrl { get; set; }
 
+    public bool Approvals { get; set; } = true;
+
+    public bool Detections { get; set; }
+
+    public Risk MinSeverity { get; set; } = Risk.High;
+
+    public NotificationTopics Topics => new(Approvals, Detections, MinSeverity);
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -193,6 +202,22 @@ internal sealed class ChannelRecord {
     public DateTimeOffset? LastSentAt { get; set; }
 
     public string? LastError { get; set; }
+}
+
+/// <summary>One text that was announced as blocked, and what has repeated since.</summary>
+internal sealed class AlertWindowRecord {
+    public string RepeatKey { get; set; } = "";
+
+    public Guid Window { get; set; }
+
+    public DateTimeOffset EndsAt { get; set; }
+
+    /// <summary>A <see cref="DetectionAlert"/> covering the repeats; null when there are none.</summary>
+    public string? Repeats { get; set; }
+
+    public DetectionAlert? Earlier => Repeats is null ? null : System.Text.Json.JsonSerializer.Deserialize<DetectionAlert>(Repeats);
+
+    public uint Version { get; set; }
 }
 
 /// <summary>The Approvals module's database. Public only so Wolverine's generated handlers can take it.</summary>
@@ -208,6 +233,8 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
     internal DbSet<ConditionalRuleRecord> ConditionalRules => Set<ConditionalRuleRecord>();
 
     internal DbSet<ChannelRecord> Channels => Set<ChannelRecord>();
+
+    internal DbSet<AlertWindowRecord> AlertWindows => Set<AlertWindowRecord>();
 
     internal DbSet<StandingApprovalRecord> Standing => Set<StandingApprovalRecord>();
 
@@ -314,6 +341,16 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
             e.HasIndex(x => new { x.ServerId, x.Tool, x.Subject }).HasFilter("revoked_at IS NULL");
         });
+        modelBuilder.Entity<AlertWindowRecord>(e => {
+            e.ToTable("alert_windows");
+            e.HasKey(x => x.RepeatKey);
+            e.Property(x => x.RepeatKey).HasColumnName("repeat_key").HasMaxLength(64);
+            e.Property(x => x.Window).HasColumnName("window_id");
+            e.Property(x => x.EndsAt).HasColumnName("ends_at");
+            e.Property(x => x.Repeats).HasColumnName("repeats").HasColumnType("jsonb");
+            e.Ignore(x => x.Earlier);
+            e.Property(x => x.Version).IsRowVersion();
+        });
         modelBuilder.Entity<ChannelRecord>(e => {
             e.ToTable("channels");
             e.HasKey(x => x.Id);
@@ -325,6 +362,11 @@ public sealed class ApprovalsDbContext(DbContextOptions<ApprovalsDbContext> opti
             e.Property(x => x.Settings).HasColumnName("settings").HasColumnType("jsonb");
             e.Property(x => x.Secret).HasColumnName("secret");
             e.Property(x => x.ProtectedUrl).HasColumnName("protected_url");
+            e.Property(x => x.Approvals).HasColumnName("approvals").HasDefaultValue(true).HasSentinel(true);
+            e.Property(x => x.Detections).HasColumnName("detections").HasDefaultValue(false);
+            e.Property(x => x.MinSeverity).HasColumnName("min_severity").HasConversion<string>().HasMaxLength(16)
+                .HasDefaultValue(Risk.High).HasSentinel(Risk.High);
+            e.Ignore(x => x.Topics);
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);

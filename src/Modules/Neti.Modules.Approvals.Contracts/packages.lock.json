@@ -4,6 +4,12 @@
     "net11.0": {
       "neti.abstractions": {
         "type": "Project"
+      },
+      "neti.modules.promptsecurity.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Neti.Abstractions": "[0.0.0-dev, )"
+        }
       }
     }
   }

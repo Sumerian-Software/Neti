@@ -26,7 +26,7 @@ public static class ApprovalRequestedHandler {
             if (!first) {
                 return new OutgoingMessages();
             }
-            var channels = await db.Channels.AsNoTracking().Where(c => c.Enabled).Select(c => c.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var channels = await db.Channels.AsNoTracking().Where(c => c.Enabled && c.Approvals).Select(c => c.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
             var outgoing = new OutgoingMessages();
             outgoing.AddRange(channels.Select(id => new SendApprovalNotification(id, message.Id)));
             return outgoing;
@@ -36,17 +36,8 @@ public static class ApprovalRequestedHandler {
 
 /// <summary>Sends one approval notice through one channel, while the request is still waiting.</summary>
 public static class SendApprovalNotificationHandler {
-    private static readonly TimeSpan[] Cooldowns = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
-
     /// <summary>Retries quickly, then on a schedule, then gives up to the dead-letter queue.</summary>
-    public static void Configure(HandlerChain chain) {
-        ArgumentNullException.ThrowIfNull(chain);
-        chain.OnException<PermanentNotificationException>().MoveToErrorQueue();
-        chain.OnException<Exception>()
-            .RetryWithCooldown(Cooldowns)
-            .Then.ScheduleRetry(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30))
-            .Then.MoveToErrorQueue();
-    }
+    public static void Configure(HandlerChain chain) => NotificationDelivery.Configure(chain);
 
     /// <summary>Wolverine handler.</summary>
     public static async Task Handle(
@@ -64,27 +55,49 @@ public static class SendApprovalNotificationHandler {
             if (channel is not { Enabled: true } || approval is not { State: ApprovalState.Pending } || approval.ExpiresAt <= now) {
                 return;
             }
-            var about = $"request {approval.Id}" + (envelope.Attempts > 1 ? $", attempt {envelope.Attempts}" : "");
-            try {
-                await sender.SendAsync(channel, ApprovalNotice.From(approval, links), cancellationToken).ConfigureAwait(false);
-            } catch (InvalidOperationException ex) {
-                var error = ChannelRules.Truncate(ex.Message);
-                await NotificationResults.RecordAsync(db, channel.Id, now, error, CancellationToken.None).ConfigureAwait(false);
-                await ModuleOutbox.SaveAsync(outbox, db, CancellationToken.None, Sent(channel, AuditOutcome.Failure, $"{about}: {error}")).ConfigureAwait(false);
-                // The quick retries' cooldowns can be shorter than the receiver asked for; the scheduled ones are longer than the cap.
-                var wait = (ex as ThrottledNotificationException)?.RetryAfter ?? TimeSpan.Zero;
-                if (envelope.Attempts is > 0 and var attempt && attempt <= Cooldowns.Length && wait > Cooldowns[attempt - 1]) {
-                    await Task.Delay(wait - Cooldowns[attempt - 1], cancellationToken).ConfigureAwait(false);
-                }
-                throw;
-            }
-            await NotificationResults.RecordAsync(db, channel.Id, now, null, cancellationToken).ConfigureAwait(false);
-            await ModuleOutbox.SaveAsync(outbox, db, CancellationToken.None, Sent(channel, AuditOutcome.Success, about)).ConfigureAwait(false);
+            await NotificationDelivery.AttemptAsync(
+                db, sender, outbox, envelope, channel, ApprovalNotice.From(approval, links), "approval.notification.sent", $"request {approval.Id}", now,
+                cancellationToken).ConfigureAwait(false);
         }
     }
+}
 
-    private static AuditRecorded Sent(ChannelRecord channel, AuditOutcome outcome, string reason) => new(new AuditEvent {
-        Action = "approval.notification.sent",
+/// <summary>One audited attempt to deliver a notice, and how failed ones are retried.</summary>
+internal static class NotificationDelivery {
+    private static readonly TimeSpan[] Cooldowns = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+
+    public static void Configure(HandlerChain chain) {
+        ArgumentNullException.ThrowIfNull(chain);
+        chain.OnException<PermanentNotificationException>().MoveToErrorQueue();
+        chain.OnException<Exception>()
+            .RetryWithCooldown(Cooldowns)
+            .Then.ScheduleRetry(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30))
+            .Then.MoveToErrorQueue();
+    }
+
+    public static async Task AttemptAsync(
+        ApprovalsDbContext db, NotificationSender sender, IDbContextOutbox outbox, Envelope envelope, ChannelRecord channel, INotice notice, string action,
+        string subject, DateTimeOffset now, CancellationToken cancellationToken) {
+        var about = subject + (envelope.Attempts > 1 ? $", attempt {envelope.Attempts}" : "");
+        try {
+            await sender.SendAsync(channel, notice, cancellationToken).ConfigureAwait(false);
+        } catch (InvalidOperationException ex) {
+            var error = ChannelRules.Truncate(ex.Message);
+            await NotificationResults.RecordAsync(db, channel.Id, now, error, CancellationToken.None).ConfigureAwait(false);
+            await ModuleOutbox.SaveAsync(outbox, db, CancellationToken.None, Sent(action, channel, AuditOutcome.Failure, $"{about}: {error}")).ConfigureAwait(false);
+            // The quick retries' cooldowns can be shorter than the receiver asked for; the scheduled ones are longer than the cap.
+            var wait = (ex as ThrottledNotificationException)?.RetryAfter ?? TimeSpan.Zero;
+            if (envelope.Attempts is > 0 and var attempt && attempt <= Cooldowns.Length && wait > Cooldowns[attempt - 1]) {
+                await Task.Delay(wait - Cooldowns[attempt - 1], cancellationToken).ConfigureAwait(false);
+            }
+            throw;
+        }
+        await NotificationResults.RecordAsync(db, channel.Id, now, null, cancellationToken).ConfigureAwait(false);
+        await ModuleOutbox.SaveAsync(outbox, db, CancellationToken.None, Sent(action, channel, AuditOutcome.Success, about)).ConfigureAwait(false);
+    }
+
+    private static AuditRecorded Sent(string action, ChannelRecord channel, AuditOutcome outcome, string reason) => new(new AuditEvent {
+        Action = action,
         Outcome = outcome,
         Target = channel.Name,
         Reason = reason,

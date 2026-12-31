@@ -157,6 +157,9 @@
                              OnClick="() => ToggleSeverityAsync(severity)" aria-pressed="@(on ? "true" : "false")">@severity</MudChip>
                 }
             </div>
+            @if (_only is not null) {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="() => ClearOnlyAsync()">One detection from a link</MudChip>
+            }
             @if (_ruleId is not null) {
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClose="() => ClearRuleAsync()">Rule: @RuleName(_ruleId)</MudChip>
             }
@@ -495,6 +498,7 @@
     private HashSet<Risk> _severities = [.. Enum.GetValues<Risk>()];
     private string? _search;
     private string? _ruleId;
+    private Guid? _only;
     private (Guid Id, string Name)? _server;
     private string? _highlight;
     private string? _saveError;
@@ -531,6 +535,9 @@
     [SupplyParameterFromQuery(Name = "q")]
     public string? InitialSearch { get; set; }
 
+    [SupplyParameterFromQuery(Name = "detection")]
+    public Guid? InitialDetection { get; set; }
+
     [SupplyParameterFromQuery(Name = "tab")]
     public string? InitialTab { get; set; }
 
@@ -552,6 +559,11 @@
         if (!string.IsNullOrWhiteSpace(InitialSearch)) {
             _search = InitialSearch;
         }
+        if (InitialDetection is not null) {
+            _only = InitialDetection;
+            _status = null;
+            _quick = QuickFilter.None;
+        }
         await LoadSettingsAsync();
         await LoadDetectionsAsync(Refresh.All);
         _updates = Live.Subscribe([LiveTopic.Detections], () => InvokeAsync(async () => {
@@ -566,6 +578,7 @@
     }
 
     private bool _rowsAttached;
+    private bool _openedLinked;
 
     protected override async Task OnAfterRenderAsync(bool firstRender) {
         if (!_rowsAttached && !string.IsNullOrEmpty(_list.Id)) {
@@ -574,6 +587,11 @@
                 await Js.InvokeVoidAsync("netiRows.attach", _list);
             } catch (JSDisconnectedException) {
             }
+        }
+        if (!_openedLinked && _rowsAttached && _only is not null && !_loading) {
+            _openedLinked = true;
+            await OpenAtAsync(0);
+            StateHasChanged();
         }
     }
 
@@ -628,8 +646,8 @@
         var would = _quick switch { QuickFilter.WouldBlock => ScanAction.Block, QuickFilter.WouldRedact => (ScanAction?)ScanAction.Redact, _ => null };
         var since = Since;
         var pageTask = Queries.ListDetectionsAsync(
-            new DetectionQuery(since, _status, outcome, [.. _severities], _ruleId, _server?.Id, _search, _skip, PageSize, would,
-                Outcome == OutcomeFilter.Logged ? ScanAction.Log : null), CancellationToken.None).AsTask();
+            new DetectionQuery(_only is null ? since : DateTimeOffset.UnixEpoch, _status, outcome, [.. _severities], _ruleId, _server?.Id, _search, _skip, PageSize, would,
+                Outcome == OutcomeFilter.Logged ? ScanAction.Log : null, _only), CancellationToken.None).AsTask();
         var summaryTask = refresh >= Refresh.Totals ? Queries.GetSummaryAsync(since, CancellationToken.None).AsTask() : null;
         var serverTask = refresh == Refresh.All ? Queries.CountByServerAsync(since, CancellationToken.None).AsTask() : null;
         var ruleTask = refresh == Refresh.All ? Queries.CountByRuleAsync(since, CancellationToken.None).AsTask() : null;
@@ -693,13 +711,16 @@
     private int Hits(string ruleId) => _ruleCounts.GetValueOrDefault(ruleId);
 
     private bool Filtered => _status != DetectionStatus.Open || _quick is not (QuickFilter.Open or QuickFilter.None) || _logged != OutcomeFilter.Any
-        || _severities.Count < 4
+        || _severities.Count < 4 || _only is not null
         || _ruleId is not null || _server is not null || !string.IsNullOrWhiteSpace(_search);
 
     private string RuleName(string id) => _settings?.Rules.FirstOrDefault(r => r.Id == id)?.Name ?? id;
 
     private string FilterSummary {
         get {
+            if (_only is not null) {
+                return "that link; it may be past its retention";
+            }
             var parts = new List<string> { _status is { } status ? PromptSecurityView.Label(status).ToLowerInvariant() : "any status" };
             if (_quick is QuickFilter.Blocked or QuickFilter.Redacted) {
                 parts.Add(_quick.ToString().ToLowerInvariant());
@@ -760,6 +781,7 @@
             return;
         }
         _quick = filter;
+        _only = null;
         _logged = OutcomeFilter.Any;
         _status = filter switch {
             QuickFilter.Open => DetectionStatus.Open,
@@ -801,10 +823,17 @@
         _ruleId = null;
         _server = null;
         _search = null;
+        _only = null;
+        await ReloadFromStartAsync();
+    }
+
+    private async Task ClearOnlyAsync() {
+        _only = null;
         await ReloadFromStartAsync();
     }
 
     private async Task ShowRuleHitsAsync(string ruleId) {
+        _only = null;
         _quick = QuickFilter.None;
         _status = null;
         _severities = [.. Enum.GetValues<Risk>()];
@@ -816,6 +845,7 @@
     }
 
     private async Task ShowServerAsync(ServerScanModeInfo server) {
+        _only = null;
         _quick = QuickFilter.None;
         _status = null;
         _severities = [.. Enum.GetValues<Risk>()];

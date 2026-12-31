@@ -44,14 +44,15 @@ public static class ApprovalQueryHandler {
         await using (db.ConfigureAwait(false)) {
             var waiting = await db.Approvals.Where(a => a.State == ApprovalState.Pending && a.ExpiresAt > now)
                 .Select(a => new { a.Tier, a.Subject }).ToListAsync(cancellationToken).ConfigureAwait(false);
-            var channels = await db.Channels.Where(c => c.Enabled).Select(c => new { c.Name, c.LastError }).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var channels = await db.Channels.Where(c => c.Enabled).Select(c => new { c.Name, c.LastError, c.Approvals }).ToListAsync(cancellationToken).ConfigureAwait(false);
             var viewer = query.Viewer;
             return new PendingApprovalCounts(
                 waiting.Count(a => a.Tier == ApprovalTier.SecondPerson && (viewer is null || a.Subject != viewer)),
                 waiting.Count(a => a.Tier == ApprovalTier.Requester),
                 viewer is null ? 0 : waiting.Count(a => a.Tier == ApprovalTier.SecondPerson && a.Subject == viewer),
-                channels.Count(c => c.LastError is null),
-                [.. channels.Where(c => c.LastError is not null).Select(c => c.Name)]);
+                channels.Count(c => c.Approvals && c.LastError is null),
+                [.. channels.Where(c => c.Approvals && c.LastError is not null).Select(c => c.Name)],
+                [.. channels.Where(c => !c.Approvals && c.LastError is not null).Select(c => c.Name)]);
         }
     }
 

@@ -307,9 +307,9 @@ If the same person runs the same call again while its request is waiting, Neti d
 
 ## Notifications
 
-When a request needs a second person, Neti notifies approvers on every enabled channel. Requests the requester confirms send no notifications. Add channels under **Approvals → Notifications**; this needs **Approvals: Manage approvals**.
+When a request needs a second person, Neti notifies approvers on every enabled channel that is told about approvals. Requests the requester confirms send no notifications. A channel can also be told about [blocked detections](#detection-alerts), instead of approvals or as well as them. Add channels under **Approvals → Notifications**; this needs **Approvals: Manage approvals**.
 
-Notices say who wants to run which tool, on which client tenant, from which AI client, the risk, the reasons, the requester's reason, when it was requested and expires, the arguments (shortened, with secret-looking values hidden) and links to review, approve or deny. Pick recipients who may see that.
+Approval notices say who wants to run which tool, on which client tenant, from which AI client, the risk, the reasons, the requester's reason, when it was requested and expires, the arguments (shortened, with secret-looking values hidden) and links to review, approve or deny. Pick recipients who may see that.
 
 ### Channels
 
@@ -321,6 +321,15 @@ Notices say who wants to run which tool, on which client tenant, from which AI c
 | Teams | Microsoft Teams | An Adaptive Card posted to a Teams workflow. |
 
 Channel secrets (SMTP password, Graph client secret, webhook signing secret, the Teams `sig=` key) and the full webhook URL are stored encrypted with `Neti:Secrets:Keys`, which must be set before you can save one, and are never shown again. A stored secret is only kept while the channel points at the same server and account: changing the SMTP host, port, security or username, the Graph tenant or application, or the webhook or Teams address means entering the secret again.
+
+### Detection alerts
+
+Under **Tell this channel about**, tick **Content that prompt security blocked** and choose the lowest severity to alert on (High and above by default). New and existing channels are told only about approvals until you do.
+
+- Neti alerts when a rule whose action is Block refuses content under Enforce. Redacted, logged and "would block" detections send nothing. See [Prompt security](prompt-security.md).
+- The same text, matched by the same rule on the same server, sends one alert. Repeats are counted, and each hour they continue, one more notice says how many there were and for whom. After an hour without repeats, the next one alerts as new.
+- An alert says who was affected, the tool, the rule, its severity, the AI client and when, with a link that opens the detection. It leaves out the matched text, which can hold client data. Reading that needs **Prompt security: Read detection excerpts**.
+- A new alert usually arrives within seconds.
 
 ### Set up email through SMTP
 
@@ -367,7 +376,25 @@ Each notice is POSTed as JSON:
 }
 ```
 
-A test notice has `"type": "approval.test"`. Every request carries `X-Neti-Timestamp`, and a signed one also carries `X-Neti-Signature: sha256=<hex>`. To verify it:
+A detection alert is:
+
+```json
+{
+  "type": "detection.blocked",
+  "id": "<detection id>",
+  "firstAt": "...", "lastAt": "...", "count": 1,
+  "people": ["..."],
+  "app": "<AI client name>",
+  "server": "...", "tools": ["..."],
+  "checked": "ToolResult",
+  "rule": "...", "severity": "High",
+  "url": "..."
+}
+```
+
+`checked` is `ToolArguments`, `ToolResult` or `ToolDescription`. A count of repeats has the type `detection.repeated`, with the latest detection's `id`.
+
+A test notice has `"type": "approval.test"` or `"detection.test"`. Every request carries `X-Neti-Timestamp`, and a signed one also carries `X-Neti-Signature: sha256=<hex>`. To verify it:
 
 1. Compute the HMAC-SHA256 of the `X-Neti-Timestamp` value, a `.`, and the raw request body, keyed with the signing secret.
 2. Compare it with the hex after `sha256=` in constant time.
@@ -383,11 +410,11 @@ Redirects are not followed. Only the URL's scheme and host are shown back, since
 3. In Neti, add a channel of kind **Microsoft Teams** and paste the full URL. Neti stores the `sig=` key encrypted and shows only the address.
 4. Save, then choose **Test**.
 
-Each request posts an Adaptive Card with the summary, the facts and **Approve** and **Deny** buttons.
+Each request posts an Adaptive Card with the summary, the facts and **Approve** and **Deny** buttons. A detection alert posts one with **Open in Neti**.
 
 ### Testing a channel
 
-**Test** sends a clearly labelled notice ("[Test]", "no call is waiting") through the channel now, without Approve or Deny links. The result is shown at once and recorded on the channel as its last delivery or last error, and the test is audited as `approval.channel.tested` (outcome Failure if it failed).
+**Test** sends a clearly labelled notice ("[Test]", "no call is waiting") through the channel now, without Approve or Deny links. A channel told about both approvals and detections gets one of each. The result is shown at once and recorded on the channel as its last delivery or last error, and the test is audited as `approval.channel.tested` (outcome Failure if it failed).
 
 ### Delivery, retries and failing channels
 
@@ -397,9 +424,9 @@ Each request posts an Adaptive Card with the summary, the facts and **Approve** 
 - Failures that retrying can't fix are not retried: a refused sign-in, a 4xx answer (other than 408 and 429), or settings that need editing.
 - When a receiver answers 429 or 503 with `Retry-After`, Neti waits as long as it asked, up to 60 seconds, before the next quick retry.
 - Errors never quote the receiver's response.
-- Every attempt is audited as `approval.notification.sent`, with outcome Success or Failure and the attempt number.
+- Every attempt is audited as `approval.notification.sent`, or `promptsecurity.notification.sent` for a detection alert, with outcome Success or Failure and the attempt number.
 
-The Notifications tab shows each channel's last delivery and last error. A channel with a last error counts as failing until it delivers again; saving a change to its delivery settings clears it. The Approvals page warns when some channels are failing, or when Enforce is on and no channel is delivering. When no channel is delivering, the AI and the requester's status page offer the review link so the requester can send it to an approver themselves.
+The Notifications tab shows each channel's last delivery and last error. A channel with a last error counts as failing until it delivers again; saving a change to its delivery settings clears it. The Approvals page warns when some channels are failing, when Enforce is on and no channel is delivering, or when a channel told only about detections is failing. When no channel is delivering, the AI and the requester's status page offer the review link so the requester can send it to an approver themselves.
 
 **Send notifications (untick to pause)** stops a channel without deleting it. Deleting a channel deletes its stored secret; requests and decisions are kept.
 
@@ -451,6 +478,7 @@ See [Access](access.md) for roles. Ending a person's approvals when they leave i
 | `approval.rule.changed` | A tool rule was set or removed, with its conditions and the request it came from. |
 | `approval.channel.created`, `approval.channel.changed`, `approval.channel.deleted` | A notification channel was added, changed or removed. Secret and URL changes are noted, never their values. |
 | `approval.channel.tested` | A test notice was sent. |
-| `approval.notification.sent` | A notice was delivered, or an attempt failed. |
+| `approval.notification.sent` | An approval notice was delivered, or an attempt failed. |
+| `promptsecurity.notification.sent` | A detection alert was delivered, or an attempt failed. |
 
 Admin changes that make no difference aren't recorded; refused ones are recorded with outcome Failure and the reason. See [Audit trail](audit.md) for searching and exporting.

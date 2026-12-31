@@ -1,3 +1,4 @@
+@using Neti.Modules.PromptSecurity.Contracts
 @inject ApprovalsClient Approvals
 @inject IMessageBus Bus
 @inject IDialogService Dialogs
@@ -18,7 +19,7 @@
         <ReadOnlyNote Permission="@NetiPermissions.ApprovalsManage" />
     }
     <MudText Typo="Typo.body2" Class="mud-text-secondary neti-measure pb-2">
-        Every enabled channel is told when a request needs a second person, with a link to review it here.
+        Each channel can be told when a request needs a second person, when prompt security blocks something, or both, with a link to open it here.
     </MudText>
 </div>
 @if (_channels is null) {
@@ -28,6 +29,7 @@
         <HeaderContent>
             <MudTh>Name</MudTh>
             <MudTh>Sends</MudTh>
+            <MudTh>About</MudTh>
             <MudTh>Status</MudTh>
             <MudTh>Last sent</MudTh>
             <MudTh><span class="neti-visually-hidden">Actions</span></MudTh>
@@ -38,6 +40,14 @@
                 <MudText Typo="Typo.caption" Class="d-block neti-ellipsis" title="@Target(context)">@Target(context)</MudText>
             </MudTd>
             <MudTd DataLabel="Sends">@ApprovalView.Label(context.Kind)</MudTd>
+            <MudTd DataLabel="About">
+                @if (context.Topics.Approvals) {
+                    <div>Approvals</div>
+                }
+                @if (context.Topics.Detections) {
+                    <div>Blocked detections, @(context.Topics.MinSeverity == Risk.Critical ? "Critical only" : $"{context.Topics.MinSeverity} and above")</div>
+                }
+            </MudTd>
             <MudTd DataLabel="Status">
                 @if (!context.Enabled) {
                     <MudChip T="string" Size="Size.Small">Paused</MudChip>
@@ -67,7 +77,7 @@
         </RowTemplate>
         <NoRecordsContent>
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                No channels yet. Approvers only find out about requests by opening this page; add email, a webhook or Teams so they're told.
+                No channels yet. Approvers only find out about requests by opening this page; add email, a webhook or Teams so they're told. A channel can also alert on blocked detections.
             </MudText>
         </NoRecordsContent>
     </MudTable>
@@ -114,7 +124,7 @@
             return;
         }
         var ok = await Dialogs.ConfirmAsync($"Delete {channel.Name}?", "This can't be undone.", $"Delete {channel.Name}", [
-            "Approvers are no longer told about new requests through it.",
+            "Nothing more is sent through it: approval requests, blocked detections or both.",
             "Its stored secret is deleted. Requests and decisions are kept.",
         ]);
         if (!ok) {

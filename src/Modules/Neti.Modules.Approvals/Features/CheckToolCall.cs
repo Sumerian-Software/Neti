@@ -114,7 +114,7 @@ public static class CheckToolCallHandler {
             var pending = await db.Approvals
                 .Where(a => a.ArgumentsHash == hash && a.State == ApprovalState.Pending && a.ExpiresAt > now && a.Tier >= tier)
                 .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            var channels = await db.Channels.CountAsync(c => c.Enabled && c.LastError == null, cancellationToken).ConfigureAwait(false);
+            var channels = await db.Channels.CountAsync(c => c.Enabled && c.Approvals && c.LastError == null, cancellationToken).ConfigureAwait(false);
             if (pending is not null) {
                 if (assessment.Risk > pending.Risk || tier < pending.Tier || pending.Operation != operation?.Stored) {
                     if (assessment.Risk >= pending.Risk) {

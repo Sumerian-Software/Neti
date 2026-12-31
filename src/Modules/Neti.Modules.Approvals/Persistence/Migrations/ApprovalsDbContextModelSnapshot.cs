@@ -17,7 +17,7 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229162535_ConditionalRules";
+    public override string LastMigrationId => "20261231171809_DetectionAlerts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -29,6 +29,36 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("WolverineEnabled", "true");
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Neti.Modules.Approvals.AlertWindowRecord", b =>
+            {
+                b.Property<string>("RepeatKey")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("repeat_key");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.Property<string>("Repeats")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("repeats");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<Guid>("Window")
+                    .HasColumnType("uuid")
+                    .HasColumnName("window_id");
+
+                b.HasKey("RepeatKey");
+
+                b.ToTable("alert_windows", "approvals");
+            });
 
         modelBuilder.Entity("Neti.Modules.Approvals.ApprovalRecord", b =>
             {
@@ -193,9 +223,21 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<bool>("Approvals")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true)
+                    .HasColumnName("approvals");
+
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<bool>("Detections")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("detections");
 
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean")
@@ -215,6 +257,14 @@ partial class ApprovalsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("LastSentAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_sent_at");
+
+                b.Property<string>("MinSeverity")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasDefaultValue("High")
+                    .HasColumnName("min_severity");
 
                 b.Property<string>("Name")
                     .IsRequired()

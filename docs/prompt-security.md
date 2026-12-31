@@ -92,6 +92,10 @@ Every match is recorded in the `prompt_security` schema with:
 
 Credential matches are masked before they are stored (the first six and last three characters for longer values). Detections are kept for `Neti:PromptSecurity:DetectionRetention` (90 days by default) and then deleted. Each detection is also written to the audit trail as `promptsecurity.detection`, so it reaches your audit destinations even after the detection itself is deleted; the audit event carries the rule, severity, check, mode and outcome, not the matched text.
 
+### Alerts
+
+Neti can alert by email, webhook or Microsoft Teams when a rule blocks content. Turn it on for a channel under **Approvals → Notifications**; this needs **Approvals: Manage approvals**. See [Detection alerts](approvals.md#detection-alerts).
+
 ### Triage
 
 The **Detections** tab lists detections newest first, filtered to open ones by default. Filter by status, outcome (including would block and would redact), severity, rule, server and a search over person, tool and rule.
@@ -195,5 +199,6 @@ Invalid values stop Neti at startup.
 | `promptsecurity.custom_rule.created`, `.changed`, `.deleted` | A custom rule was added, changed or removed. |
 | `promptsecurity.allowance.created`, `.removed` | An exception was created or removed. |
 | `promptsecurity.detection.triaged` | Detections changed status. |
+| `promptsecurity.notification.sent` | A detection alert was delivered, or an attempt failed. |
 
 To stream only these to a security tool, add an audit destination limited to the `promptsecurity` prefix; see [Destinations](audit.md#destinations).

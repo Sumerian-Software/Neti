@@ -58,6 +58,12 @@
     High-impact tool calls, such as mass changes or scripts across many targets, wait for a confirmation or an approval before they run.
 </MudText>
 
+@if (_counts?.FailingDetectionChannels is { Count: > 0 } silent) {
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" role="status">
+        <span>Detection alerts aren't arriving through @string.Join(", ", silent).</span>
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" OnClick="() => _tab = NotificationsTab">Check notifications</MudButton>
+    </MudAlert>
+}
 @if (_counts is { } counts && (counts.FailingChannels is { Count: > 0 } || (counts.DeliveringChannels == 0 && _settings?.Mode == ApprovalMode.Enforce))) {
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" role="status">
         @if (counts.FailingChannels is { Count: > 0 } failing && counts.DeliveringChannels == 0) {
