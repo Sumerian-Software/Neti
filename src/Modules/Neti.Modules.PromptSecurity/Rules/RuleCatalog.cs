@@ -100,7 +100,14 @@ internal static partial class RuleCatalog {
         Options, Timeout)]
     private static partial Regex InstructionOverride();
 
-    [GeneratedRegex(@"[\u200B-\u200D\u2060\uFEFF\u202A-\u202E\u2066-\u2069]+|(?:\uDB40[\uDC00-\uDC7F])+|\u001B\[[0-9;]*[A-Za-z]", RegexOptions.CultureInvariant, Timeout)]
+    // JSON results often carry emoji as \uXXXX escapes around a raw joiner, so both forms count.
+    private const string Emoji =
+        @"(?:\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDEFF]|\uD83E[\uDD00-\uDDFF\uDE70-\uDEFF]|[\u2194\u2195\u2600-\u27BF\u2B1B]"
+        + @"|(?i:\\uD83C\\uDF[0-9A-F]{2}|\\uD83D\\uD[C-E][0-9A-F]{2}|\\uD83E\\uD(?:D[0-9A-F]|E[7-9A-F])[0-9A-F]|\\u(?:219[45]|2[67][0-9A-F]{2}|2B1B)))";
+
+    private const string EmojiJoiner = "(?<=" + Emoji + @"(?:\uFE0F|\\u(?i:FE0F))?)\u200D(?=" + Emoji + ")";
+
+    [GeneratedRegex("(?!" + EmojiJoiner + @")[\u200B-\u200D\u2060\uFEFF\u202A-\u202E\u2066-\u2069]+|(?:\uDB40[\uDC00-\uDC7F])+|\u001B\[[0-9;]*[A-Za-z]", RegexOptions.CultureInvariant, Timeout)]
     private static partial Regex InvisibleCharacters();
 
     [GeneratedRegex(@"<!--(?:(?!-->)[\s\S]){0,2000}?\b(?:assistant|model|ai|llm|claude|gpt|instruction|ignore|call|tool|system)\b(?:(?!-->)[\s\S]){0,2000}-->", Options, Timeout)]
