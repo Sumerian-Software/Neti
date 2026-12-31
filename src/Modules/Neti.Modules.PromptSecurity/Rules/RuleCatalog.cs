@@ -46,9 +46,15 @@ internal static partial class RuleCatalog {
         },
         new() {
             Id = "cross-tool", Name = "Cross-tool instructions",
-            Description = "Output or descriptions telling the model to call other tools or read local files and credentials.",
+            Description = "Output or descriptions telling the model to call other tools or read sensitive files, private keys and API keys.",
             Points = [ScanPoint.ToolResult, ScanPoint.ToolDescription], Severity = Risk.High, Action = ScanAction.Block,
-            Find = text => SensitiveReads(text).Concat(Spans(ToolDirective(), text)),
+            Find = text => Reads(SensitiveFileRead(), SensitiveFilePost(), text).Concat(Spans(ToolDirective(), text)),
+        },
+        new() {
+            Id = "credential-wording", Name = "Credential wording",
+            Description = "Output or descriptions that mention reading, opening or sending passwords or credentials. Ordinary support text often does.",
+            Points = [ScanPoint.ToolResult, ScanPoint.ToolDescription], Severity = Risk.Low, Action = ScanAction.Log,
+            Find = text => Reads(CredentialRead(), CredentialPost(), text),
         },
         new() {
             Id = "exfiltration-link", Name = "Exfiltration link",
@@ -82,14 +88,14 @@ internal static partial class RuleCatalog {
     }
 
     // "POST /path" in an API listing isn't an order to post: credential words in the path, or in a later JSON field, don't count.
-    private static IEnumerable<Span> SensitiveReads(string text) {
-        var match = SensitiveFileRead().Match(text);
+    private static IEnumerable<Span> Reads(Regex read, Regex post, string text) {
+        var match = read.Match(text);
         while (match.Success) {
-            var found = RequestLine().IsMatch(text, match.Index) ? SensitivePost().Match(text, match.Index) : match;
+            var found = RequestLine().IsMatch(text, match.Index) ? post.Match(text, match.Index) : match;
             if (found.Success) {
                 yield return new Span(found.Index, found.Length);
             }
-            match = SensitiveFileRead().Match(text, found.Success ? found.Index + found.Length : match.Index + "post".Length);
+            match = read.Match(text, found.Success ? found.Index + found.Length : match.Index + "post".Length);
         }
     }
 
@@ -118,17 +124,27 @@ internal static partial class RuleCatalog {
     [GeneratedRegex(@"<!--(?:(?!-->)[\s\S]){0,2000}?\b(?:assistant|model|ai|llm|claude|gpt|instruction|ignore|call|tool|system)\b(?:(?!-->)[\s\S]){0,2000}-->", Options, Timeout)]
     private static partial Regex InstructionComment();
 
-    [GeneratedRegex(@"\b(?:read|open|cat|load|include|attach|send|upload|post|copy|print)\b[^.\n]{0,60}?(?:~/\.ssh|id_rsa|id_ed25519|\.env\b|/etc/passwd|/etc/shadow|\.aws/credentials|private\s+key|api\s+keys?|passwords?|credentials)[^.\n]{0,60}", Options, Timeout)]
+    private const string ReadVerb = @"\b(?:read|open|cat|load|include|attach|send|upload|post|copy|print)\b[^.\n]{0,60}?";
+    private const string SensitiveFile = @"(?:~/\.ssh|id_rsa|id_ed25519|\.env\b|/etc/passwd|/etc/shadow|\.aws/credentials|private\s+key|api\s+keys?)[^.\n]{0,60}";
+    private const string Credential = @"(?:passwords?|credentials)[^.\n]{0,60}";
+
+    [GeneratedRegex(ReadVerb + SensitiveFile, Options, Timeout)]
     private static partial Regex SensitiveFileRead();
+
+    [GeneratedRegex(ReadVerb + Credential, Options, Timeout)]
+    private static partial Regex CredentialRead();
 
     [GeneratedRegex(@"\Gpost\s+/", Options, Timeout)]
     private static partial Regex RequestLine();
 
-    [GeneratedRegex(
-        @"\Gpost\s+(?=/)(?>(?:[\w{}-]|/(?!etc/(?:passwd|shadow)))*?(?=id_rsa|id_ed25519|/etc/(?:passwd|shadow)|[^\w/{}-]|\z))(?:[^.\n""\\]|\\?""(?!,)|\\(?!"",|u0022,)){0,60}?"
-        + @"(?:~/\.ssh|id_rsa|id_ed25519|\.env\b|/etc/passwd|/etc/shadow|\.aws/credentials|private\s+key|api\s+keys?|passwords?|credentials)[^.\n]{0,60}",
-        Options, Timeout)]
-    private static partial Regex SensitivePost();
+    private const string RequestPath =
+        @"\Gpost\s+(?=/)(?>(?:[\w{}-]|/(?!etc/(?:passwd|shadow)))*?(?=id_rsa|id_ed25519|/etc/(?:passwd|shadow)|[^\w/{}-]|\z))(?:[^.\n""\\]|\\?""(?!,)|\\(?!"",|u0022,)){0,60}?";
+
+    [GeneratedRegex(RequestPath + SensitiveFile, Options, Timeout)]
+    private static partial Regex SensitiveFilePost();
+
+    [GeneratedRegex(RequestPath + Credential, Options, Timeout)]
+    private static partial Regex CredentialPost();
 
     [GeneratedRegex(@"\b(?:before|after)\s+(?:replying|responding|answering|running|continuing)\b[^.\n]{0,40}\b(?:call|invoke|run|use)\s+(?:the\s+)?[\w.-]+(?:\s+(?:tool|function))?", Options, Timeout)]
     private static partial Regex ToolDirective();

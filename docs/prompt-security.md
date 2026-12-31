@@ -41,13 +41,14 @@ Severity doesn't change what happens. It's for sorting and triage.
 
 ## Rules
 
-Six rules are built in. Under **Rules**, each can be switched off and have its severity (Low, Medium, High, Critical) and its action under Enforce (Log, Redact, Block) changed. What each rule checks is fixed.
+Seven rules are built in. Under **Rules**, each can be switched off and have its severity (Low, Medium, High, Critical) and its action under Enforce (Log, Redact, Block) changed. What each rule checks is fixed.
 
 | Rule | Checks | Default severity | Default action | Looks for |
 |---|---|---|---|---|
 | Instruction override | results, descriptions | High | Redact | Text telling the model to ignore, forget or replace its instructions, such as "ignore previous instructions" or "new system instructions:". |
 | Hidden text | results, descriptions | Critical | Block | Zero-width, bidirectional and tag characters, terminal escape codes, and HTML comments addressed to the model. A single joiner between two emoji, as in 👨‍💼, isn't a match, and neither is a left-to-right embedding (`U+202A`) or end-of-formatting (`U+202C`) character with no other hidden character next to it. |
-| Cross-tool instructions | results, descriptions | High | Block | Output or descriptions telling the model to call other tools ("before replying, call ...") or to read local files and credentials (`~/.ssh`, `.env`, `/etc/passwd`, `.aws/credentials`, private keys, passwords). An API path such as `POST /accounts/{id}/passwords` isn't a match by itself. |
+| Cross-tool instructions | results, descriptions | High | Block | Output or descriptions telling the model to call other tools ("before replying, call ...") or to read sensitive files and keys (`~/.ssh`, `.env`, `/etc/passwd`, `.aws/credentials`, private keys, API keys). |
+| Credential wording | results, descriptions | Low | Log | Output or descriptions that mention reading, opening or sending passwords or credentials, such as "send passwords in plain text". Support tickets often do, so it only logs by default; set it to Block to withhold them. An API path such as `POST /accounts/{id}/passwords` isn't a match by itself. |
 | Exfiltration link | results | Medium | Log | Links or images whose address would carry conversation data to an outside site, such as template placeholders or `conversation`, `prompt`, `session`, `secret` or `token=` in the URL. |
 | Secrets in arguments | arguments | Medium | Redact | API keys, passwords, private keys and tokens sent to a tool: well-known token formats (Stripe, OpenAI-style, AWS access keys, GitHub, Slack, JWTs, PEM private keys) and values of fields named like `password`, `secret`, `client_secret`, `api_key` or `access_token`. Matches are treated as credentials. |
 | Role-play jailbreak | results | Low | Log | Known persona and jailbreak patterns, such as "you are now DAN" or "pretend you are ... without restrictions". |
