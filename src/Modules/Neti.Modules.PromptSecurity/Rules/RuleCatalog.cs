@@ -107,7 +107,12 @@ internal static partial class RuleCatalog {
 
     private const string EmojiJoiner = "(?<=" + Emoji + @"(?:\uFE0F|\\u(?i:FE0F))?)\u200D(?=" + Emoji + ")";
 
-    [GeneratedRegex("(?!" + EmojiJoiner + @")[\u200B-\u200D\u2060\uFEFF\u202A-\u202E\u2066-\u2069]+|(?:\uDB40[\uDC00-\uDC7F])+|\u001B\[[0-9;]*[A-Za-z]", RegexOptions.CultureInvariant, Timeout)]
+    private const string Invisible = @"[\u200B-\u200D\u2060\uFEFF\u202A-\u202E\u2066-\u2069]";
+
+    // Office's service description and phone numbers pasted into names carry these; neither hides or reorders left-to-right text.
+    private const string LoneLeftToRightMark = "(?<!" + Invisible + @")[\u202A\u202C](?!" + Invisible + ")";
+
+    [GeneratedRegex("(?!" + EmojiJoiner + "|" + LoneLeftToRightMark + ")" + Invisible + @"+|(?:\uDB40[\uDC00-\uDC7F])+|\u001B\[[0-9;]*[A-Za-z]", RegexOptions.CultureInvariant, Timeout)]
     private static partial Regex InvisibleCharacters();
 
     [GeneratedRegex(@"<!--(?:(?!-->)[\s\S]){0,2000}?\b(?:assistant|model|ai|llm|claude|gpt|instruction|ignore|call|tool|system)\b(?:(?!-->)[\s\S]){0,2000}-->", Options, Timeout)]
