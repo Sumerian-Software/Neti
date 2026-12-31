@@ -1,6 +1,7 @@
 @page "/admin/approvals/channels/new"
 @page "/admin/approvals/channels/{Id:guid}"
 @using System.Security.Cryptography
+@using Neti.Modules.PromptSecurity.Contracts
 @inject AdminSession Admin
 @inject ApprovalsClient Approvals
 @inject IMessageBus Bus
@@ -57,7 +58,7 @@
                               HelperText="@SecretHelp("A password is stored.")" />
                 <MudTextField @bind-Value="_values[FromKey]" Label="From" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Placeholder="neti@example.com" />
                 <MudTextField @bind-Value="_values[ToKey]" Label="To" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                              HelperText="Approvers' addresses, separated by commas." />
+                              HelperText="Recipients' addresses, separated by commas." />
                 break;
             case NotificationKind.Graph:
                 <MudTextField @bind-Value="_values[TenantKey]" Label="Tenant" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
@@ -67,7 +68,7 @@
                               HelperText="@SecretHelp("A client secret is stored.")" />
                 <MudTextField @bind-Value="_values[SenderKey]" Label="Sender mailbox" Variant="Variant.Outlined" Class="mb-3 neti-mono-input" Placeholder="neti@contoso.com" />
                 <MudTextField @bind-Value="_values[ToKey]" Label="To" Variant="Variant.Outlined" Class="mb-3 neti-mono-input"
-                              HelperText="Approvers' addresses, separated by commas." />
+                              HelperText="Recipients' addresses, separated by commas." />
                 <MudText Typo="Typo.caption" Class="d-block mb-3">
                     The app registration needs the Microsoft Graph <b>Mail.Send</b> application permission, with admin consent.
                     Scope it to the sender mailbox in Exchange Online.
@@ -120,10 +121,26 @@
                 <MudText Typo="Typo.caption" Class="d-block mb-3">
                     In Teams, open the channel's <b>Workflows</b>, create one from the template
                     <b>“Post to a channel when a webhook request is received”</b> (trigger: <b>When a Teams webhook request is received</b>),
-                    and copy the URL it shows. Neti posts an Adaptive Card for each request.
+                    and copy the URL it shows. Neti posts an Adaptive Card for each notice.
                 </MudText>
                 break;
         }
+
+        <div role="group" aria-labelledby="topics-heading" class="mb-3">
+            <MudText Typo="Typo.subtitle2" HtmlTag="h2" id="topics-heading">Tell this channel about</MudText>
+            <MudCheckBox @bind-Value="_approvals" Label="Requests that need a second person" Color="Color.Primary" Class="d-block" />
+            <MudCheckBox @bind-Value="_detections" Label="Content that prompt security blocked" Color="Color.Primary" Class="d-block" />
+            @if (_detections) {
+                <MudSelect T="Risk" @bind-Value="_minSeverity" Label="Lowest severity to alert on" Variant="Variant.Outlined" Class="mt-2" Style="max-width: 20rem">
+                    @foreach (var severity in Enum.GetValues<Risk>().Reverse()) {
+                        <MudSelectItem Value="severity">@(severity == Risk.Critical ? "Critical only" : $"{severity} and above")</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudText Typo="Typo.caption" Class="d-block mt-1 neti-measure">
+                    The same text on the same server sends one alert, then a count each hour while it keeps happening. Alerts leave out the matched text.
+                </MudText>
+            }
+        </div>
 
         <MudCheckBox @bind-Value="_enabled" Label="Send notifications (untick to pause)" Color="Color.Primary" />
 
@@ -176,7 +193,7 @@
 
     private bool CanManage => _can?.Has(NetiPermissions.ApprovalsManage) == true;
 
-    private string Snapshot => string.Join("\u001f", _name, _kind, _enabled, _secret, string.Join(",", _values.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")));
+    private string Snapshot => string.Join("\u001f", _name, _kind, _enabled, _approvals, _detections, _minSeverity, _secret, string.Join(",", _values.OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}")));
 
     private bool Changed => _loaded && CanManage && Snapshot != _saved;
 
@@ -189,6 +206,9 @@
     private string _name = "";
     private NotificationKind _kind = NotificationKind.Smtp;
     private bool _enabled = true;
+    private bool _approvals = true;
+    private bool _detections;
+    private Risk _minSeverity = Risk.High;
     private string? _secret;
     private bool _removeSecret;
     private string? _nameError;
@@ -214,6 +234,7 @@
             _name = c.Name;
             _kind = c.Kind;
             _enabled = c.Enabled;
+            (_approvals, _detections, _minSeverity) = c.Topics;
             foreach (var (key, value) in c.Settings) {
                 if (_values.ContainsKey(key) && !(c.Kind == NotificationKind.Webhook && key == UrlKey)) {
                     _values[key] = value;
@@ -251,7 +272,7 @@
 
     private string WebhookHelp => Channel is { Kind: NotificationKind.Webhook }
         ? $"Stored: {StoredValue(UrlKey)}/… Only the address shows, since the rest can hold a key. Leave blank to keep it, or enter the full URL to replace it."
-        : "Each request is POSTed here as JSON. Use https.";
+        : "Each notice is POSTed here as JSON. Use https.";
 
     private string TeamsHelp => Channel is { Kind: NotificationKind.Teams, HasSecret: true }
         ? StoredSecret || _values[UrlKey]?.Contains('?', StringComparison.Ordinal) == true
@@ -280,7 +301,8 @@
         _saving = true;
         try {
             var result = await Bus.InvokeAsync<ApprovalResult>(
-                new SaveNotificationChannel(Channel?.Id, new NotificationChannelDraft(_name.Trim(), _kind, _enabled, settings, secret), Actor));
+                new SaveNotificationChannel(Channel?.Id, new NotificationChannelDraft(
+                    _name.Trim(), _kind, _enabled, settings, secret, new NotificationTopics(_approvals, _detections, _minSeverity)), Actor));
             if (result.Succeeded) {
                 _saved = Snapshot;
                 Snackbar.Add(Channel is null ? $"Added {_name.Trim()}. Use Test to check it arrives." : $"Saved {_name.Trim()}.", Severity.Success);

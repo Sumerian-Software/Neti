@@ -124,6 +124,9 @@
                     ? new(failing.Count, $"{label}: approvers aren't being notified", "/admin/approvals?tab=notifications", "error")
                     : new(failing.Count, label, "/admin/approvals?tab=notifications", "warning"));
             }
+            if (approvals.FailingDetectionChannels is { Count: > 0 } silent) {
+                items.Add(new(silent.Count, silent.Count == 1 ? "detection alert channel failing" : "detection alert channels failing", "/admin/approvals?tab=notifications", "error"));
+            }
         }
         if (_can.Has(NetiPermissions.ServersRead)) {
             var servers = await Directory.ListAsync(CancellationToken.None);

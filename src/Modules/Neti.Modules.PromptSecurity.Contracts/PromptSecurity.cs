@@ -269,6 +269,17 @@ public sealed record PromptSecurityChanged : IBroadcastMessage;
 /// <summary>Detections were recorded or triaged; open admin pages refresh what they show.</summary>
 public sealed record DetectionsChanged : IBroadcastMessage;
 
+/// <summary>Rules set to Block refused content under Enforce.</summary>
+public sealed record DetectionsBlocked(IReadOnlyList<BlockedDetection> Items);
+
+/// <summary>
+/// A blocked detection without its matched text, which can hold client data. RepeatKey is the same for the same text
+/// under the same rule on the same server.
+/// </summary>
+public sealed record BlockedDetection(
+    Guid Id, DateTimeOffset At, string? Subject, string? UserName, string? ClientName, string Server, string Tool, ScanPoint Point, string Rule,
+    Risk Severity, string RepeatKey);
+
 /// <summary>Scans content passing through the gateway. Replies <see cref="ScanVerdict"/>.</summary>
 public sealed record ScanContent(ScanRequest Request);
 

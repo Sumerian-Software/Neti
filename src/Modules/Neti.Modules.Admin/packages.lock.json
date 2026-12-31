@@ -113,7 +113,8 @@
       "neti.modules.approvals.contracts": {
         "type": "Project",
         "dependencies": {
-          "Neti.Abstractions": "[0.0.0-dev, )"
+          "Neti.Abstractions": "[0.0.0-dev, )",
+          "Neti.Modules.PromptSecurity.Contracts": "[0.0.0-dev, )"
         }
       },
       "neti.modules.audit.contracts": {

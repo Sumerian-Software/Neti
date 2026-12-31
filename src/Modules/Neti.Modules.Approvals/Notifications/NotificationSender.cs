@@ -49,7 +49,7 @@ internal sealed class ThrottledNotificationException : InvalidOperationException
     public TimeSpan? RetryAfter { get; }
 }
 
-/// <summary>Delivers approval notices through a channel. Public only so Wolverine's generated handlers can take it.</summary>
+/// <summary>Delivers notices through a channel. Public only so Wolverine's generated handlers can take it.</summary>
 public sealed class NotificationSender {
     internal const string HttpClientName = "approvals.notifications";
     internal const int MaxResponseBytes = 64 * 1024;
@@ -74,7 +74,7 @@ public sealed class NotificationSender {
     private sealed record GraphToken(string Key, string Value, DateTimeOffset RefreshAt);
 
     /// <summary>Sends the notice. Throws InvalidOperationException with a message safe to show and store.</summary>
-    internal async Task SendAsync(ChannelRecord channel, ApprovalNotice notice, CancellationToken cancellationToken) {
+    internal async Task SendAsync(ChannelRecord channel, INotice notice, CancellationToken cancellationToken) {
         Dictionary<string, string> settings;
         try {
             settings = ChannelRules.Settings(channel, _protector);
@@ -109,7 +109,7 @@ public sealed class NotificationSender {
         }
     }
 
-    private async Task SmtpAsync(Dictionary<string, string> s, string? password, ApprovalNotice notice, CancellationToken ct) {
+    private async Task SmtpAsync(Dictionary<string, string> s, string? password, INotice notice, CancellationToken ct) {
         using var message = new MimeMessage();
         message.From.Add(MailboxAddress.Parse(s[ChannelRules.From]));
         foreach (var to in ChannelRules.Addresses(s[ChannelRules.To])) {
@@ -159,7 +159,7 @@ public sealed class NotificationSender {
     }
 
     // https://learn.microsoft.com/graph/api/user-sendmail
-    private async Task GraphAsync(Guid channelId, Dictionary<string, string> s, string? clientSecret, ApprovalNotice notice, CancellationToken ct) {
+    private async Task GraphAsync(Guid channelId, Dictionary<string, string> s, string? clientSecret, INotice notice, CancellationToken ct) {
         var http = _http.CreateClient(HttpClientName);
         var (token, cached) = await GraphTokenAsync(http, channelId, s, clientSecret ?? "", ct).ConfigureAwait(false);
 
@@ -215,7 +215,7 @@ public sealed class NotificationSender {
         return (token, false);
     }
 
-    private static byte[] GraphMessage(Dictionary<string, string> s, ApprovalNotice notice, string html) {
+    private static byte[] GraphMessage(Dictionary<string, string> s, INotice notice, string html) {
         using var stream = new MemoryStream();
         using (var w = new Utf8JsonWriter(stream)) {
             w.WriteStartObject();
@@ -242,7 +242,7 @@ public sealed class NotificationSender {
     }
 
     // Signed like audit webhooks: sha256= hex HMAC of "{X-Neti-Timestamp}.{body}", so receivers can reject replays.
-    private async Task WebhookAsync(Dictionary<string, string> s, string? secret, ApprovalNotice notice, CancellationToken ct) {
+    private async Task WebhookAsync(Dictionary<string, string> s, string? secret, INotice notice, CancellationToken ct) {
         var body = notice.WebhookJson();
         var timestamp = _time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(s[ChannelRules.Url]));
@@ -255,7 +255,7 @@ public sealed class NotificationSender {
         await PostAsync(request, "Webhook", ct).ConfigureAwait(false);
     }
 
-    private async Task TeamsAsync(Dictionary<string, string> s, string? query, ApprovalNotice notice, CancellationToken ct) {
+    private async Task TeamsAsync(Dictionary<string, string> s, string? query, INotice notice, CancellationToken ct) {
         if (query is null) {
             throw new PermanentNotificationException("The Teams workflow URL is incomplete; paste it again.");
         }

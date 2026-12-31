@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Neti.Abstractions/Neti.Abstractions.csproj" />
+    <ProjectReference Include="../Neti.Modules.PromptSecurity.Contracts/Neti.Modules.PromptSecurity.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

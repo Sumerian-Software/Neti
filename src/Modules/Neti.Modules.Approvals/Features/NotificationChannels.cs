@@ -111,7 +111,12 @@ public static class TestNotificationChannelHandler {
         var now = store.Time.GetUtcNow();
         string? error = null;
         try {
-            await sender.SendAsync(record, ApprovalNotice.Test(command.Actor, links, now), cancellationToken).ConfigureAwait(false);
+            if (record.Approvals) {
+                await sender.SendAsync(record, ApprovalNotice.Test(command.Actor, links, now), cancellationToken).ConfigureAwait(false);
+            }
+            if (record.Detections) {
+                await sender.SendAsync(record, DetectionNotice.Test(command.Actor, links, now), cancellationToken).ConfigureAwait(false);
+            }
         } catch (InvalidOperationException ex) {
             error = ChannelRules.Truncate(ex.Message);
         }

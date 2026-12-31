@@ -42,7 +42,7 @@ The dashboard opens with your roles (or that you're an owner) and a row of count
 | Failing destinations | `audit.read` | Enabled audit destinations whose last delivery failed, or a warning that there is no destination and events stay only in Neti |
 | Open detections | `security.read` | Prompt security detections not yet triaged |
 | Waiting for your approval | `approvals.decide` | Approval requests you can decide |
-| Notification channels failing | `approvals.read` | Approval channels that are failing, marked as an error when none is delivering |
+| Notification channels failing | `approvals.read` | Approval channels that are failing, marked as an error when none is delivering, and failing channels that are told only about detections |
 | Failing servers | `servers.read` | Enabled servers whose latest call in the last hour failed because the server didn't answer |
 
 With `audit.read`, a table below lists up to 15 of the most recent refused or failed tool calls, with a link to all of them in the audit log.

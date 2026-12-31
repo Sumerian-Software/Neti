@@ -7,7 +7,8 @@ using Neti.Modules.Approvals.Contracts;
 namespace Neti.Modules.Approvals;
 
 /// <summary>A validated channel ready to store. A null secret keeps the stored one; an empty one clears it.</summary>
-internal sealed record ChannelPlan(string Name, NotificationKind Kind, bool Enabled, SortedDictionary<string, string> Settings, string? Secret);
+internal sealed record ChannelPlan(
+    string Name, NotificationKind Kind, bool Enabled, SortedDictionary<string, string> Settings, string? Secret, NotificationTopics Topics);
 
 /// <summary>What saving a plan would change about a stored channel.</summary>
 [Flags]
@@ -53,6 +54,12 @@ internal static class ChannelRules {
         }
         if (!Enum.IsDefined(draft.Kind)) {
             return "Choose email (SMTP), Microsoft 365 email (Graph), webhook or Teams.";
+        }
+        if (draft.Topics is not { } topics || !(topics.Approvals || topics.Detections)) {
+            return "Choose what the channel is told about: approvals, blocked detections or both.";
+        }
+        if (!Enum.IsDefined(topics.MinSeverity)) {
+            return "Choose the lowest severity to alert on: Low, Medium, High or Critical.";
         }
         var allowed = Keys[draft.Kind];
         var settings = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -100,7 +107,7 @@ internal static class ChannelRules {
         if (secret is { Length: > 0 } && !canProtect) {
             return "Storing secrets needs Neti:Secrets:Keys to be configured.";
         }
-        plan = new ChannelPlan(draft.Name.Trim(), draft.Kind, draft.Enabled, settings, secret);
+        plan = new ChannelPlan(draft.Name.Trim(), draft.Kind, draft.Enabled, settings, secret, topics);
         return null;
     }
 
@@ -223,6 +230,7 @@ internal static class ChannelRules {
         record.Name = plan.Name;
         record.Kind = plan.Kind;
         record.Enabled = plan.Enabled;
+        (record.Approvals, record.Detections, record.MinSeverity) = (plan.Topics.Approvals, plan.Topics.Detections, plan.Topics.MinSeverity);
         var settings = new SortedDictionary<string, string>(plan.Settings, StringComparer.Ordinal);
         record.ProtectedUrl = null;
         if (plan.Kind == NotificationKind.Webhook && protector.IsAvailable && settings.TryGetValue(Url, out var url) && Uri.TryCreate(url, UriKind.Absolute, out var full)) {
@@ -237,7 +245,7 @@ internal static class ChannelRules {
 
     public static ChannelChange Compare(ChannelRecord record, ChannelPlan plan, Neti.Abstractions.Security.ISecretProtector protector) {
         var change = ChannelChange.None;
-        if (record.Name != plan.Name || record.Enabled != plan.Enabled) {
+        if (record.Name != plan.Name || record.Enabled != plan.Enabled || record.Topics != plan.Topics) {
             change |= ChannelChange.Display;
         }
         var stored = Settings(record, protector);
@@ -283,7 +291,7 @@ internal static class ChannelRules {
         if (r.Kind == NotificationKind.Webhook && settings.TryGetValue(Url, out var url)) {
             settings[Url] = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : "";
         }
-        return new(r.Id, r.Name, r.Kind, r.Enabled, settings, r.Secret is not null, r.LastSentAt, r.LastError);
+        return new(r.Id, r.Name, r.Kind, r.Enabled, settings, r.Secret is not null, r.LastSentAt, r.LastError, r.Topics);
     }
 
     public static string Describe(ChannelRecord r) {
@@ -295,8 +303,12 @@ internal static class ChannelRules {
             NotificationKind.Teams => Uri.TryCreate(V(Url), UriKind.Absolute, out var u) ? u.Host + u.AbsolutePath : "?",
             _ => Uri.TryCreate(V(Url), UriKind.Absolute, out var u) ? u.Host : "?",
         };
-        return $"{r.Kind}, {(r.Enabled ? "enabled" : "disabled")}, {target}, {(r.Secret is null ? "no secret" : "secret stored")}";
+        return $"{r.Kind}, {(r.Enabled ? "enabled" : "disabled")}, {Describe(r.Topics)}, {target}, {(r.Secret is null ? "no secret" : "secret stored")}";
     }
+
+    private static string Describe(NotificationTopics t) => string.Join(" and ", new[] {
+        t.Approvals ? "approvals" : null, t.Detections ? $"blocked detections from {t.MinSeverity}" : null,
+    }.OfType<string>());
 
     public static string Truncate(string message) => message.Length <= 1000 ? message : message[..997] + "...";
 }

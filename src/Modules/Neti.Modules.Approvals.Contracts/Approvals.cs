@@ -299,10 +299,12 @@ public sealed record CountPendingApprovals(string? Viewer = null);
 
 /// <summary>
 /// Requests the viewer could decide, the viewer's own requests waiting for someone else, requests waiting for their
-/// requester, and the notification channels: how many deliver, and the names of those failing.
+/// requester, and the notification channels: how many deliver, and the names of those failing. FailingDetectionChannels
+/// are failing channels that are told only about detections.
 /// </summary>
 public sealed record PendingApprovalCounts(
-    int AwaitingApprover, int AwaitingRequester, int Yours = 0, int DeliveringChannels = 0, IReadOnlyList<string>? FailingChannels = null);
+    int AwaitingApprover, int AwaitingRequester, int Yours = 0, int DeliveringChannels = 0, IReadOnlyList<string>? FailingChannels = null,
+    IReadOnlyList<string>? FailingDetectionChannels = null);
 
 /// <summary>One request. Replies <see cref="ApprovalDetail"/>.</summary>
 public sealed record GetApproval(Guid Id);

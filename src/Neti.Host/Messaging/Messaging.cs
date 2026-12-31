@@ -2,6 +2,7 @@ using JasperFx.CodeGeneration;
 using Neti.Abstractions.Audit;
 using Neti.Abstractions.Messaging;
 using Neti.Host.Hosting;
+using Neti.Modules.PromptSecurity.Contracts;
 using Neti.Persistence;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.Postgresql;
@@ -52,6 +53,8 @@ internal static class Messaging {
                 batching.BatchSize = 500;
                 batching.TriggerTime = TimeSpan.FromMilliseconds(250);
             }).Sequential();
+            // Repeats of one text update the same row, so parallel handlers would only collide.
+            opts.LocalQueueFor<DetectionsBlocked>().Sequential();
 
             if (redis) {
                 opts.UseRedisTransport(sp => sp.GetRequiredService<IConnectionMultiplexer>())

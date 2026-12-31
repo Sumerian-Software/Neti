@@ -1,7 +1,10 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Neti.Modules.PromptSecurity.Contracts;
 
 namespace Neti.Modules.PromptSecurity;
 
@@ -77,7 +80,15 @@ internal sealed partial class DetectionWriter(
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
         await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new Neti.Modules.PromptSecurity.Contracts.DetectionsChanged()).ConfigureAwait(false);
+        var blocked = batch.Where(d => d is { Outcome: ScanAction.Block, RuleAction: ScanAction.Block }).Select(Blocked).ToList();
+        if (blocked.Count > 0) {
+            await new Wolverine.Runtime.MessageBus(runtime).PublishAsync(new DetectionsBlocked(blocked)).ConfigureAwait(false);
+        }
     }
+
+    private static BlockedDetection Blocked(DetectionRecord d) => new(
+        d.Id, d.At, d.Subject, d.UserName, d.ClientName, d.ServerName, d.Tool, d.Point, d.RuleName ?? d.RuleId, d.Severity,
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{d.RuleId}|{d.ServerId:N}|{d.Match}"))));
 
     private async Task FlushCountsAsync(DateTimeOffset now, CancellationToken ct) {
         var count = stats.TakeUnflushed();
